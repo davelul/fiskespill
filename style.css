@@ -73,7 +73,7 @@ kbd { font-family: 'Silk', monospace; font-size: 12px; background: var(--paper);
 @keyframes toastin { from { transform: translateX(40px); opacity: 0; } }
 #bite { position: absolute; font-family: 'Silk'; font-size: 44px; color: #fff; text-shadow: 0 0 0 #000, 3px 3px 0 #c0392b, -2px -2px 0 #000; transform: translate(-50%, -130%); animation: bite 0.18s infinite alternate; }
 @keyframes bite { to { transform: translate(-50%, -150%) scale(1.15); } }
-#warn { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); padding: 5px 14px 7px; font-family: 'Silk'; font-size: 15px; color: #fff; background: #a82a2a; border: 3px solid var(--ink); animation: blink 0.7s infinite alternate; }
+#warn { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 5px 14px 7px; font-family: 'Silk'; font-size: 15px; color: #fff; background: #a82a2a; border: 3px solid var(--ink); animation: blink 0.7s infinite alternate; }
 @keyframes blink { to { background: #5a1a1a; } }
 #floaters { position: absolute; inset: 0; }
 .floater { position: absolute; font-family: 'Silk'; font-size: 18px; text-shadow: 2px 2px 0 #000; animation: floatup 1.4s forwards; transform: translate(-50%, -50%); white-space: nowrap; }
@@ -90,7 +90,7 @@ kbd { font-family: 'Silk', monospace; font-size: 12px; background: var(--paper);
 #mg-h .t { font-family: 'Silk'; font-size: 16px; }
 
 /* catch card */
-#card { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); width: 380px; padding: 16px 18px 14px; text-align: center; animation: cardin 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
+#card { position: absolute; left: 72%; top: 46%; transform: translate(-50%, -50%); width: 380px; padding: 16px 18px 14px; text-align: center; animation: cardin 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes cardin { from { transform: translate(-50%, -40%) scale(0.6); opacity: 0; } }
 #card.rar3, #card.rar4, #card.rar5 { box-shadow: inset 0 0 0 2px var(--rc), 0 0 0 3px var(--ink), 0 0 60px var(--rc); }
 #card .pic { height: 172px; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, color-mix(in srgb, var(--rc) 38%, #0d1626) 0%, #0d1626 72%); border: 2px solid var(--ink); margin: 8px 0; position: relative; overflow: hidden; }

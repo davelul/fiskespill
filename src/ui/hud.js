@@ -93,7 +93,8 @@ export class Hud {
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 500); }, time * 1000);
   }
   floater(text, x, y, color = '#fff') {
-    const f = h('div', { class: 'floater', style: { left: x + 'px', top: y + 'px', color } }, text);
+    const z = this.uiScale ?? 1;
+    const f = h('div', { class: 'floater', style: { left: x / z + 'px', top: y / z + 'px', color } }, text);
     this.floaters.append(f);
     setTimeout(() => f.remove(), 1400);
   }
@@ -129,7 +130,6 @@ export class Hud {
     if (c.isNew) audio.play('newspecies', { delay: [0.25, 0.4, 0.6, 0.9, 1.6, 2.4][sp.rarity] });
     else if (c.record) audio.play('record', { delay: 0.4 });
     if (sp.rarity >= 3) { this.g.gfx.post.uniforms.uFlash.value = 0.5; this.g.flashHold = 0.5; }
-    if (c.isNew && sp.rarity >= 4) this.showBanner(r.name.toUpperCase() + ' CATCH', sp.name, 'A new page in your journal!', 4);
   }
   closeCard() {
     if (!this.card || this.cardT < 0.35) return false;
@@ -221,7 +221,8 @@ export class Hud {
     // bite marker
     if (this.biteT > 0 && g.fishing.state === 'bite') {
       const p = g.gfx.worldToScreen(g.fishing.bobber.position);
-      this.bite.style.left = p.x + 'px'; this.bite.style.top = p.y + 'px';
+      const z = this.uiScale ?? 1;
+      this.bite.style.left = p.x / z + 'px'; this.bite.style.top = p.y / z + 'px';
       this.bite.classList.remove('hidden');
     } else this.bite.classList.add('hidden');
 

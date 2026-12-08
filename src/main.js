@@ -52,6 +52,9 @@ class Game {
     this.lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffd9a0, 0, 20, 1.6); this.scene.add(l); return l; });
     this._cands = [];
 
+    // the HTML UI is authored for ~720p; scale it up on bigger screens
+    const fitUi = () => { const z = clamp(innerHeight / 800, 1, 2.4); document.getElementById('ui').style.zoom = z; this.hud.uiScale = z; };
+    fitUi(); addEventListener('resize', fitUi);
     this._input();
     this._events();
     this.applySettings();
@@ -113,7 +116,7 @@ class Game {
   _events() {
     const s = () => G.s;
     this.ship.onDamage = (amount, kind) => {
-      this.hurt = Math.min(1, this.hurt + 0.25 + amount / this.ship.stats.hpMax * 2.5);
+      this.hurt = Math.min(0.75, this.hurt + (kind === 'strain' ? 0.012 : 0.2 + amount / this.ship.stats.hpMax * 2.5));
       if (amount >= 1) this.hud.floatAtShip('-' + Math.round(amount), '#ff5d5d');
       if (kind !== 'strain' && s().settings.shake) this.gfx.addShake(0.35);
       if (s().hp < 0.3 && !this._critWarned) { this._critWarned = true; audio.play('warning'); this.hud.showHint('⚠ The hull is failing! Get back to harbour — <b>E</b> at the dock to repair.', 6); }
