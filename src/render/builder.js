@@ -1,0 +1,229 @@
+// Procedural low-poly model builder.
+// Accumulates flat-shaded, vertex-coloured triangles into a few material layers
+// so that a whole detailed model (a ship, a building) is one or two draw calls.
+
+import * as THREE from 'three';
+import { MAT } from './materials.js';
+
+const _c = new THREE.Color();
+const _v = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
+
+export class Builder {
+  constructor() {
+    this.layers = { main: { p: [], c: [] } };
+    this.cur = this.layers.main;
+    this.m = new THREE.Matrix4();
+    this.stack = [];
+    this.jit = 0.035; // per-face brightness jitter for a painted feel
+    this._seed = 1;
+  }
+
+  layer(name) {
+    if (!this.layers[name]) this.layers[name] = { p: [], c: [] };
+    this.cur = this.layers[name];
+    return this;
+  }
+
+  // --- transform stack -------------------------------------------------
+  push() { this.stack.push(this.m.clone()); return this; }
+  pop() { this.m.copy(this.stack.pop()); return this; }
+  move(x, y, z) { this.m.multiply(new THREE.Matrix4().makeTranslation(x, y, z)); return this; }
+  rotY(a) { this.m.multiply(new THREE.Matrix4().makeRotationY(a)); return this; }
+  rotX(a) { this.m.multiply(new THREE.Matrix4().makeRotationX(a)); return this; }
+  rotZ(a) { this.m.multiply(new THREE.Matrix4().makeRotationZ(a)); return this; }
+  scale(x, y = x, z = x) { this.m.multiply(new THREE.Matrix4().makeScale(x, y, z)); return this; }
+  at(x, y, z, fn, ry = 0) { this.push().move(x, y, z); if (ry) this.rotY(ry); fn(this); return this.pop(); }
+
+  _rand() {
+    this._seed = (Math.imul(this._seed, 1664525) + 1013904223) >>> 0;
+    return this._seed / 4294967296;
+  }
+
+  // --- primitives --------------------------------------------------------
+  tri(a, b, c, color) {
+    const L = this.cur;
+    _c.setHex(color);
+    const j = 1 + (this._rand() - 0.5) * 2 * this.jit;
+    for (const p of [a, b, c]) {
+      _v.set(p[0], p[1], p[2]).applyMatrix4(this.m);
+      L.p.push(_v.x, _v.y, _v.z);
+      L.c.push(_c.r * j, _c.g * j, _c.b * j);
+    }
+    return this;
+  }
+
+  quad(a, b, c, d, color) {
+    const L = this.cur;
+    _c.setHex(color);
+    const j = 1 + (this._rand() - 0.5) * 2 * this.jit;
+    for (const p of [a, b, c, a, c, d]) {
+      _v.set(p[0], p[1], p[2]).applyMatrix4(this.m);
+      L.p.push(_v.x, _v.y, _v.z);
+      L.c.push(_c.r * j, _c.g * j, _c.b * j);
+    }
+    return this;
+  }
+
+  // Convex polygon fan (points in CCW order seen from the front).
+  poly(pts, color) {
+    for (let i = 1; i < pts.length - 1; i++) this.tri(pts[0], pts[i], pts[i + 1], color);
+    return this;
+  }
+
+  // Axis-aligned box. (x, y, z) is the centre of the BOTTOM face.
+  // opts.top / opts.bottom scale the top/bottom footprint for tapered shapes.
+  box(x, y, z, w, h, d, color, opts = {}) {
+    const tw = (opts.top ?? 1) * w / 2, td = (opts.topD ?? opts.top ?? 1) * d / 2;
+    const bw = (opts.bot ?? 1) * w / 2, bd = (opts.botD ?? opts.bot ?? 1) * d / 2;
+    const sx = opts.shiftX ?? 0, sz = opts.shiftZ ?? 0; // shear top
+    const y1 = y + h;
+    const p = [
+      [x - bw, y, z - bd], [x + bw, y, z - bd], [x + bw, y, z + bd], [x - bw, y, z + bd],
+      [x - tw + sx, y1, z - td + sz], [x + tw + sx, y1, z - td + sz], [x + tw + sx, y1, z + td + sz], [x - tw + sx, y1, z + td + sz],
+    ];
+    const cTop = opts.topColor ?? color;
+    this.quad(p[7], p[6], p[5], p[4], cTop); // top
+    if (!opts.noBottom) this.quad(p[0], p[1], p[2], p[3], color);
+    this.quad(p[3], p[2], p[6], p[7], color); // +z
+    this.quad(p[1], p[0], p[4], p[5], color); // -z
+    this.quad(p[2], p[1], p[5], p[6], color); // +x
+    this.quad(p[0], p[3], p[7], p[4], color); // -x
+    return this;
+  }
+
+  // Cylinder / frustum along Y. (x,y,z) is the centre of the bottom cap.
+  cyl(x, y, z, rBot, rTop, h, color, seg = 8, opts = {}) {
+    const cTop = opts.topColor ?? color;
+    const a0 = opts.phase ?? Math.PI / seg;
+    for (let i = 0; i < seg; i++) {
+      const a = a0 + (i / seg) * Math.PI * 2, b = a0 + ((i + 1) / seg) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const p0 = [x + ca * rBot, y, z + sa * rBot], p1 = [x + cb * rBot, y, z + sb * rBot];
+      const p2 = [x + cb * rTop, y + h, z + sb * rTop], p3 = [x + ca * rTop, y + h, z + sa * rTop];
+      if (rTop > 0 && rBot > 0) this.quad(p1, p0, p3, p2, color);
+      else if (rTop > 0) this.tri(p0, p3, p2, color);
+      else this.tri(p1, p0, p3, color);
+      if (rTop > 0 && !opts.noTop) this.tri([x, y + h, z], p2, p3, cTop);
+      if (rBot > 0 && !opts.noBottom) this.tri([x, y, z], p0, p1, color);
+    }
+    return this;
+  }
+
+  // Cylinder between two arbitrary points (for masts, booms, ropes, rails).
+  beam(a, b, r, color, seg = 5, r2 = r) {
+    _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]);
+    _d.subVectors(_b, _a);
+    const len = _d.length();
+    if (len < 1e-5) return this;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), _d.clone().normalize());
+    this.push();
+    this.m.multiply(new THREE.Matrix4().compose(_a.clone(), q, new THREE.Vector3(1, 1, 1)));
+    this.cyl(0, 0, 0, r, r2, len, color, seg);
+    return this.pop();
+  }
+
+  // Low-poly sphere / ellipsoid centred at (x,y,z).
+  sphere(x, y, z, rx, color, seg = 6, ry = rx, rz = rx, opts = {}) {
+    const rings = opts.rings ?? Math.max(3, Math.floor(seg * 0.7));
+    const cBot = opts.botColor ?? color;
+    for (let j = 0; j < rings; j++) {
+      const t0 = (j / rings) * Math.PI, t1 = ((j + 1) / rings) * Math.PI;
+      const col = j >= rings / 2 ? cBot : color;
+      for (let i = 0; i < seg; i++) {
+        const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2;
+        const P = (t, ph) => [x + Math.sin(t) * Math.cos(ph) * rx, y + Math.cos(t) * ry, z + Math.sin(t) * Math.sin(ph) * rz];
+        const p0 = P(t0, a), p1 = P(t0, b), p2 = P(t1, b), p3 = P(t1, a);
+        if (j === 0) this.tri(p0, p2, p3, col);
+        else if (j === rings - 1) this.tri(p0, p1, p3, col);
+        else this.quad(p0, p1, p2, p3, col);
+      }
+    }
+    return this;
+  }
+
+  // Surface of revolution around Y. profile: [[radius, y, color?], ...] bottom -> top.
+  lathe(x, y, z, profile, color, seg = 8) {
+    for (let k = 0; k < profile.length - 1; k++) {
+      const [r0, y0] = profile[k], [r1, y1, c1] = profile[k + 1];
+      const col = c1 ?? color;
+      for (let i = 0; i < seg; i++) {
+        const a = (i / seg) * Math.PI * 2, b = ((i + 1) / seg) * Math.PI * 2;
+        const p0 = [x + Math.cos(a) * r0, y + y0, z + Math.sin(a) * r0], p1 = [x + Math.cos(b) * r0, y + y0, z + Math.sin(b) * r0];
+        const p2 = [x + Math.cos(b) * r1, y + y1, z + Math.sin(b) * r1], p3 = [x + Math.cos(a) * r1, y + y1, z + Math.sin(a) * r1];
+        if (r0 < 1e-4) this.tri(p0, p3, p2, col);
+        else if (r1 < 1e-4) this.tri(p1, p0, p3, col);
+        else this.quad(p1, p0, p3, p2, col);
+      }
+    }
+    return this;
+  }
+
+  // Extrude a convex 2D outline (in XY, CCW) along Z, centred on z.
+  prism(pts, z, depth, color, sideColor = color) {
+    const z0 = z - depth / 2, z1 = z + depth / 2;
+    const n = pts.length;
+    this.poly(pts.map((p) => [p[0], p[1], z1]), color);
+    this.poly(pts.map((p) => [p[0], p[1], z0]).reverse(), color);
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      this.quad([a[0], a[1], z1], [a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], sideColor);
+    }
+    return this;
+  }
+
+  // Gabled roof over a w x d footprint; ridge runs along Z.
+  roof(x, y, z, w, h, d, color, over = 0.15, endColor = color) {
+    const hw = w / 2 + over, hd = d / 2 + over;
+    const A = [x - hw, y, z - hd], B = [x + hw, y, z - hd], C = [x + hw, y, z + hd], D = [x - hw, y, z + hd];
+    const R0 = [x, y + h, z - hd], R1 = [x, y + h, z + hd];
+    this.quad(D, R1, R0, A, color);
+    this.quad(B, R0, R1, C, color);
+    this.tri(A, R0, B, endColor);
+    this.tri(C, R1, D, endColor);
+    this.quad(A, B, C, D, endColor);
+    return this;
+  }
+
+  // --- output --------------------------------------------------------------
+  geometry(name = 'main') {
+    const L = this.layers[name];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(L.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3));
+    g.computeVertexNormals(); // non-indexed => flat normals
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  // Returns a Group with one mesh per layer that has triangles.
+  build(opts = {}) {
+    const group = new THREE.Group();
+    for (const name of Object.keys(this.layers)) {
+      if (!this.layers[name].p.length) continue;
+      const mesh = new THREE.Mesh(this.geometry(name), opts.materials?.[name] ?? MAT[name] ?? MAT.main);
+      mesh.name = name;
+      if (name === 'main') {
+        mesh.castShadow = opts.castShadow ?? true;
+        mesh.receiveShadow = opts.receiveShadow ?? true;
+      }
+      group.add(mesh);
+    }
+    return group;
+  }
+
+  // Single mesh from the main layer.
+  mesh(material = MAT.main, shadows = true) {
+    const mesh = new THREE.Mesh(this.geometry('main'), material);
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+    return mesh;
+  }
+}
+
+export function disposeObject(obj) {
+  obj.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+  });
+  if (obj.parent) obj.parent.remove(obj);
+}

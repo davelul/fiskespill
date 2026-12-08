@@ -1,0 +1,362 @@
+// Persistent game state, derived boat stats and all the economy rules.
+
+import { FISH, FISH_BY_ID } from '../data/fish.js';
+import { SHIPS, SHIP_BY_ID } from '../data/ships.js';
+import { UPGRADES, UPGRADE_BY_ID, tierOf } from '../data/upgrades.js';
+import { CREW_BY_ID, CREW_ROLES, MAX_CREW_LEVEL, trainCost, crewName } from '../data/crew.js';
+import { ZONES, RARITY } from '../data/zones.js';
+import { clamp, lerp, weightedPick, makeRng } from '../util.js';
+
+const SAVE_KEY = 'saltwhistle.save.v1';
+export const DAY_LENGTH = 15 * 60; // real seconds per in-game day
+
+export function newState() {
+  return {
+    v: 1,
+    money: 0,
+    ship: 'dinghy',
+    up: Object.fromEntries(UPGRADES.map((u) => [u.id, 0])),
+    crew: [], // { role, name, lvl }
+    hold: [], // { id, kg, val, units }
+    hp: 1, // fraction of max hull
+    journal: {}, // id -> { n, maxKg, minKg, firstDay, earned }
+    seen: {}, // id -> true (got away)
+    zones: { 1: true },
+    day: 1,
+    time: 7.5, // hour of day
+    contracts: [],
+    contractSeed: 1,
+    stats: { caught: 0, sold: 0, earned: 0, trips: 0, sunk: 0, snapped: 0, monsters: 0, distance: 0, playTime: 0, bestCatch: null },
+    flags: {}, // tutorial hints seen etc.
+    settings: { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.8, scale: 0, shake: 1 },
+    pos: null, // last position at sea {x,z,h}; null => in harbour
+  };
+}
+
+export const G = { s: newState(), dirty: false };
+
+export function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || data.v !== 1) return false;
+    const base = newState();
+    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings } };
+    G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
+    if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
+    return true;
+  } catch (e) {
+    console.warn('load failed', e);
+    return false;
+  }
+}
+export function saveGame() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.s)); } catch (e) { /* storage full or blocked */ }
+}
+export function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
+export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* */ } G.s = newState(); }
+export function exportSave() { return btoa(unescape(encodeURIComponent(JSON.stringify(G.s)))); }
+export function importSave(str) {
+  const data = JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
+  if (data.v !== 1) throw new Error('Unknown save version');
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  return loadGame();
+}
+
+// ---------------------------------------------------------------------------
+// Derived stats
+// ---------------------------------------------------------------------------
+export const crewLevel = (role) => { const c = G.s.crew.find((m) => m.role === role); return c ? c.lvl : 0; };
+const crewBoost = () => 1 + crewLevel('cook') * 0.06;
+
+export function boatStats(s = G.s) {
+  const ship = SHIP_BY_ID[s.ship];
+  const t = (id) => tierOf(id, s.up[id]);
+  const cb = crewBoost();
+  const rod = t('rod'), line = t('line'), lure = t('lure'), harp = t('harpoon'), net = t('net');
+  return {
+    ship,
+    hpMax: Math.round(ship.hp * (t('armor').hp ?? 1)),
+    guard: t('armor').guard ?? 0,
+    wave: ship.wave * (t('keel').wave ?? 1),
+    waveDmgMult: 1 - crewLevel('navigator') * 0.07 * cb,
+    speed: ship.speed * t('engine').speed * (1 + crewLevel('engineer') * 0.04 * cb),
+    accel: ship.accel * (0.8 + t('engine').speed * 0.3),
+    turn: ship.turn,
+    engineType: t('engine').type,
+    repair: crewLevel('engineer') * 0.0025 * cb,
+    holdCap: Math.round(ship.hold * t('hold').cap),
+    rodPower: rod.power, cast: rod.cast, hookWindow: rod.window,
+    lineKg: line.kg,
+    luck: lure.luck + crewLevel('scientist') * 0.06 * cb,
+    bite: lure.bite * (1 + crewLevel('cook') * 0.04),
+    harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
+    net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
+    lightRange: t('lights').glow, nightBonus: t('lights').night,
+    sonar: t('sonar').range * (1 + crewLevel('navigator') * 0.1 * cb),
+    sellMult: 1 + crewLevel('merchant') * 0.04 * cb,
+    crewSlots: ship.crew,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Fish economics
+// ---------------------------------------------------------------------------
+const METHOD_VALUE = { rod: 1, net: 0.25, harpoon: 3.2 };
+
+export function fishValue(sp, kg) {
+  const q = clamp((kg - sp.kg[0]) / (sp.kg[1] - sp.kg[0]), 0, 1);
+  const v = ZONES[sp.zone].value * RARITY[sp.rarity].mult * METHOD_VALUE[sp.method] * (0.75 + 0.75 * q);
+  return Math.max(1, Math.round(v));
+}
+export function fishUnits(sp, kg) {
+  if (sp.method === 'net') return 0.5;
+  if (sp.method === 'harpoon') return [6, 8, 10, 14, 18, 24][sp.rarity];
+  return kg < 4 ? 1 : kg < 30 ? 2 : kg < 150 ? 3 : 4;
+}
+// Size class of a specimen: 0 normal, 1 large, 2 trophy
+export function sizeClass(sp, kg) {
+  const q = (kg - sp.kg[0]) / (sp.kg[1] - sp.kg[0]);
+  return q > 0.93 ? 2 : q > 0.72 ? 1 : 0;
+}
+export function rollWeight(sp, rnd = Math.random) {
+  // skewed toward small, with a thin tail of trophies
+  const r = Math.pow(rnd(), 1.9);
+  return lerp(sp.kg[0], sp.kg[1], r);
+}
+// How hard a fish fights, on the same scale as rod power / harpoon power.
+export const fishLevel = (sp) => sp.zone + sp.rarity * 0.6;
+
+export function hourMatches(when, hour) {
+  if (!when) return true;
+  if (when === 'day') return hour >= 7 && hour < 19;
+  if (when === 'night') return hour >= 20 || hour < 5;
+  if (when === 'dawn') return hour >= 4.5 && hour < 8.5;
+  if (when === 'dusk') return hour >= 17.5 && hour < 21;
+  return true;
+}
+export function weatherMatches(need, weather) {
+  if (!need) return true;
+  if (need === 'clear') return weather === 'clear' || weather === 'cloudy';
+  if (need === 'rain') return weather === 'rain' || weather === 'storm';
+  return need === weather;
+}
+
+const byZoneMethod = {};
+for (const f of FISH) (byZoneMethod[f.zone + f.method] ??= []).push(f);
+export const speciesIn = (zone, method) => byZoneMethod[zone + method] ?? [];
+
+// Pick a species for a bite. opts: { zone, method, hour, weather, luck, maxRarity }
+export function rollSpecies(o, rnd = Math.random) {
+  let zone = o.zone;
+  // Now and then something from the neighbouring inner zone wanders out.
+  if (zone > 1 && rnd() < 0.12) zone -= 1;
+  const pool = speciesIn(zone, o.method).filter((f) => hourMatches(f.when, o.hour) && weatherMatches(f.weather, o.weather) && f.rarity <= (o.maxRarity ?? 5));
+  if (!pool.length) return null;
+  const luck = o.luck ?? 0;
+  return weightedPick(pool, (f) => {
+    let w = RARITY[f.rarity].weight * (1 + luck * f.rarity * 0.9);
+    if (f.when || f.weather) w *= 2.2; // conditions are a reward for being there at the right time
+    if (!G.s.journal[f.id] && f.rarity <= 1) w *= 1.25; // gentle nudge toward completing the common ones
+    return w;
+  }, rnd);
+}
+
+// ---------------------------------------------------------------------------
+// Hold
+// ---------------------------------------------------------------------------
+export const holdUsed = () => G.s.hold.reduce((a, h) => a + h.units, 0);
+export const holdValue = () => G.s.hold.reduce((a, h) => a + h.val, 0);
+
+// Returns { ok, record, isNew, item, dropped }
+export function addCatch(sp, kg) {
+  const s = G.s;
+  const item = { id: sp.id, kg, val: fishValue(sp, kg), units: fishUnits(sp, kg) };
+  const cap = boatStats().holdCap;
+  const j = s.journal[sp.id];
+  const isNew = !j;
+  const record = !j || kg > j.maxKg;
+  if (!j) s.journal[sp.id] = { n: 1, maxKg: kg, minKg: kg, firstDay: s.day, earned: 0 };
+  else { j.n++; j.maxKg = Math.max(j.maxKg, kg); j.minKg = Math.min(j.minKg, kg); }
+  delete s.seen[sp.id];
+  s.stats.caught++;
+  if (!s.stats.bestCatch || item.val > s.stats.bestCatch.val) s.stats.bestCatch = { id: sp.id, kg, val: item.val };
+  let dropped = null;
+  let used = holdUsed();
+  if (used + item.units > cap) {
+    // Make room by throwing back the least valuable fish, if that is worth it.
+    const sorted = s.hold.slice().sort((a, b) => a.val / a.units - b.val / b.units);
+    const out = [];
+    let freed = 0, lost = 0;
+    for (const h of sorted) {
+      if (used - freed + item.units <= cap) break;
+      if (h.val / h.units >= item.val / item.units) break;
+      out.push(h); freed += h.units; lost += h.val;
+    }
+    if (used - freed + item.units <= cap && lost < item.val) {
+      s.hold = s.hold.filter((h) => !out.includes(h));
+      dropped = out;
+    } else {
+      G.dirty = true;
+      return { ok: false, record, isNew, item, dropped: null };
+    }
+  }
+  s.hold.push(item);
+  G.dirty = true;
+  return { ok: true, record, isNew, item, dropped };
+}
+
+// Daily demand: a few species pay extra, seeded by the day.
+export function demandMult(id, day = G.s.day) {
+  const rnd = makeRng(day * 7919 + 13);
+  const ids = Object.keys(G.s.journal);
+  if (ids.length < 3) return 1;
+  for (let i = 0; i < 3; i++) if (ids[Math.floor(rnd() * ids.length)] === id) return 1.5 + i * 0.25;
+  return 1;
+}
+export function salePrice(item) { return Math.round(item.val * boatStats().sellMult * demandMult(item.id)); }
+
+export function sellItems(items) {
+  const s = G.s;
+  let total = 0;
+  for (const it of items) {
+    const p = salePrice(it);
+    total += p;
+    const j = s.journal[it.id];
+    if (j) j.earned = (j.earned ?? 0) + p;
+  }
+  s.hold = s.hold.filter((h) => !items.includes(h));
+  s.money += total;
+  s.stats.sold += items.length;
+  s.stats.earned += total;
+  G.dirty = true;
+  return total;
+}
+
+// Losing part of the catch when the boat is wrecked.
+export function loseCatch(frac) {
+  const s = G.s;
+  const sorted = s.hold.slice().sort(() => Math.random() - 0.5);
+  const n = Math.ceil(sorted.length * frac);
+  const lost = sorted.slice(0, n);
+  s.hold = s.hold.filter((h) => !lost.includes(h));
+  G.dirty = true;
+  return lost;
+}
+
+// ---------------------------------------------------------------------------
+// Shop
+// ---------------------------------------------------------------------------
+export function upgradeOffer(id) {
+  const s = G.s, track = UPGRADE_BY_ID[id], lvl = s.up[id];
+  if (lvl >= track.tiers.length - 1) return { maxed: true, track, cur: track.tiers[lvl] };
+  const next = track.tiers[lvl + 1];
+  const shipTier = SHIP_BY_ID[s.ship].tier;
+  return { track, cur: track.tiers[lvl], next, needShip: next.ship > shipTier ? SHIPS[next.ship - 1] : null, afford: s.money >= next.price };
+}
+export function buyUpgrade(id) {
+  const o = upgradeOffer(id);
+  if (o.maxed || o.needShip || !o.afford) return false;
+  G.s.money -= o.next.price;
+  G.s.up[id]++;
+  G.dirty = true;
+  return true;
+}
+export const tradeIn = (ship) => Math.round(ship.price * 0.3);
+export function shipOffer(ship) {
+  const cur = SHIP_BY_ID[G.s.ship];
+  const cost = Math.max(0, ship.price - tradeIn(cur));
+  return { ship, cost, owned: cur.id === ship.id, lower: ship.tier < cur.tier, next: ship.tier === cur.tier + 1, afford: G.s.money >= cost };
+}
+export function buyShip(id) {
+  const o = shipOffer(SHIP_BY_ID[id]);
+  if (o.owned || o.lower || !o.afford) return false;
+  G.s.money -= o.cost;
+  G.s.ship = id;
+  G.s.hp = 1;
+  G.dirty = true;
+  return true;
+}
+export function repairCost() {
+  const st = boatStats();
+  const missing = (1 - G.s.hp) * st.hpMax;
+  return Math.ceil(missing * (0.6 + st.ship.tier * st.ship.tier * 0.9));
+}
+export function repair() {
+  const c = repairCost();
+  const pay = Math.min(c, G.s.money);
+  G.s.money -= pay; // the yard always patches you up, even if you are broke
+  G.s.hp = 1;
+  G.dirty = true;
+  return pay;
+}
+
+// Crew
+export function hireOffer(role) {
+  const r = CREW_BY_ID[role], s = G.s;
+  const have = s.crew.find((c) => c.role === role);
+  const shipTier = SHIP_BY_ID[s.ship].tier;
+  if (have) {
+    if (have.lvl >= MAX_CREW_LEVEL) return { role: r, have, maxed: true };
+    const cost = trainCost(role, have.lvl + 1);
+    return { role: r, have, cost, afford: s.money >= cost };
+  }
+  return { role: r, cost: r.base, locked: shipTier < r.ship, full: s.crew.length >= SHIP_BY_ID[s.ship].crew, afford: s.money >= r.base };
+}
+export function hireOrTrain(role) {
+  const o = hireOffer(role);
+  if (o.maxed || o.locked || !o.afford) return false;
+  if (o.have) { G.s.money -= o.cost; o.have.lvl++; }
+  else { if (o.full) return false; G.s.money -= o.cost; G.s.crew.push({ role, name: crewName(), lvl: 1 }); }
+  G.dirty = true;
+  return true;
+}
+export function dismissCrew(role) { G.s.crew = G.s.crew.filter((c) => c.role !== role); G.dirty = true; }
+
+// ---------------------------------------------------------------------------
+// Harbourmaster's contracts
+// ---------------------------------------------------------------------------
+export function refreshContracts(force = false) {
+  const s = G.s;
+  const maxZone = Math.max(...Object.keys(s.zones).map(Number));
+  while (s.contracts.length < 3 || force) {
+    force = false;
+    if (s.contracts.length >= 3) s.contracts.shift();
+    const rnd = makeRng(s.contractSeed++ * 977 + 5);
+    const zone = Math.max(1, maxZone - (rnd() < 0.35 ? 1 : 0));
+    const pool = FISH.filter((f) => f.zone === zone && f.rarity <= 2 && (f.method !== 'harpoon' || s.up.harpoon > 0) && (f.method !== 'net' || s.up.net > 0) && !s.contracts.some((c) => c.id === f.id));
+    if (!pool.length) break;
+    const sp = pool[Math.floor(rnd() * pool.length)];
+    const n = sp.method === 'net' ? 6 + Math.floor(rnd() * 8) : sp.method === 'harpoon' ? 1 : [5, 3, 2][sp.rarity] + Math.floor(rnd() * 3) - (sp.rarity ? 1 : 0);
+    const avg = fishValue(sp, lerp(sp.kg[0], sp.kg[1], 0.3));
+    s.contracts.push({ id: sp.id, need: Math.max(1, n), have: 0, reward: Math.round((avg * Math.max(1, n) * 2.4 + ZONES[zone].value * 6) / 5) * 5 });
+  }
+}
+// Deliver matching fish from the hold. Returns { delivered, done, reward }
+export function deliverContract(i) {
+  const s = G.s, c = s.contracts[i];
+  if (!c) return null;
+  const items = s.hold.filter((h) => h.id === c.id).slice(0, c.need - c.have);
+  if (!items.length) return { delivered: 0 };
+  s.hold = s.hold.filter((h) => !items.includes(h));
+  c.have += items.length;
+  let done = false, reward = 0;
+  if (c.have >= c.need) {
+    done = true; reward = c.reward;
+    s.money += reward; s.stats.earned += reward;
+    s.contracts.splice(i, 1);
+    refreshContracts();
+  }
+  G.dirty = true;
+  return { delivered: items.length, done, reward };
+}
+
+// Journal completion
+export function journalProgress(zone) {
+  const list = FISH.filter((f) => !zone || f.zone === zone);
+  return { have: list.filter((f) => G.s.journal[f.id]).length, total: list.length };
+}
+export function zoneReward(zone) { return Math.round(ZONES[zone].value * 400 / 50) * 50; }
+
+export { FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES };

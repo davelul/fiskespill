@@ -1,0 +1,303 @@
+// The player's boat: model, buoyancy + wave physics, collisions, wake,
+// and the little people walking around on deck.
+
+import * as THREE from 'three';
+import { buildBoat, waveFlag } from '../models/boat.js';
+import { buildRod } from '../models/boatparts.js';
+import { buildCharacter, OUTFITS } from '../models/character.js';
+import { G, boatStats, crewLevel } from '../game/state.js';
+import { WORLD_EDGE } from '../data/zones.js';
+import { disposeObject } from '../render/builder.js';
+import { audio } from '../audio/audio.js';
+import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
+
+const _v = new THREE.Vector3(), _s = {};
+const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
+
+export class PlayerShip {
+  constructor(scene, sea, fx, world) {
+    this.scene = scene; this.sea = sea; this.fx = fx; this.world = world;
+    this.group = new THREE.Group();
+    this.group.rotation.order = 'YXZ';
+    scene.add(this.group);
+    this.x = 0; this.z = 0; this.heading = 0; this.y = 0;
+    this.speed = 0; this.vx = 0; this.vz = 0; // forward speed + drift velocity
+    this.throttle = 0; this.rudder = 0;
+    this.pitch = 0; this.roll = 0; this.vy = 0; this.vPitch = 0; this.vRoll = 0;
+    this.rough = 0; // sea state / wave rating
+    this.slamCd = 0; this.hitCd = 0; this.wakeT = 0; this.smokeT = 0; this.creakT = 3; this.stepT = 0;
+    this.netOut = false;
+    this.anchored = false;
+    this.frozen = false; // cutscenes / docked
+    this.onDamage = null; this.onSink = null;
+
+    this.player = buildCharacter(OUTFITS.player);
+    this.group.add(this.player.group);
+    this.pl = { x: 0, z: 0, face: 0, mode: 'helm', target: null, pose: 'idle', onArrive: null };
+    this.crew = [];
+    this.handRod = null;
+    this.rebuild();
+  }
+
+  // Rebuild the model after buying a ship / upgrade / crew.
+  rebuild() {
+    if (this.model) disposeObject(this.model.group);
+    this.stats = boatStats();
+    this.model = buildBoat(this.stats.ship, G.s.up);
+    this.group.add(this.model.group);
+    const lay = this.model.lay;
+    this.L = this.stats.ship.L; this.B = this.stats.ship.B;
+    this.mass = Math.pow(this.L / 4.4, 1.6);
+    if (this.pl.mode === 'helm' || !this.model.deck.inside(this.pl.x, this.pl.z)) this.toHelm(true);
+    // held rod
+    if (this.handRod) disposeObject(this.handRod);
+    this.handRod = buildRod(G.s.up.rod, G.s.up.line);
+    this.handRod.visible = false;
+    this.handRod.rotation.x = Math.PI / 2 - 0.5;
+    this.player.hand.add(this.handRod);
+    // crew
+    for (const c of this.crew) disposeObject(c.ch.group);
+    this.crew = G.s.crew.slice(0, lay.crew.length).map((m, i) => {
+      const ch = buildCharacter(OUTFITS[m.role] ?? OUTFITS.deckhand);
+      const spot = lay.crew[i];
+      ch.group.position.set(spot.x, this.model.deck.y, spot.z);
+      ch.group.rotation.y = spot.face;
+      this.group.add(ch.group);
+      const c = { ch, role: m.role, spot, pose: 'idle' };
+      if (m.role === 'angler') { c.rod = buildRod(Math.max(0, G.s.up.rod - 1)); c.rod.rotation.x = Math.PI / 2 - 0.5; ch.hand.add(c.rod); c.pose = 'fish'; }
+      return c;
+    });
+  }
+
+  get deck() { return this.model.deck; }
+  get lay() { return this.model.lay; }
+  get fwd() { return _fw.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
+
+  place(x, z, heading) {
+    this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.vx = this.vz = 0; this.throttle = 0; this.rudder = 0;
+    this.y = this.sea.height(x, z);
+    this._apply();
+  }
+
+  toHelm(instant = false) {
+    const h = this.lay.helm;
+    if (instant) { this.pl.x = h.x; this.pl.z = h.z; this.pl.face = h.face; this.pl.mode = 'helm'; this.pl.target = null; }
+    else this.walkTo(h.x, h.z, () => { this.pl.mode = 'helm'; this.pl.face = h.face; });
+  }
+  walkTo(x, z, onArrive) { this.pl.mode = 'auto'; this.pl.target = { x, z }; this.pl.onArrive = onArrive; this.pl.autoT = 0; }
+
+  // Boat-local point -> world
+  toWorld(x, y, z, out = new THREE.Vector3()) {
+    return this.group.localToWorld(out.set(x, y, z));
+  }
+  playerWorld(out = new THREE.Vector3(), up = 1.2) { return this.toWorld(this.pl.x, this.deck.y + up, this.pl.z, out); }
+  rodTipWorld(out = new THREE.Vector3()) {
+    this.handRod.updateWorldMatrix(true, false);
+    return out.copy(this.handRod.userData.tip).applyMatrix4(this.handRod.matrixWorld);
+  }
+
+  damage(amount, kind = 'hit') {
+    if (this.frozen || amount <= 0) return;
+    const s = G.s;
+    s.hp = Math.max(0, s.hp - amount / this.stats.hpMax);
+    this.onDamage?.(amount, kind);
+    if (s.hp <= 0) this.onSink?.(kind);
+  }
+
+  update(dt, input, weather, t) {
+    const st = this.stats, sea = this.sea;
+    const ctrl = !this.frozen && this.pl.mode === 'helm' && !input.locked;
+    // --- controls ---
+    const thr = ctrl ? (input.up ? 1 : 0) - (input.down ? 0.45 : 0) : 0;
+    const rud = ctrl ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
+    this.throttle = damp(this.throttle, thr, 2.2, dt);
+    this.rudder = damp(this.rudder, rud, 4, dt);
+    let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
+    if (this.kelpDrag) maxSpeed *= 0.8;
+    const target = this.anchored ? 0 : this.throttle * maxSpeed;
+    this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));
+    const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);
+    this.heading += this.rudder * st.turn * steer * dt * (thr !== 0 || Math.abs(this.speed) > 0.5 ? 1 : 0.5);
+
+    // --- waves ---
+    const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading);
+    const px_ = fz_, pz_ = -fx_; // port side direction (+X local)
+    const hl = this.L * 0.38, hb = this.B * 0.42;
+    const hBow = sea.height(this.x + fx_ * hl, this.z + fz_ * hl), hStern = sea.height(this.x - fx_ * hl, this.z - fz_ * hl);
+    const hPort = sea.height(this.x + px_ * hb, this.z + pz_ * hb), hStbd = sea.height(this.x - px_ * hb, this.z - pz_ * hb);
+    const c = sea.sample(this.x, this.z, _s);
+    const tgtY = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
+    const stiff = 26 / (0.6 + this.mass * 0.25), dampK = 5.5;
+    this.vy += ((tgtY - this.y) * stiff - this.vy * dampK) * dt; this.y += this.vy * dt;
+    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
+    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
+    this.vPitch += ((tgtPitch - this.pitch) * stiff - this.vPitch * dampK) * dt; this.pitch += this.vPitch * dt;
+    this.vRoll += ((tgtRoll - this.roll) * stiff * 1.2 - this.vRoll * dampK) * dt; this.roll += this.vRoll * dt;
+
+    // waves shove the hull around; wind nudges it
+    const push = 9.81 * 0.22 / (0.5 + this.mass * 0.5);
+    this.vx += (-c.sx * push) * dt; this.vz += (-c.sz * push) * dt;
+    const wd = weather.wind * 0.35 / (0.6 + this.mass * 0.3);
+    if (!this.frozen) { this.vx += Math.sin(weather.windDir) * wd * dt; this.vz += Math.cos(weather.windDir) * wd * dt; }
+    const dr = Math.exp(-dt * (this.anchored ? 3 : 1.1));
+    this.vx *= dr; this.vz *= dr;
+
+    // sea state vs what this hull can take
+    const pk = sea.packetAt(this.x, this.z);
+    const local = sea.amp + (pk ? pk.strength * 0.8 : 0);
+    this.rough = damp(this.rough, local / st.wave, 1.5, dt);
+    this.slamCd -= dt; this.hitCd -= dt;
+    if (!this.frozen) {
+      const free = st.ship.free;
+      const bowUnder = hBow - (this.y + Math.sin(-this.pitch) * hl + free * 0.75);
+      const sideUnder = Math.max(hPort - (this.y + Math.sin(this.roll) * hb + free * 0.8), hStbd - (this.y - Math.sin(this.roll) * hb + free * 0.8));
+      if (this.slamCd <= 0 && (bowUnder > 0 || sideUnder > 0.05)) {
+        const side = sideUnder > bowUnder;
+        this.slamCd = 1.1;
+        const power = clamp(2.5 + this.rough * 3 + Math.abs(this.speed) * 0.25, 2, 9);
+        const wp = side ? _v.set(this.x + (hPort > hStbd ? px_ : -px_) * hb, 0, this.z + (hPort > hStbd ? pz_ : -pz_) * hb) : _v.set(this.x + fx_ * hl, 0, this.z + fz_ * hl);
+        this.fx.sprayDir(wp.x, (side ? Math.max(hPort, hStbd) : hBow) + 0.2, wp.z, side ? (hPort > hStbd ? -px_ : px_) : -fx_ * 0.3, side ? (hPort > hStbd ? -pz_ : pz_) : -fz_ * 0.3, Math.round(10 + power * 4), power * 0.8, 0.9);
+        for (let i = 0; i < 5; i++) this.fx.foamAt(wp.x + rand(-1, 1), wp.z + rand(-1, 1), rand(0.6, 1.4) * (1 + this.rough * 0.3), 2);
+        audio.play(this.rough > 0.8 ? 'thud' : 'spray', { volume: clamp(0.3 + this.rough * 0.5, 0.3, 1), pitch: rand(0.85, 1.1) });
+        if (this.rough > 1) {
+          const dmg = st.hpMax * (side ? 0.045 : 0.022) * Math.pow(this.rough - 0.85, 1.2) * st.waveDmgMult;
+          this.damage(dmg, 'wave');
+          this.shake = 0.5 + this.rough * 0.25;
+          if (side) { this.vRoll += (hPort > hStbd ? 1 : -1) * 1.2; }
+        }
+      }
+      // rogue wave crest passing through
+      if (pk && !pk.packet.hit && pk.strength > pk.packet.amp * 0.8 && pk.packet.amp > 0.4) {
+        pk.packet.hit = true;
+        const align = Math.abs(fx_ * pk.packet.dx + fz_ * pk.packet.dz); // 1 = bow/stern on, 0 = broadside
+        const ratio = (sea.amp + pk.packet.amp) / st.wave;
+        this.vx += pk.packet.dx * pk.packet.amp * 3.5 / (0.5 + this.mass * 0.3); this.vz += pk.packet.dz * pk.packet.amp * 3.5 / (0.5 + this.mass * 0.3);
+        this.fx.splash(this.x, this.y + 0.5, this.z, 40, 5 + pk.packet.amp * 2);
+        audio.play('thud', { volume: 1, pitch: 0.7 });
+        this.shake = 1.2;
+        if (ratio > 0.9) this.damage(st.hpMax * (0.06 + 0.16 * (1 - align)) * Math.pow(ratio, 1.5) * st.waveDmgMult, 'rogue');
+        this.speed *= 0.5;
+      }
+      // grinding damage in seas far beyond the hull's rating
+      if (this.rough > 1.25) this.damage(st.hpMax * 0.006 * (this.rough - 1.25) * dt * 6 * st.waveDmgMult, 'strain');
+      if (st.repair > 0 && G.s.hp < 1 && this.rough < 1) G.s.hp = Math.min(1, G.s.hp + st.repair * dt);
+    }
+
+    // --- integrate + collide ---
+    let nx = this.x + (fx_ * this.speed + this.vx) * dt, nz = this.z + (fz_ * this.speed + this.vz) * dt;
+    if (!this.frozen) {
+      this.kelpDrag = false;
+      const r = this.B * 0.5;
+      for (const off of [this.L * 0.34, 0, -this.L * 0.34]) {
+        const hit = this.world.collide(nx + fx_ * off, nz + fz_ * off, r);
+        if (!hit) continue;
+        nx += hit.nx * hit.pen; nz += hit.nz * hit.pen;
+        const vn = -(fx_ * this.speed + this.vx) * hit.nx - (fz_ * this.speed + this.vz) * hit.nz;
+        if (vn > 1.5 && this.hitCd <= 0) {
+          this.hitCd = 0.8;
+          const soft = hit.c.soft ? 0.3 : 1;
+          this.damage(vn * vn * 0.45 * soft * this.mass * (1 - st.guard) * (hit.c.ice && st.ship.id === 'icebreaker' ? 0.15 : 1), 'rock');
+          audio.play('crunch', { volume: clamp(vn / 8, 0.3, 1) });
+          this.fx.splash(nx + fx_ * off - hit.nx * r, 0.3, nz + fz_ * off - hit.nz * r, 12, 3);
+          this.shake = clamp(vn / 6, 0.3, 1.1);
+        }
+        if (vn > 0) { this.speed *= 0.5; this.vx += hit.nx * vn * 0.6; this.vz += hit.nz * vn * 0.6; }
+        // glance off: turn away a little
+        const cross = fx_ * hit.nz - fz_ * hit.nx;
+        this.heading += clamp(cross, -1, 1) * dt * 1.2 * Math.sign(off || 1);
+      }
+      const d = Math.hypot(nx, nz);
+      if (d > WORLD_EDGE) { nx *= WORLD_EDGE / d; nz *= WORLD_EDGE / d; this.atEdge = true; } else this.atEdge = false;
+      G.s.stats.distance += Math.hypot(nx - this.x, nz - this.z);
+    }
+    this.x = nx; this.z = nz;
+    this._apply();
+
+    // --- wake, smoke, oars ---
+    const sp = Math.abs(this.speed);
+    this.wakeT -= dt * (sp + 0.3);
+    if (this.wakeT <= 0 && sp > 0.6) {
+      this.wakeT = 0.45;
+      const k = clamp(sp / 10, 0.25, 1.6), w = this.B * 0.3;
+      const sx = this.x - fx_ * this.L * 0.48, sz = this.z - fz_ * this.L * 0.48;
+      for (const sg of [1, -1]) this.fx.foamAt(sx + px_ * w * sg + rand(-0.2, 0.2), sz + pz_ * w * sg + rand(-0.2, 0.2), (0.6 + k) * (0.6 + this.B * 0.12), 1.6 + k * 1.4, px_ * sg * 0.9 - fx_ * 0.3, pz_ * sg * 0.9 - fz_ * 0.3);
+      if (sp > 2) {
+        const bx = this.x + fx_ * this.L * 0.36, bz = this.z + fz_ * this.L * 0.36;
+        for (const sg of [1, -1]) this.fx.foamAt(bx + px_ * w * sg, bz + pz_ * w * sg, 0.5 + k * 0.5, 1.2, px_ * sg * (1.5 + k), pz_ * sg * (1.5 + k));
+        if (sp > 6 && Math.random() < 0.5) this.fx.sprayDir(bx, hBow + 0.2, bz, px_ * (Math.random() < 0.5 ? 1 : -1), pz_ * (Math.random() < 0.5 ? 1 : -1), 2, 2.5);
+      }
+    }
+    const parts = this.model.parts;
+    this.smokeT -= dt * (0.4 + Math.abs(this.throttle) * 2.5);
+    if (this.smokeT <= 0 && parts.smoke.length && !this.frozen) {
+      this.smokeT = 0.32;
+      for (const e of parts.smoke) { this.toWorld(e.x, e.y, e.z, _v); this.fx.smokeAt(_v.x, _v.y, _v.z, e.kind, -fx_ * this.speed * 0.2 + Math.sin(weather.windDir) * weather.wind * 2, -fz_ * this.speed * 0.2 + Math.cos(weather.windDir) * weather.wind * 2); }
+    }
+    if (parts.oars) {
+      this.oarPh = (this.oarPh ?? 0) + dt * (1.2 + sp * 0.5) * (sp > 0.25 || Math.abs(this.throttle) > 0.1 ? 1 : 0);
+      const ph = this.oarPh * 3.2, a = Math.abs(this.throttle) > 0.05 || sp > 0.3 ? 1 : 0;
+      for (const o of parts.oars) { o.rotation.y = Math.sin(ph) * 0.5 * a * o.userData.side * (this.throttle < 0 ? -1 : 1); o.rotation.z = (Math.cos(ph) * 0.18 * a + 0.05) * o.userData.side; }
+      if (a && Math.sin(ph) > 0.95 && !this._oarSplashed) { this._oarSplashed = true; for (const sg of [1, -1]) this.fx.splash(this.x + px_ * sg * (this.B / 2 + 1.6), 0.1, this.z + pz_ * sg * (this.B / 2 + 1.6), 3, 1.2); audio.play('splash', { volume: 0.25, pitch: 1.3 }); }
+      if (Math.sin(ph) < 0) this._oarSplashed = false;
+    }
+    if (parts.radar) parts.radar.rotation.y += dt * 2.4;
+    if (parts.flag) waveFlag(parts.flag, t, angDiff(this.heading, weather.windDir), clamp(weather.wind + sp * 0.03, 0.1, 1));
+    this.creakT -= dt * (0.3 + this.rough);
+    if (this.creakT <= 0 && !this.frozen) { this.creakT = rand(4, 9); if (this.rough > 0.45) audio.play('creak', { volume: clamp(this.rough * 0.5, 0.15, 0.6), pitch: rand(0.8, 1.2) }); }
+
+    this._people(dt, input, sp);
+  }
+
+  _apply() {
+    this.group.position.set(this.x, this.y, this.z);
+    this.group.rotation.set(this.pitch, this.heading, this.roll);
+    this.group.updateMatrixWorld(true);
+  }
+
+  _people(dt, input, sp) {
+    const pl = this.pl, deck = this.deck, ch = this.player;
+    let pose = pl.pose, moving = false;
+    if (pl.mode === 'walk' && !input.locked) {
+      const ix = (input.right ? 1 : 0) - (input.left ? 1 : 0), iy = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+      if (ix || iy) {
+        const wx = SCREEN_RIGHT.x * ix + SCREEN_UP.x * iy, wz = SCREEN_RIGHT.y * ix + SCREEN_UP.y * iy;
+        const n = Math.hypot(wx, wz), c = Math.cos(-this.heading), s = Math.sin(-this.heading);
+        // world -> boat local
+        const lx = (wx * c + wz * s) / n, lz = (-wx * s + wz * c) / n;
+        const v = 3.2 * dt;
+        if (deck.inside(pl.x + lx * v, pl.z)) pl.x += lx * v;
+        if (deck.inside(pl.x, pl.z + lz * v)) pl.z += lz * v;
+        pl.face = Math.atan2(lx, lz);
+        moving = true;
+      }
+      pose = moving ? 'walk' : 'idle';
+    } else if (pl.mode === 'auto' && pl.target) {
+      const dx = pl.target.x - pl.x, dz = pl.target.z - pl.z, d = Math.hypot(dx, dz);
+      pl.autoT += dt;
+      if (d < 0.12 || pl.autoT > 2.5) { pl.x = pl.target.x; pl.z = pl.target.z; pl.target = null; pl.mode = 'walk'; const cb = pl.onArrive; pl.onArrive = null; cb?.(); }
+      else { const v = Math.min(d, 4.2 * dt); pl.x += (dx / d) * v; pl.z += (dz / d) * v; pl.face = Math.atan2(dx, dz); moving = true; }
+      pose = 'walk';
+    } else if (pl.mode === 'helm') {
+      pose = this.lay.seated ? (sp > 0.3 || Math.abs(this.throttle) > 0.1 ? 'row' : 'sit') : 'steer';
+      if (G.s.up.engine > 0 && this.lay.seated) pose = 'sit';
+    }
+    if (pl.mode === 'busy' || pl.mode === 'helm' && pl.poseOverride) pose = pl.poseOverride ?? pl.pose;
+    if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.28; audio.play('step', { volume: 0.25 }); } }
+    ch.group.position.set(pl.x, deck.y, pl.z);
+    ch.group.rotation.y = pl.face;
+    ch.animate(dt, pose, 1 + sp * 0.06);
+    for (const c of this.crew) c.ch.animate(dt, c.pose);
+  }
+
+  // Which station is the player standing next to?
+  nearStation() {
+    const pl = this.pl, lay = this.lay;
+    const d = (p) => Math.hypot(p.x - pl.x, p.z - pl.z);
+    if (pl.mode !== 'walk') return null;
+    if (d(lay.helm) < 1.0) return 'helm';
+    return null;
+  }
+
+  dispose() { disposeObject(this.group); }
+}
+const _fw = new THREE.Vector3();

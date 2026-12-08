@@ -1,0 +1,215 @@
+// Things scattered across the sea: rocks, islets, buoys, reefs, wrecks, ice...
+// Each builder returns { group, r (collision radius, 0 = none), isle (beach amount or null), float (bob with waves) }.
+
+import * as THREE from 'three';
+import { Builder } from '../render/builder.js';
+import { shade, mixHex, TAU } from '../util.js';
+
+function rockInto(b, x, y, z, r, h, col, rnd, glow) {
+  const n = 6;
+  const ring = (rad, yy) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU + rnd() * 0.5; const rr = rad * (0.75 + rnd() * 0.5); return [x + Math.cos(a) * rr, yy, z + Math.sin(a) * rr]; });
+  const r0 = ring(r, y - 1.2), r1 = ring(r * 0.85, y + h * 0.45), r2 = ring(r * 0.4, y + h);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    b.quad(r0[i], r0[j], r1[j], r1[i], shade(col, 0.8 + rnd() * 0.25));
+    b.quad(r1[i], r1[j], r2[j], r2[i], shade(col, 0.95 + rnd() * 0.25));
+    if (glow && rnd() < 0.5) b.layer('glow').quad(r1[i].map((v, k) => v * 1.0 + (k === 1 ? 0.02 : 0)), r1[j], r2[j].map((v, k) => (k === 1 ? v - h * 0.3 : v)), r2[i].map((v, k) => (k === 1 ? v - h * 0.3 : v)), glow).layer('main');
+  }
+  b.poly(r2, shade(col, 1.2));
+}
+
+function palm(b, x, y, z, h, rnd) {
+  const lean = rnd() * 0.6 - 0.3, lz = rnd() * 0.6 - 0.3;
+  let px = x, pz = z;
+  for (let i = 0; i < 4; i++) {
+    const nx = px + lean * h * 0.12 * (i + 1) * 0.5, nz = pz + lz * h * 0.12 * (i + 1) * 0.5;
+    b.beam([px, y + (h * i) / 4, pz], [nx, y + (h * (i + 1)) / 4, nz], 0.16 - i * 0.02, i % 2 ? 0x8c6a3c : 0x7a5a30, 5, 0.14 - i * 0.02);
+    px = nx; pz = nz;
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU + rnd();
+    const dx = Math.cos(a), dz = Math.sin(a), L = 1.6 + rnd() * 0.6;
+    const m = [px + dx * L * 0.55, y + h + 0.25, pz + dz * L * 0.55], e = [px + dx * L, y + h - 0.5, pz + dz * L];
+    const w = 0.32;
+    b.quad([px, y + h, pz], [m[0] - dz * w, m[1], m[2] + dx * w], e, [m[0] + dz * w, m[1], m[2] - dx * w], i % 2 ? 0x3f9a4a : 0x2f8a3f);
+  }
+  b.sphere(px + 0.15, y + h - 0.15, pz, 0.14, 0x6e4a2e, 4);
+}
+function pine(b, x, y, z, h, col = 0x2f6f4f) {
+  b.cyl(x, y, z, 0.14, 0.1, h * 0.3, 0x6e4a2e, 5);
+  for (let i = 0; i < 3; i++) b.cyl(x, y + h * (0.22 + i * 0.24), z, h * (0.3 - i * 0.07), 0, h * 0.4, shade(col, 0.9 + i * 0.12), 6);
+}
+
+export const PROPS = {
+  rock(rnd, zone) {
+    const b = new Builder();
+    const col = zone.id >= 8 ? 0x2a2440 : zone.id === 6 ? 0x4a5258 : zone.id === 4 ? 0x5a6658 : 0x7d8388;
+    const n = 2 + Math.floor(rnd() * 3);
+    let R = 0;
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, d = i === 0 ? 0 : 1.5 + rnd() * 2.5, r = i === 0 ? 1.6 + rnd() * 1.6 : 0.7 + rnd() * 1.2;
+      rockInto(b, Math.cos(a) * d, 0, Math.sin(a) * d, r, r * (0.7 + rnd() * 0.9), col, rnd);
+      R = Math.max(R, d + r * 0.8);
+      if (rnd() < 0.4 && zone.id <= 5) b.box(Math.cos(a) * d, r * 0.4, Math.sin(a) * d + r * 0.6, r * 0.9, 0.12, 0.25, 0x4f8a4a); // moss
+    }
+    if (rnd() < 0.3 && zone.id <= 5) { b.box(0.2, 2.0, 0, 0.18, 0.16, 0.34, 0xf5f5f0); b.box(0.2, 2.16, 0.14, 0.12, 0.12, 0.14, 0xf5f5f0); b.box(0.2, 2.18, 0.26, 0.05, 0.04, 0.1, 0xf2a020); } // gull
+    return { group: b.build(), r: R, isle: 0.35 };
+  },
+  islet(rnd, zone) {
+    const b = new Builder();
+    const R = 6 + rnd() * 6;
+    const n = 10;
+    const sand = zone.id >= 4 ? 0x9a9a8a : 0xe8d49a, grass = zone.id >= 4 ? 0x4f7a5a : 0x6fbf5a;
+    const ring = (rad, y, wob) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; const rr = rad * (1 - wob / 2 + rnd() * wob); return [Math.cos(a) * rr, y, Math.sin(a) * rr]; });
+    const r0 = ring(R, -0.8, 0.25), r1 = ring(R * 0.8, 0.5, 0.2), r2 = ring(R * 0.55, 1.3, 0.25), r3 = ring(R * 0.25, 1.9 + rnd(), 0.3);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      b.quad(r0[i], r0[j], r1[j], r1[i], shade(sand, 0.92 + rnd() * 0.12));
+      b.quad(r1[i], r1[j], r2[j], r2[i], i % 3 ? shade(grass, 0.9 + rnd() * 0.15) : shade(sand, 1.05));
+      b.quad(r2[i], r2[j], r3[j], r3[i], shade(grass, 1.0 + rnd() * 0.15));
+    }
+    b.poly(r3, shade(grass, 1.15));
+    const trees = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < trees; i++) {
+      const a = rnd() * TAU, d = rnd() * R * 0.4;
+      if (zone.id <= 3) palm(b, Math.cos(a) * d, 1.4, Math.sin(a) * d, 3 + rnd() * 2, rnd); else pine(b, Math.cos(a) * d, 1.4, Math.sin(a) * d, 3 + rnd() * 2.5);
+    }
+    for (let i = 0; i < 3; i++) { const a = rnd() * TAU, d = R * (0.6 + rnd() * 0.3); rockInto(b, Math.cos(a) * d, 0.2, Math.sin(a) * d, 0.5 + rnd() * 0.6, 0.6 + rnd() * 0.6, 0x8a8f93, rnd); }
+    if (rnd() < 0.3) { b.box(R * 0.3, 1.2, R * 0.3, 0.7, 0.5, 0.5, 0x8c5a2e); b.box(R * 0.3, 1.7, R * 0.3, 0.74, 0.12, 0.54, 0xe8c15a); } // treasure-ish chest
+    return { group: b.build(), r: R * 0.82, isle: 1, isleR: R };
+  },
+  sandbar(rnd) {
+    const b = new Builder();
+    const R = 6 + rnd() * 4;
+    b.push().scale(1.5, 1, 0.8).rotY(rnd() * 3);
+    b.cyl(0, -0.6, 0, R, R * 0.7, 0.9, 0xe8d49a, 10, { topColor: 0xf2e2b0 });
+    b.pop();
+    for (let i = 0; i < 4; i++) b.sphere((rnd() - 0.5) * R, 0.32, (rnd() - 0.5) * R * 0.6, 0.16, [0xf5c8c0, 0xffffff, 0xd9a070][i % 3], 4, 0.07);
+    return { group: b.build(), r: R * 0.75, isle: 1, isleR: R * 1.2 };
+  },
+  buoy(rnd) {
+    const b = new Builder();
+    const col = rnd() < 0.5 ? 0xd9402e : 0x2f9a4f;
+    b.cyl(0, -0.5, 0, 0.7, 0.9, 0.9, col, 8);
+    b.cyl(0, 0.4, 0, 0.75, 0.75, 0.12, 0xf5f5f0, 8);
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU; b.beam([Math.cos(a) * 0.55, 0.5, Math.sin(a) * 0.55], [0, 2.1, 0], 0.045, col, 4); }
+    b.cyl(0, 2.1, 0, 0.16, 0.16, 0.1, 0x3b3f45, 6);
+    b.layer('glow').sphere(0, 2.35, 0, 0.15, col === 0xd9402e ? 0xff7a5a : 0x7dffa0, 5).layer('main');
+    return { group: b.build(), r: 0.9, isle: null, float: 0.9, light: { y: 2.3, color: col === 0xd9402e ? 0xff7a5a : 0x7dffa0, range: 6 } };
+  },
+  coral(rnd) {
+    const b = new Builder();
+    const R = 3 + rnd() * 3;
+    const cols = [0xff7a8a, 0xff9a4a, 0xb56bff, 0xffd24a, 0x4fd6c8, 0xff5aa0];
+    rockInto(b, 0, 0, 0, R * 0.6, 0.5, 0xc8b89a, rnd);
+    for (let i = 0; i < 7; i++) {
+      const a = rnd() * TAU, d = rnd() * R * 0.8, c = cols[Math.floor(rnd() * cols.length)];
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (rnd() < 0.5) { for (let k = 0; k < 3; k++) b.beam([x, -0.3, z], [x + (rnd() - 0.5) * 0.9, 0.5 + rnd() * 0.7, z + (rnd() - 0.5) * 0.9], 0.13, c, 4, 0.06); }
+      else b.sphere(x, 0.1, z, 0.5 + rnd() * 0.4, c, 6, 0.35, 0.5 + rnd() * 0.3, { botColor: shade(c, 0.7) });
+    }
+    return { group: b.build(), r: R * 0.6, isle: 1, isleR: R * 1.6 };
+  },
+  kelp(rnd) {
+    const b = new Builder();
+    const R = 4 + rnd() * 4;
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * TAU, d = rnd() * R, x = Math.cos(a) * d, z = Math.sin(a) * d, dir = rnd() * TAU, L = 1 + rnd() * 1.6;
+      const col = [0x4a6a2a, 0x5a7a2f, 0x6a7a2a, 0x3f5f2f][i % 4];
+      const e = [x + Math.cos(dir) * L, 0.05, z + Math.sin(dir) * L];
+      b.quad([x, 0.06, z], [x + Math.sin(dir) * 0.25, 0.06, z - Math.cos(dir) * 0.25], [e[0] + Math.sin(dir) * 0.12, 0.05, e[2] - Math.cos(dir) * 0.12], e, col);
+      b.sphere(x, 0.08, z, 0.16, 0x8a8a3a, 4);
+    }
+    return { group: b.build({ castShadow: false }), r: 0, isle: null, float: 1, drag: R };
+  },
+  wreck(rnd, zone) {
+    const b = new Builder();
+    const wood = zone.id >= 8 ? 0x3a3048 : 0x6a5238, dark = shade(wood, 0.7);
+    b.push().rotY(rnd() * TAU).rotX(-0.5 - rnd() * 0.3).rotZ(rnd() * 0.5 - 0.25);
+    // bow section sticking out
+    for (let i = 0; i < 6; i++) {
+      const t0 = i / 6, t1 = (i + 1) / 6, w0 = 2.2 * (1 - t0 * t0), w1 = 2.2 * (1 - t1 * t1);
+      for (const sg of [1, -1]) {
+        if (rnd() < 0.2) continue; // missing planks
+        b.quad([sg * w0, 0, t0 * 7], [sg * w1, 0, t1 * 7], [sg * w1 * 0.4, -2.2, t1 * 6.4], [sg * w0 * 0.4, -2.2, t0 * 6.4], i % 2 ? wood : dark);
+      }
+      b.beam([-w0, 0, t0 * 7], [w0, 0, t0 * 7], 0.1, dark, 4);
+    }
+    b.beam([0, 0, 2.5], [0.4, 5.5, 2.0], 0.16, dark, 5);
+    b.beam([-1.6, 4.0, 2.1], [2.0, 4.4, 2.1], 0.08, dark, 4);
+    b.quad([-1.2, 4.0, 2.12], [0.6, 4.2, 2.12], [0.4, 2.6, 2.3], [-0.9, 2.9, 2.2], 0xb8b0a0); // torn sail
+    b.pop();
+    rockInto(b, 2.5, 0, -1.5, 1.4, 1.0, 0x5a6268, rnd);
+    return { group: b.build(), r: 4.2, isle: 0.3, loot: true };
+  },
+  spire(rnd, zone) {
+    const b = new Builder();
+    const col = zone.id === 9 ? 0x2a1640 : zone.id === 8 ? 0x1a1f3a : 0x3f484e;
+    const glow = zone.id === 9 ? 0xc06bff : zone.id === 8 ? 0x4dfff0 : null;
+    const n = 2 + Math.floor(rnd() * 3);
+    let R = 0;
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, d = i === 0 ? 0 : 1.5 + rnd() * 3, r = 1.2 + rnd() * 1.4;
+      rockInto(b, Math.cos(a) * d, 0, Math.sin(a) * d, r, 4 + rnd() * 8, col, rnd, glow);
+      R = Math.max(R, d + r * 0.7);
+    }
+    return { group: b.build(), r: R, isle: 0.2, light: glow ? { y: 3, color: glow, range: 9 } : null };
+  },
+  iceberg(rnd) {
+    const b = new Builder();
+    b.jit = 0.02;
+    const R = 4 + rnd() * 8, h = R * (0.5 + rnd() * 0.9), n = 7;
+    const ring = (rad, y) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU + rnd() * 0.4; const rr = rad * (0.7 + rnd() * 0.5); return [Math.cos(a) * rr, y, Math.sin(a) * rr]; });
+    const r0 = ring(R * 1.05, -1.5), r1 = ring(R, 0.6), r2 = ring(R * 0.7, h * 0.55), r3 = ring(R * 0.3, h);
+    const cols = [0xeaf6fb, 0xd6eef7, 0xbfe3f2, 0xa8d6ee];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      b.quad(r0[i], r0[j], r1[j], r1[i], 0x7fc6e0);
+      b.quad(r1[i], r1[j], r2[j], r2[i], cols[(i * 3) % 4]);
+      b.quad(r2[i], r2[j], r3[j], r3[i], cols[(i * 5 + 1) % 4]);
+    }
+    b.poly(r3, 0xffffff);
+    return { group: b.build(), r: R * 0.9, isle: 0.5, isleR: R * 1.1, ice: true };
+  },
+  floe(rnd) {
+    const b = new Builder();
+    b.jit = 0.02;
+    const R = 2 + rnd() * 3.5, n = 7;
+    const pts = Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; const rr = R * (0.7 + rnd() * 0.5); return [Math.cos(a) * rr, 0.28, Math.sin(a) * rr]; });
+    b.poly(pts, 0xf4fbff);
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; b.quad(pts[i], pts[j], [pts[j][0], -0.4, pts[j][2]], [pts[i][0], -0.4, pts[i][2]], 0x9fd6ea); }
+    if (rnd() < 0.3) b.box(0, 0.28, 0, R * 0.5, 0.3, R * 0.4, 0xeaf6fb, { top: 0.6 });
+    return { group: b.build(), r: R * 0.7, isle: null, float: 0.6, soft: true, ice: true };
+  },
+  vent(rnd, zone) {
+    const b = new Builder();
+    const glow = zone.id === 9 ? 0xc06bff : 0x4dfff0;
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; rockInto(b, Math.cos(a) * 2.6, 0, Math.sin(a) * 2.6, 0.8, 0.5 + rnd() * 0.8, 0x1a1f3a, rnd, glow); }
+    b.layer('glow').cyl(0, -0.1, 0, 1.8, 1.8, 0.14, glow, 10).layer('main');
+    return { group: b.build(), r: 0, isle: null, bubbles: glow, light: { y: 1, color: glow, range: 12 } };
+  },
+  bone(rnd) {
+    const b = new Builder();
+    const col = 0xe6dfc8;
+    b.push().rotY(rnd() * TAU);
+    for (let i = 0; i < 5; i++) {
+      const z = (i - 2) * 2.2, h = 5 - Math.abs(i - 2) * 1.1;
+      for (const sg of [1, -1]) {
+        b.beam([sg * 0.3, -0.5, z], [sg * 2.6, h * 0.6, z], 0.26, col, 5, 0.2);
+        b.beam([sg * 2.6, h * 0.6, z], [sg * 1.6, h, z], 0.2, shade(col, 0.9), 5, 0.08);
+      }
+      b.sphere(0, -0.1, z, 0.5, shade(col, 0.85), 5);
+    }
+    b.pop();
+    return { group: b.build(), r: 4.5, isle: 0.2 };
+  },
+};
+
+// A fishing hotspot marker is drawn with particles; this is the little jumping fish.
+export function jumperMesh() {
+  const b = new Builder();
+  b.sphere(0, 0, 0, 0.12, 0xb9c7d1, 5, 0.1, 0.3, { botColor: 0xe8eef2 });
+  b.tri([0, 0.1, -0.28], [0, -0.1, -0.28], [0, 0, -0.45], 0x8fa5b4);
+  return b.mesh(undefined, false);
+}
+export { pine, palm, rockInto, mixHex };

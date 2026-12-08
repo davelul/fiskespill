@@ -1,0 +1,505 @@
+// Saltwhistle — main loop. Wires the sea, the boat, weather, fishing systems,
+// the harbour and the UI together.
+
+import * as THREE from 'three';
+import { Gfx } from './render/renderer.js';
+import { Sea } from './render/water.js';
+import { Fx } from './render/fx.js';
+import { Weather } from './world/weather.js';
+import { World } from './world/world.js';
+import { PlayerShip } from './world/ship.js';
+import { buildHarbor } from './models/harbor.js';
+import { Fishing } from './game/fishing.js';
+import { Hunt } from './game/hunt.js';
+import { Nets } from './game/nets.js';
+import { Hud } from './ui/hud.js';
+import { Panels } from './ui/panels.js';
+import { audio } from './audio/audio.js';
+import { bus } from './game/bus.js';
+import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
+import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
+import { clamp, lerp, damp, smoothstep, rand, fmtMoney } from './util.js';
+
+const _v = new THREE.Vector3();
+
+class Game {
+  constructor() {
+    const canvas = document.getElementById('game');
+    this.gfx = new Gfx(canvas);
+    this.scene = this.gfx.scene;
+    this.sea = new Sea();
+    this.scene.add(this.sea.mesh);
+    this.fx = new Fx(this.scene, this.sea);
+    this.weather = new Weather();
+    this.harbor = buildHarbor();
+    this.scene.add(this.harbor.group);
+    this.world = new World(this.scene, this.sea, this.fx, this.harbor);
+    loadGame(); // so the title screen shows your own boat at the quay
+    this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
+    this.fishing = new Fishing(this);
+    this.hunt = new Hunt(this);
+    this.nets = new Nets(this);
+    this.hud = new Hud(this);
+    this.panels = new Panels(this);
+
+    this.mode = 'title';
+    this.time = 0; this.last = performance.now();
+    this.zoom = 1; this.hurt = 0; this.flashHold = 0;
+    this.rogueT = 40; this.saveT = 20; this.zoneId = 1; this.hintCd = 0;
+    this.sinking = false;
+
+    // night lights: a small pool of point lights handed to the nearest lamps
+    this.lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffd9a0, 0, 20, 1.6); this.scene.add(l); return l; });
+    this._cands = [];
+
+    this._input();
+    this._events();
+    this.applySettings();
+
+    this._dock(true);
+    this.hud.show(false);
+    this.weather.set('clear', true);
+    this.sea.amp = 0.12;
+    this.panels.showTitle();
+    this.gfx.viewHTarget = 58;
+    this._camera(0, true);
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Input
+  // ---------------------------------------------------------------------------
+  _input() {
+    const inp = this.input = { up: false, down: false, left: false, right: false, action: false, actionDown: false, qteLeft: false, qteRight: false, aim: new THREE.Vector3(), locked: false };
+    this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false };
+    this.pressed = []; this.swallow = false;
+    addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.pressed.push(e.code);
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.mouse.down = false; });
+    const canvas = this.gfx.canvas;
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 0) { this.mouse.down = true; this.pressed.push('Mouse'); } });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse.down = false; });
+    addEventListener('mousemove', (e) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; });
+    addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('wheel', (e) => { if (this.panels.open) return; this.zoom = clamp(this.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.6, 1.9); }, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.suspend(); if (this.mode !== 'title') { this._storePos(); saveGame(); } } else { audio.resume(); this.last = performance.now(); } });
+    addEventListener('beforeunload', () => { if (this.mode !== 'title') { this._storePos(); saveGame(); } });
+  }
+
+  _pollInput() {
+    const k = this.keys, inp = this.input, p = this.pressed;
+    inp.up = k.has('KeyW') || k.has('ArrowUp'); inp.down = k.has('KeyS') || k.has('ArrowDown');
+    inp.left = k.has('KeyA') || k.has('ArrowLeft'); inp.right = k.has('KeyD') || k.has('ArrowRight');
+    const held = k.has('Space') || this.mouse.down;
+    if (!held) this.swallow = false;
+    inp.action = held && !this.swallow;
+    inp.actionDown = (p.includes('Space') || p.includes('Mouse')) && !this.swallow;
+    inp.qteLeft = p.includes('KeyA') || p.includes('ArrowLeft'); inp.qteRight = p.includes('KeyD') || p.includes('ArrowRight');
+    this.gfx.screenToWater(this.mouse.x, this.mouse.y, inp.aim);
+  }
+  _eat() { this.swallow = true; this.input.action = false; this.input.actionDown = false; }
+
+  // ---------------------------------------------------------------------------
+  // Events from the gameplay systems
+  // ---------------------------------------------------------------------------
+  _events() {
+    const s = () => G.s;
+    this.ship.onDamage = (amount, kind) => {
+      this.hurt = Math.min(1, this.hurt + 0.25 + amount / this.ship.stats.hpMax * 2.5);
+      if (amount >= 1) this.hud.floatAtShip('-' + Math.round(amount), '#ff5d5d');
+      if (kind !== 'strain' && s().settings.shake) this.gfx.addShake(0.35);
+      if (s().hp < 0.3 && !this._critWarned) { this._critWarned = true; audio.play('warning'); this.hud.showHint('⚠ The hull is failing! Get back to harbour — <b>E</b> at the dock to repair.', 6); }
+    };
+    this.ship.onSink = (kind) => this._sink(kind);
+    this.weather.onBolt = (near) => {
+      const a = rand(Math.PI * 2), d = lerp(140, 22, near);
+      this.fx.bolt(this.ship.x + Math.cos(a) * d, this.ship.z + Math.sin(a) * d, 70);
+      audio.play('thunder', { delay: (1 - near) * 2.2, volume: 0.45 + near * 0.55, pitch: rand(0.85, 1.1) });
+      if (near > 0.8 && s().settings.shake) this.gfx.addShake(0.3);
+    };
+    bus.on('catch', (c) => {
+      const st = s();
+      if (c.method === 'harpoon' && c.sp.hostile) st.stats.monsters++;
+      if (!st.flags.firstCatch && c.ok) { st.flags.firstCatch = true; this._later(4.5, () => this.hud.showHint('Fish go in the hold 📦. Sail back to the harbour dock and press <b>E</b> to sell.', 7)); }
+      if (!c.ok) this._later(1.5, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5));
+      this.saveT = Math.min(this.saveT, 2);
+    });
+    bus.on('lineSnap', () => { s().stats.snapped++; this.hud.floatAtShip('SNAP!', '#ff5d5d'); if (s().settings.shake) this.gfx.addShake(0.3); });
+    bus.on('monster', (c) => {
+      const known = s().journal[c.sp.id] || s().seen[c.sp.id];
+      this.hud.showBanner('⚠ DANGER ⚠', known ? c.sp.name : 'Something is hunting you', this.ship.stats.harpoon ? 'Fight it off with the harpoon — or run.' : 'You have no harpoon. Run!', 4);
+    });
+    bus.on('monsterCharge', () => { if (s().settings.shake) this.gfx.addShake(0.15); });
+    bus.on('netHaul', (r) => { if (r.full) this._later(1, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5)); });
+    bus.on('fishState', (st) => { if (st === 'ready' && !G.s.flags.tCast) { G.s.flags.tCast = true; this.hud.showHint('Aim with the mouse. Hold <b>SPACE</b> to wind up, release to cast.', 7); } });
+  }
+  _later(sec, fn) { (this._timers ??= []).push({ t: sec, fn }); }
+
+  // ---------------------------------------------------------------------------
+  // Mode changes
+  // ---------------------------------------------------------------------------
+  start(isNew) {
+    audio.init(); audio.resume(); this.applySettings();
+    if (isNew) { const set = G.s.settings; wipeSave(); G.s.settings = set; this.onBoatChanged(true); }
+    const s = G.s;
+    refreshContracts();
+    this.hud.show(true);
+    this.hud.lastMoney = -1;
+    if (s.pos && !isNew) {
+      this.ship.place(s.pos.x, s.pos.z, s.pos.h);
+      this._toSea(true);
+    } else if (isNew) {
+      this._toSea(true);
+      this.hud.showBanner('WELCOME TO', 'Saltwhistle Harbour', 'One leaky dinghy. One bamboo pole. A whole sea.', 5);
+      this._later(5.5, () => this.hud.showHint('<b>W</b> / <b>S</b> to row, <b>A</b> / <b>D</b> to steer. Head out of the harbour.', 9));
+    } else {
+      this.mode = 'harbor';
+      this.panels.openHarbor(s.hold.length ? 'market' : 'shipyard');
+    }
+    saveGame();
+  }
+
+  _dock(silent = false) {
+    const d = this.harbor.dock, ship = this.ship;
+    this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
+    if (this.nets.state === 'hauling') this.nets._finish(1); else if (this.nets.state === 'out') this.nets.haul(true);
+    ship.toHelm(true);
+    ship.place(d.x, d.z, d.heading);
+    ship.frozen = true; ship.anchored = true;
+    G.s.pos = null;
+    if (silent) return;
+    this.mode = 'harbor';
+    G.s.stats.trips++;
+    this._critWarned = false;
+    audio.play('dock'); audio.play('bell', { delay: 0.5, volume: 0.5 });
+    saveGame();
+    this.panels.openHarbor(G.s.hold.length ? 'market' : undefined);
+  }
+
+  setSail() { this.panels.closeHarbor(); audio.play('horn', { volume: 0.5 }); this._toSea(false); }
+
+  _toSea(first) {
+    this.mode = 'sea';
+    this.ship.frozen = false; this.ship.anchored = false;
+    this.ship.stats = this.ship.stats; // (rebuilt by onBoatChanged when needed)
+    this.zoneId = this.world.info.zone.id;
+    if (!first && !G.s.flags.tSail) { G.s.flags.tSail = true; this.hud.showHint('Fish further out are worth more — but mind the sea state in the top-left corner.', 7); }
+    if (G.s.hp < 0.35) this.hud.showHint('⚠ Your hull is badly damaged. The shipyard can patch it up.', 6);
+  }
+
+  _storePos() { G.s.pos = this.mode === 'sea' && !this.sinking ? { x: this.ship.x, z: this.ship.z, h: this.ship.heading } : null; }
+
+  _sink(kind) {
+    if (this.sinking) return;
+    this.sinking = true;
+    const s = G.s, ship = this.ship;
+    ship.frozen = true;
+    this.fishing.state = this.fishing.state === 'reel' || this.fishing.state === 'landing' ? 'ready' : this.fishing.state; this.fishing.stop(true);
+    this.hunt.clear(); this.hunt.unequip();
+    audio.play('sink'); audio.play('crunch');
+    this.fx.splash(ship.x, 0.5, ship.z, 60, 7);
+    if (s.settings.shake) this.gfx.addShake(1.5);
+    const why = { wave: 'The sea came over the side.', rogue: 'A rogue wave rolled you over.', strain: 'The hull could not take the pounding.', rock: 'You ran her onto the rocks.', bite: 'Something tore the hull open.', ram: 'Something tore the hull open.' }[kind] ?? 'The hull gave out.';
+    let lost = [], paid = 0;
+    this.panels.fade(`<h2>Wrecked!</h2>${why}`, 4.2, () => {
+      if (this.nets.out) this.nets._stow();
+      lost = loseCatch(0.5);
+      paid = repair();
+      s.stats.sunk++;
+      s.time = (s.time + 3) % 24; if (s.time < 3) s.day++;
+      this._dock(true);
+      this.mode = 'harbor';
+      this.weather.set('cloudy', true);
+      const lostVal = lost.reduce((a, it) => a + it.val, 0);
+      this.panels.fadeEl.firstChild.innerHTML = `<h2>Wrecked!</h2>${why}<br><br>The harbour tug hauled you home.<br>${lost.length ? `<b>${lost.length}</b> fish went over the side (${fmtMoney(lostVal)}).<br>` : ''}Repairs cost you <span class="money">${fmtMoney(paid)}</span>.<br><span style="color:var(--dim);font-size:16px">Stronger plating, stabilisers and a bigger ship let you go further.</span>`;
+      saveGame();
+    }, () => {
+      this.sinking = false; this._critWarned = false;
+      this.hud.lastMoney = -1;
+      this.panels.openHarbor('shipyard');
+    });
+  }
+
+  // Sleep at the tavern until `hour`.
+  rest(hour) {
+    const s = G.s;
+    this.panels.fade('<h2 style="color:#cfe6ff">Zzz…</h2>The Rusty Anchor creaks you to sleep.', 1.3, () => {
+      if (hour <= s.time) this._newDay();
+      s.time = hour;
+      this.weather.set(this.weather.pick(ZONES[1]), true);
+      saveGame();
+    }, () => this.panels.renderHarbor());
+  }
+  _newDay() { G.s.day++; if (this.mode === 'sea') this.hud.toast(`☀️ Day ${G.s.day} — new hotspots, new prices at the market`); }
+
+  onBoatChanged(newShip = false) {
+    this.ship.rebuild();
+    if (this.mode !== 'sea' || newShip) { const d = this.harbor.dock; if (this.mode !== 'sea') this.ship.place(d.x, d.z, d.heading); }
+    G.s.hp = clamp(G.s.hp, 0, 1);
+  }
+
+  applySettings() {
+    const set = G.s.settings;
+    audio.setVolumes(set);
+    if ((this.gfx.forceScale || 0) !== (set.scale || 0)) { this.gfx.forceScale = set.scale || 0; this.gfx.resize(); }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Key presses (edge-triggered actions)
+  // ---------------------------------------------------------------------------
+  _keys() {
+    const p = this.pressed, panels = this.panels, ship = this.ship, hud = this.hud;
+    for (const code of p) {
+      if (code === 'Escape') {
+        if (panels.back()) continue;
+        if (this.mode === 'harbor') { panels.togglePause(); continue; }
+        if (this.fishing.active && !this.fishing.busy) { this.fishing.stop(); continue; }
+        if (this.hunt.state === 'ready' || this.hunt.state === 'charge') { this.hunt.unequip(); continue; }
+        panels.togglePause();
+        continue;
+      }
+      if (panels.titleEl || panels.fading) continue;
+      if (code === 'KeyP') { panels.togglePause(); continue; }
+      if (panels.pause) continue;
+      if (code === 'KeyJ') { if (panels.journal) panels.closeJournal(); else panels.openJournal(); continue; }
+      if (code === 'Tab') { if (this.mode === 'sea') panels.toggleCargo(); continue; }
+      if (this.mode !== 'sea' || panels.modal || this.sinking) continue;
+      const fightBusy = this.fishing.state === 'reel' || this.fishing.state === 'landing' || this.hunt.state === 'fight' || this.hunt.state === 'flying' || !!this.nets.mg;
+      switch (code) {
+        case 'KeyF':
+          if (fightBusy || ship.pl.mode === 'auto') break;
+          if (ship.pl.mode === 'helm') { ship.pl.mode = 'walk'; audio.play('step'); if (!G.s.flags.tWalk) { G.s.flags.tWalk = true; hud.showHint('You are on deck. Walk with <b>WASD</b>; <b>F</b> takes the helm again.', 6); } }
+          else { this.fishing.stop(true); this.hunt.unequip(); ship.toHelm(); }
+          break;
+        case 'Digit1': case 'KeyR':
+          if (fightBusy) break;
+          if (this.fishing.active) this.fishing.stop(); else { this.hunt.unequip(); this.fishing.begin(); }
+          break;
+        case 'Digit2': case 'KeyH':
+          if (fightBusy) break;
+          if (this.hunt.active) this.hunt.unequip(); else { this.fishing.stop(true); this.hunt.equip(); }
+          break;
+        case 'Digit3': case 'KeyN':
+          if (this.nets.mg) break;
+          this.nets.toggle();
+          break;
+        case 'KeyE': {
+          const d = this.harbor.dock;
+          if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 6) { if (fightBusy) break; if (Math.abs(ship.speed) > 5) { hud.showHint('Slow down before you dock!'); break; } this._dock(); }
+          break;
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Frame
+  // ---------------------------------------------------------------------------
+  frame(now) {
+    requestAnimationFrame((t) => this.frame(t));
+    const dtReal = clamp((now - this.last) / 1000, 0, 0.05);
+    this.last = now;
+    this.tick(dtReal, true);
+  }
+  // Dev/testing helper: run the simulation forward without drawing.
+  fast(seconds) { for (let i = 0, n = Math.round(seconds / 0.04); i < n; i++) this.tick(0.04, false); }
+
+  tick(dtReal, draw) {
+    const panels = this.panels;
+    this._pollInput();
+    this._keys();
+    const paused = !!panels.pause || !!panels.journal || !!panels.cargo;
+    const dt = paused ? 0 : dtReal;
+    this.time += dt;
+    if (this._timers) for (let i = this._timers.length - 1; i >= 0; i--) { const tm = this._timers[i]; tm.t -= dt; if (tm.t <= 0) { this._timers.splice(i, 1); tm.fn(); } }
+
+    const s = G.s, ship = this.ship, input = this.input, sea = this.sea, weather = this.weather, world = this.world;
+    const sailing = this.mode === 'sea' && !this.sinking;
+    input.locked = !sailing || panels.open || this.hud.cardOpen;
+    if (input.actionDown && sailing && !paused && this.hud.consumeAction()) this._eat();
+    if (input.locked) { input.action = false; input.actionDown = false; }
+
+    // ---- time of day ----
+    if (sailing && dt > 0) {
+      s.time += (dt * 24) / DAY_LENGTH;
+      if (s.time >= 24) { s.time -= 24; this._newDay(); }
+      s.stats.playTime += dt;
+    }
+
+    // ---- world, weather, sea state ----
+    world.update(dt, ship.x, ship.z, s.day, s.time);
+    const info = world.info, zone = info.zone;
+    weather.update(dt, zone, s.time);
+    const distHome = Math.hypot(ship.x, ship.z);
+    const shelter = lerp(0.3, 1, smoothstep(70, 230, distHome));
+    const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
+    sea.amp = damp(sea.amp, ampT, 0.45, dt);
+    sea.setWind(weather.windDir);
+    sea.setPalette(zonePalette(info), 1 - Math.exp(-dt * 1.5));
+    sea.update(dt);
+
+    if (sailing && dt > 0) {
+      this._zoneChange(zone);
+      // rogue breakers in heavy seas
+      this.rogueT -= dt * clamp(sea.amp / 0.8, 0, 2.2);
+      if (this.rogueT <= 0 && sea.amp > 0.5 && distHome > 300) {
+        this.rogueT = rand(22, 55);
+        const dir = weather.windDir + rand(-0.5, 0.5), dist = rand(85, 120), side = rand(-25, 25);
+        const big = sea.amp * rand(0.55, 1.05) * (weather.type === 'storm' ? 1.25 : 1);
+        if (sea.spawnPacket(ship.x - Math.sin(dir) * dist + Math.cos(dir) * side, ship.z - Math.cos(dir) * dist - Math.sin(dir) * side, dir, big, 6 + big * 2, rand(40, 75), 8 + big * 2, 34)) {
+          if (ship.stats.sonar >= 250) { audio.play('warning', { volume: 0.5 }); this.hud.showHint('📡 Radar: a big breaker is coming in!', 3); }
+        }
+      }
+    }
+
+    // ---- ship + activities ----
+    if (dt > 0) {
+      ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut);
+      ship.update(dt, input, weather, this.time);
+      if (sailing) {
+        const none = this._noAct ??= { ...input };
+        Object.assign(none, input, { action: false, actionDown: false });
+        const owner = this.nets.mg ? 'nets' : this.hunt.active ? 'hunt' : 'fish';
+        if (owner === 'fish' && input.actionDown && !this.fishing.active && ship.pl.mode !== 'auto') { this.fishing.begin(); this._eat(); }
+        this.fishing.update(dt, owner === 'fish' ? input : none);
+        this.hunt.update(dt, owner === 'hunt' ? input : none);
+        this.nets.update(dt, owner === 'nets' ? input : none);
+        if (ship.shake) { if (s.settings.shake) this.gfx.addShake(ship.shake); ship.shake = 0; }
+      }
+      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind });
+    }
+    this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather);
+
+    // ---- camera, lighting, render ----
+    this._camera(dtReal);
+    sea.follow(this.gfx.target.x, this.gfx.target.z);
+    sea.uniforms.uPix.value = this.gfx.texel;
+    weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'));
+    const u = this.gfx.post.uniforms;
+    this.flashHold = Math.max(0, this.flashHold - dtReal * 1.6);
+    u.uFlash.value = Math.max(u.uFlash.value, this.flashHold);
+    this.hurt = Math.max(0, this.hurt - dtReal * 1.4);
+    u.uHurt.value = Math.max(this.hurt, s.hp < 0.25 && sailing ? 0.25 + Math.sin(this.time * 5) * 0.1 : 0);
+    if (draw) {
+      this._lights();
+      this.gfx.updateCamera();
+      this.gfx.render(this.time);
+    }
+
+    // ---- HUD, audio, saving ----
+    if (this.mode !== 'title') { this.hud.update(dtReal); this._prompts(); }
+    const engType = ship.stats.engineType;
+    audio.setAmbience({
+      sea: clamp(0.25 + sea.amp * 0.5, 0, 1), wind: clamp(weather.wind * 0.9, 0, 1), rain: weather.p.rain,
+      engine: sailing && engType > 0 ? clamp(Math.abs(ship.throttle) * 0.8 + 0.15, 0, 1) : 0, engineType: engType,
+      harbor: 1 - smoothstep(45, 170, distHome), deep: zone.id >= 8 ? 1 : zone.id === 7 ? 0.4 : 0, night: weather.night,
+    });
+    audio.setMood(this.mode === 'title' || distHome < 140 ? 'harbor' : weather.p.bolt > 0.5 && zone.id < 7 ? 'storm' : zone.mood);
+    audio.update(dtReal);
+    if (sailing) {
+      this.saveT -= dtReal;
+      if (this.saveT <= 0) { this.saveT = 20; this._storePos(); saveGame(); }
+    }
+    this.pressed.length = 0;
+  }
+
+  _zoneChange(zone) {
+    const s = G.s;
+    if (zone.id === this.zoneId) return;
+    const out = zone.id > this.zoneId;
+    this.zoneId = zone.id;
+    if (!s.zones[zone.id]) {
+      s.zones[zone.id] = true;
+      this.hud.showBanner('NEW WATERS DISCOVERED', zone.name, zone.tag, 5.5);
+      audio.play('unlock');
+      refreshContracts();
+    } else this.hud.showBanner(out ? 'ENTERING' : 'BACK IN', zone.name, '', 2.4);
+    if (out && zone.wave * 0.9 > this.ship.stats.wave) this._later(3, () => this.hud.showHint(`⚠ The swell out here is more than your ${this.ship.stats.ship.name} is built for.`, 6));
+    if (out && zone.danger >= 2 && !this.ship.stats.harpoon && !s.flags.tMonster) { s.flags.tMonster = true; this._later(7, () => this.hud.showHint('They say things with teeth live out here. A harpoon would be wise.', 6)); }
+  }
+
+  _camera(dt, snap = false) {
+    const gfx = this.gfx, ship = this.ship;
+    const aspect = innerWidth / innerHeight;
+    if (this.mode === 'title') {
+      const t = performance.now() / 1000;
+      gfx.viewHTarget = 60;
+      gfx.follow(18 + Math.sin(t * 0.07) * 14, 0, 18 + Math.cos(t * 0.09) * 14, dt, snap);
+      return;
+    }
+    const base = 21 + ship.L * 1.15;
+    if (this.mode === 'harbor') {
+      gfx.viewHTarget = base * 1.05;
+      // slide the view so the boat sits left of the harbour panel
+      const off = gfx.viewH * aspect * 0.2;
+      gfx.follow(ship.x + off * 0.7071, 0, ship.z - off * 0.7071, dt, snap);
+      return;
+    }
+    let vh = base * this.zoom;
+    if (this.hunt.active) vh *= 1.25;
+    gfx.viewHTarget = vh;
+    const lead = clamp(ship.speed * 0.55, -3, 9);
+    let tx = ship.x + Math.sin(ship.heading) * lead, tz = ship.z + Math.cos(ship.heading) * lead;
+    if (this.fishing.state === 'waiting' || this.fishing.state === 'bite' || this.fishing.state === 'reel') { tx = lerp(tx, this.fishing.bobber.position.x, 0.35); tz = lerp(tz, this.fishing.bobber.position.z, 0.35); }
+    if (this.hunt.fight) { tx = lerp(tx, this.hunt.fight.c.x, 0.4); tz = lerp(tz, this.hunt.fight.c.z, 0.4); }
+    gfx.follow(tx, 0, tz, dt, snap);
+  }
+
+  // Hand the four point lights (and the water's lamp glow) to the nearest lamps.
+  _lights() {
+    const ship = this.ship, night = clamp(this.weather.night * 1.15 + (1 - this.weather.p.dim) * 0.5, 0, 1);
+    const c = this._cands; c.length = 0;
+    if (night > 0.05) {
+      for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, d: 0 }); }
+      const tx = this.gfx.target.x, tz = this.gfx.target.z;
+      for (const l of this.harbor.lights) c.push({ ...l, d: Math.hypot(l.x - tx, l.z - tz) });
+      for (const l of this.world.lights) c.push({ ...l, d: Math.hypot(l.x - tx, l.z - tz) });
+      c.sort((a, b) => a.d - b.d);
+    }
+    const lu = this.sea.uniforms.uLamps.value, lc = this.sea.uniforms.uLampCol.value;
+    for (let i = 0; i < 4; i++) {
+      const l = c[i], p = this.lamps[i];
+      if (!l || l.d > 140) { p.intensity = 0; lu[i].w = 0; continue; }
+      p.position.set(l.x, l.y + 0.3, l.z);
+      p.color.setHex(l.color);
+      p.distance = l.range * 2.2;
+      p.intensity = night * l.range * l.range * 0.16;
+      lu[i].set(l.x, l.z, l.range * 1.25, night * 0.55);
+      lc[i].setHex(l.color);
+    }
+  }
+
+  // Context prompt at the bottom of the screen.
+  _prompts() {
+    const ship = this.ship, hud = this.hud, f = this.fishing, hn = this.hunt;
+    if (this.mode !== 'sea' || this.panels.open || this.sinking) { hud.setPrompt(''); return; }
+    const d = this.harbor.dock, nearDock = Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 6;
+    let p = '';
+    if (this.nets.mg) p = '';
+    else if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
+    else if (f.state === 'reel') p = '';
+    else if (f.state === 'waiting') p = 'Waiting for a bite… <kbd>SPACE</kbd> reel in';
+    else if (f.state === 'ready') p = 'Aim with the mouse · hold <kbd>SPACE</kbd> to cast · <kbd>F</kbd> back to the helm';
+    else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
+    else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
+    else if (nearDock) p = '<kbd>E</kbd> Dock at Saltwhistle Harbour';
+    else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
+    else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
+    if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !nearDock) p = '📦 Hold full — sail home to sell';
+    hud.setPrompt(p);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  try { window.game = new Game(); }
+  catch (e) {
+    console.error(e);
+    document.getElementById('ui').innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:40px;font-size:20px">Saltwhistle could not start.<br>${String(e.message ?? e)}<br><br>It needs a browser with WebGL 2.</div>`;
+  }
+});

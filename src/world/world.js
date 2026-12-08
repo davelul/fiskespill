@@ -1,0 +1,234 @@
+// The open sea: procedurally scattered props in chunks, collision circles,
+// fishing hotspots that move every day, and ambient fish shadows.
+
+import * as THREE from 'three';
+import { PROPS, jumperMesh } from '../models/props.js';
+import { buildFishShadow, fishLength } from '../models/fishmodel.js';
+import { zoneInfo, ZONES, WORLD_EDGE } from '../data/zones.js';
+import { speciesIn, hourMatches } from '../game/state.js';
+import { makeRng, hash2, rand, pick, TAU, angDiff, clamp, lerp } from '../util.js';
+import { disposeObject } from '../render/builder.js';
+
+const CHUNK = 120;
+const RANGE = 2; // chunks each side
+
+export class World {
+  constructor(scene, sea, fx, harbor) {
+    this.scene = scene; this.sea = sea; this.fx = fx; this.harbor = harbor;
+    this.chunks = new Map();
+    this.depleted = new Map(); // hotspot key -> catches left
+    this.colliders = [];
+    this.isles = [];
+    this.lights = [];
+    this.hotspots = [];
+    this.floaters = [];
+    this.shadows = [];
+    this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
+    this.day = 0;
+    this.tick = 0;
+    this.info = zoneInfo(0, 0);
+  }
+
+  _gen(cx, cz, day) {
+    const ox = cx * CHUNK, oz = cz * CHUNK;
+    const ch = { cx, cz, props: [], hotspots: [], day };
+    const centre = zoneInfo(ox + CHUNK / 2, oz + CHUNK / 2);
+    const zone = centre.zone;
+    const rnd = makeRng(Math.floor(hash2(cx, cz, 77) * 4294967295));
+    const farEnough = (x, z) => Math.hypot(x, z) > 150 && Math.hypot(x, z) < WORLD_EDGE;
+    for (const [type, prob] of Object.entries(zone.props)) {
+      const tries = prob > 0.5 ? 2 : 1;
+      for (let t = 0; t < tries; t++) {
+        if (rnd() > prob * (tries === 2 ? 0.6 : 0.7)) continue;
+        const x = ox + 12 + rnd() * (CHUNK - 24), z = oz + 12 + rnd() * (CHUNK - 24);
+        if (!farEnough(x, z)) continue;
+        const def = PROPS[type](rnd, zone);
+        if (ch.props.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + def.r + 6)) { disposeObject(def.group); continue; }
+        def.group.position.set(x, 0, z);
+        def.group.rotation.y = rnd() * TAU;
+        this.scene.add(def.group);
+        ch.props.push({ ...def, type, x, z, ph: rnd() * 10 });
+      }
+    }
+    this._genHotspots(ch, day);
+    return ch;
+  }
+
+  _genHotspots(ch, day) {
+    ch.hotspots.length = 0;
+    ch.day = day;
+    const rnd = makeRng(Math.floor(hash2(ch.cx * 31 + day, ch.cz * 17 - day, 501) * 4294967295));
+    const n = rnd() < 0.55 ? 1 : rnd() < 0.2 ? 2 : 0;
+    for (let i = 0; i < n; i++) {
+      const x = ch.cx * CHUNK + 15 + rnd() * (CHUNK - 30), z = ch.cz * CHUNK + 15 + rnd() * (CHUNK - 30);
+      if (Math.hypot(x, z) < 95) continue;
+      if (ch.props.some((p) => p.r > 0 && Math.hypot(p.x - x, p.z - z) < p.r + 7)) continue;
+      const key = `${ch.cx},${ch.cz},${day},${i}`;
+      const gold = rnd() < 0.09;
+      const left = this.depleted.has(key) ? this.depleted.get(key) : 3 + Math.floor(rnd() * 4);
+      if (left <= 0) continue;
+      ch.hotspots.push({ key, x, z, gold, left, r: 6.5, t: rnd() * 3, zone: zoneInfo(x, z).zone.id });
+    }
+  }
+
+  useHotspot(h) {
+    h.left--;
+    this.depleted.set(h.key, h.left);
+    if (h.left <= 0) for (const ch of this.chunks.values()) ch.hotspots = ch.hotspots.filter((o) => o !== h);
+  }
+
+  hotspotAt(x, z) {
+    for (const h of this.hotspots) if (Math.hypot(h.x - x, h.z - z) < h.r) return h;
+    return null;
+  }
+
+  update(dt, bx, bz, day, hour, dtReal) {
+    this.info = zoneInfo(bx, bz, this.info);
+    const ccx = Math.floor(bx / CHUNK), ccz = Math.floor(bz / CHUNK);
+    // load / unload
+    for (let dx = -RANGE; dx <= RANGE; dx++) for (let dz = -RANGE; dz <= RANGE; dz++) {
+      const key = (ccx + dx) + ',' + (ccz + dz);
+      if (!this.chunks.has(key)) this.chunks.set(key, this._gen(ccx + dx, ccz + dz, day));
+    }
+    for (const [key, ch] of this.chunks) {
+      if (Math.abs(ch.cx - ccx) > RANGE + 1 || Math.abs(ch.cz - ccz) > RANGE + 1) {
+        for (const p of ch.props) disposeObject(p.group);
+        this.chunks.delete(key);
+      } else if (ch.day !== day) this._genHotspots(ch, day);
+    }
+    // gather active lists (cheap; a few dozen props)
+    this.tick -= dt;
+    if (this.tick <= 0) {
+      this.tick = 0.5;
+      const col = this.colliders, isl = [], lights = [], hs = [], fl = [];
+      col.length = 0;
+      for (const c of this.harbor.colliders) col.push(c);
+      for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
+      for (const ch of this.chunks.values()) {
+        for (const p of ch.props) {
+          if (p.r > 0) col.push(p);
+          if (p.isle != null) isl.push({ x: p.x, z: p.z, r: p.isleR ?? p.r * 1.15, beach: p.isle, d: Math.hypot(p.x - bx, p.z - bz) - p.r });
+          if (p.light) lights.push({ x: p.x, y: p.light.y, z: p.z, color: p.light.color, range: p.light.range });
+          if (p.float || p.bubbles) fl.push(p);
+        }
+        for (const h of ch.hotspots) hs.push(h);
+      }
+      isl.sort((a, b) => a.d - b.d);
+      this.isles = isl.slice(0, 8);
+      this.sea.setIsles(this.isles);
+      this.lights = lights;
+      this.hotspots = hs;
+      this.floaters = fl;
+    }
+    // bobbing props
+    for (const p of this.floaters) {
+      if (p.float) {
+        const s = this.sea.sample(p.x, p.z, _smp);
+        p.group.position.y = s.h * p.float;
+        p.group.rotation.x = s.sz * 0.6; p.group.rotation.z = -s.sx * 0.6;
+      }
+      if (p.bubbles && Math.random() < dt * 5) this.fx.spark(p.x + rand(-1.5, 1.5), 0.2, p.z + rand(-1.5, 1.5), p.bubbles, 1, 1.4);
+    }
+    // hotspots: bubbles, rings and jumping fish
+    for (const h of this.hotspots) {
+      const d = Math.hypot(h.x - bx, h.z - bz);
+      if (d > 90) continue;
+      h.t -= dt;
+      if (h.t <= 0) {
+        h.t = rand(0.25, 0.7);
+        const a = rand(TAU), r = rand(h.r * 0.75);
+        const x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r;
+        this.fx.ringAt(x, z, rand(0.6, 1.4), 0.9);
+        if (Math.random() < 0.5) this.fx.foamAt(x, z, rand(0.3, 0.6), 1.2);
+        if (h.gold) this.fx.spark(x, this.sea.height(x, z) + 0.2, z, 0xffd76a, 2, 1.6);
+        if (Math.random() < 0.16) this._jump(x, z);
+      }
+    }
+    for (const j of this.jumpers) {
+      if (!j.mesh.visible) continue;
+      j.t += dt / j.life;
+      if (j.t >= 1) { j.mesh.visible = false; this.fx.splash(j.x1, 0.1, j.z1, 5, 1.6); continue; }
+      const k = j.t;
+      j.mesh.position.set(lerp(j.x0, j.x1, k), this.sea.height(j.x0, j.z0) + Math.sin(k * Math.PI) * j.h - 0.1, lerp(j.z0, j.z1, k));
+      j.mesh.rotation.set((k - 0.5) * 2.4, j.yaw, 0, 'YXZ');
+    }
+    this._shadows(dt, bx, bz, hour);
+  }
+
+  _jump(x, z) {
+    const j = this.jumpers.find((o) => !o.mesh.visible);
+    if (!j) return;
+    const a = rand(TAU), d = rand(1.2, 2.4);
+    Object.assign(j, { x0: x, z0: z, x1: x + Math.sin(a) * d, z1: z + Math.cos(a) * d, yaw: a, h: rand(0.8, 1.6), t: 0, life: rand(0.55, 0.8) });
+    j.mesh.visible = true;
+    this.fx.splash(x, 0.1, z, 4, 1.4);
+  }
+
+  // --- ambient fish under the surface -----------------------------------------
+  _shadows(dt, bx, bz, hour) {
+    const zone = this.info.zone;
+    const want = Math.hypot(bx, bz) < 70 ? 3 : 8;
+    while (this.shadows.length < want) {
+      const pool = speciesIn(zone.id, 'rod').filter((f) => f.rarity <= 2 && hourMatches(f.when, hour));
+      if (!pool.length) break;
+      const sp = pick(pool);
+      const mesh = buildFishShadow(sp);
+      const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], 0.4)) * 1.5, 0.5, 5);
+      mesh.scale.setScalar(len);
+      mesh.renderOrder = 1;
+      const a = rand(TAU), d = rand(18, 40);
+      this.scene.add(mesh);
+      this.shadows.push({ sp, mesh, len, x: bx + Math.cos(a) * d, z: bz + Math.sin(a) * d, h: rand(TAU), turn: 0, sp0: rand(0.8, 2.2), t: rand(3), target: null, fade: 0 });
+    }
+    for (let i = this.shadows.length - 1; i >= 0; i--) {
+      const s = this.shadows[i];
+      const d = Math.hypot(s.x - bx, s.z - bz);
+      if (d > 60 || s.dead) { disposeObject(s.mesh); this.shadows.splice(i, 1); continue; }
+      s.t -= dt;
+      let speed = s.sp0;
+      if (s.target) {
+        const want = Math.atan2(s.target.x - s.x, s.target.z - s.z);
+        s.h += clamp(angDiff(s.h, want), -3 * dt, 3 * dt);
+        const td = Math.hypot(s.target.x - s.x, s.target.z - s.z);
+        speed = td > 1.2 ? 3.2 : 0.2;
+      } else {
+        if (s.t <= 0) { s.t = rand(1.5, 4); s.turn = rand(-0.8, 0.8); }
+        if (d < 7) s.turn = angDiff(s.h, Math.atan2(s.x - bx, s.z - bz)) > 0 ? 1.5 : -1.5; // shy of the hull
+        s.h += s.turn * dt;
+      }
+      s.x += Math.sin(s.h) * speed * dt; s.z += Math.cos(s.h) * speed * dt;
+      s.fade = Math.min(1, s.fade + dt);
+      s.mesh.position.set(s.x, this.sea.height(s.x, s.z) + 0.05, s.z);
+      s.mesh.rotation.y = s.h + Math.sin(performance.now() * 0.006 + i) * 0.12;
+      s.mesh.scale.setScalar(s.len * s.fade);
+    }
+  }
+  nearestShadow(x, z, maxD = 30) {
+    let best = null, bd = maxD;
+    for (const s of this.shadows) { if (s.target) continue; const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+  scatterShadows(x, z, r) {
+    for (const s of this.shadows) if (!s.target && Math.hypot(s.x - x, s.z - z) < r) { s.h = Math.atan2(s.x - x, s.z - z); s.sp0 = 4; s.t = 2; s.turn = 0; }
+  }
+
+  // Circle vs world. Returns the deepest penetration or null.
+  collide(x, z, r) {
+    let best = null;
+    for (const c of this.colliders) {
+      const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), pen = c.r + r - d;
+      if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: dx / (d || 1), nz: dz / (d || 1), c };
+    }
+    return best;
+  }
+
+  clear() {
+    for (const ch of this.chunks.values()) for (const p of ch.props) disposeObject(p.group);
+    this.chunks.clear();
+    for (const s of this.shadows) disposeObject(s.mesh);
+    this.shadows.length = 0;
+    this.tick = 0;
+  }
+}
+const _smp = {};
+export { ZONES };

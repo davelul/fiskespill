@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model viewer (dev tool)</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{image-rendering:pixelated;display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script type="module">
+// Dev-only scene: ?m=<module path relative to src>&f=<export name>&a=<json args>&view=<world height>&amp=<wave amp>
+import * as THREE from 'three';
+import { Gfx } from '../src/render/renderer.js';
+import { Sea } from '../src/render/water.js';
+
+const q = new URLSearchParams(location.search);
+const gfx = new Gfx(document.getElementById('game'));
+const sea = new Sea();
+sea.amp = +(q.get('amp') ?? 0.35);
+gfx.scene.add(sea.mesh);
+gfx.viewHTarget = +(q.get('view') ?? 30);
+window.gfx = gfx; window.sea = sea; window.THREE = THREE;
+
+let obj = null, upd = null;
+const night = +(q.get('night') ?? 0);
+if (q.get('m')) {
+  const mod = await import('../src/' + q.get('m'));
+  const args = q.get('a') ? JSON.parse(q.get('a')) : [];
+  const res = mod[q.get('f')](...args);
+  obj = res.group ?? res;
+  upd = res.update ? (dt, t) => res.update(dt, t, { sea, night, windDir: q.has('wd') ? +q.get('wd') : undefined, wind: q.has('wind') ? +q.get('wind') : undefined }) : null;
+  gfx.scene.add(obj);
+  window.obj = res;
+  if (res.isles) sea.setIsles(res.isles);
+}
+// &night=0..1 previews dusk/night (lit windows, dimmer sun)
+if (night > 0) {
+  const { setNightLevel } = await import('../src/render/materials.js');
+  setNightLevel(night);
+  gfx.sun.intensity = 2.2 * (1 - 0.88 * night);
+  gfx.hemi.intensity = 1.1 * (1 - 0.6 * night);
+  gfx.sun.color.set(0xfff2d8).lerp(new THREE.Color(0x8fa8ff), night);
+  gfx.hemi.color.set(0xcfe8ff).lerp(new THREE.Color(0x5a6ea8), night);
+}
+const float = q.get('float') !== '0';
+const tx = +(q.get('x') ?? 0), tz = +(q.get('z') ?? 0);
+let last = performance.now(), t = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+  sea.update(dt);
+  sea.follow(tx, tz);
+  sea.uniforms.uPix.value = gfx.texel;
+  sea.uniforms.uSunDir.value.copy(gfx.sunDir);
+  if (obj && float && !upd) obj.position.y = sea.height(0, 0);
+  if (upd) upd(dt, t);
+  gfx.follow(tx, 0, tz, dt, true);
+  gfx.updateCamera();
+  gfx.render(t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
