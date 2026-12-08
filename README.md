@@ -9,10 +9,11 @@ fish, sell them, and work your way out through nine seas to the Abyssal Maw.
 
 ## Play it online
 
-The repository is a ready-made static site, so GitHub Pages can host it as it
-is: in the repository go to **Settings → Pages**, choose **Deploy from a
-branch**, pick the branch and the `/ (root)` folder, and save. A minute later
-the game is at `https://<user>.github.io/<repository>/`.
+The repository is a ready-made static site. The workflow in
+`.github/workflows/pages.yml` publishes it to GitHub Pages on every push to
+`main`; in the repository's **Settings → Pages**, the source must be set to
+**GitHub Actions**. The game is then at
+`https://<user>.github.io/<repository>/`.
 
 ## Run it locally
 
