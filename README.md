@@ -7,7 +7,14 @@ sound is generated in code; there are no image or audio files.
 You start with a leaky dinghy and a bamboo pole in Saltwhistle Harbour. Catch
 fish, sell them, and work your way out through nine seas to the Abyssal Maw.
 
-## Run it
+## Play it online
+
+The repository is a ready-made static site, so GitHub Pages can host it as it
+is: in the repository go to **Settings → Pages**, choose **Deploy from a
+branch**, pick the branch and the `/ (root)` folder, and save. A minute later
+the game is at `https://<user>.github.io/<repository>/`.
+
+## Run it locally
 
 It is a static site with no build step. Serve the folder with any web server:
 
