@@ -2,7 +2,7 @@
 // has a price, a minimum ship tier it can be fitted to, stats, and its own
 // model on the boat (see models/boat.js).
 
-const ECON = [0, 48, 340, 1750, 8200, 37000, 165000, 720000, 3000000, 12000000];
+const ECON = [0, 48, 300, 1350, 5600, 22000, 84000, 310000, 1100000, 3900000];
 
 function nice(n) {
   if (n < 100) return Math.round(n / 5) * 5;
@@ -97,23 +97,23 @@ export const UPGRADES = [
   ]),
   track('engine', 'Propulsion', '⚙️', 'Top speed and acceleration.', 1.4, [
     { name: 'Oars', desc: 'Powered by breakfast.', speed: 1, type: 0 },
-    { name: 'Putter Outboard', desc: 'Two strokes, one cylinder, zero shame.', ship: 1, speed: 1.16, type: 1 },
-    { name: 'Twin Outboards', desc: 'Twice the putter.', ship: 2, speed: 1.3, type: 1 },
-    { name: 'Inboard Diesel', desc: 'Slow-revving and unstoppable.', ship: 3, speed: 1.42, type: 2 },
-    { name: 'Turbo Diesel', desc: 'Whistles while it works.', ship: 4, speed: 1.54, type: 2 },
-    { name: 'Twin Turbo Diesels', desc: 'Two stacks, one mission.', ship: 5, speed: 1.66, type: 2 },
-    { name: 'Gas Turbine', desc: 'A jet engine, but nautical.', ship: 6, speed: 1.78, type: 3 },
-    { name: 'Hydrojet Drive', desc: 'No propeller. Just fury.', ship: 7, speed: 1.9, type: 3 },
-    { name: 'Tidal Core', desc: 'Runs on the sea itself.', ship: 8, speed: 2.05, type: 3 },
+    { name: 'Putter Outboard', desc: 'Two strokes, one cylinder, zero shame.', ship: 1, speed: 1.1, type: 1 },
+    { name: 'Twin Outboards', desc: 'Twice the putter.', ship: 2, speed: 1.18, type: 1 },
+    { name: 'Inboard Diesel', desc: 'Slow-revving and unstoppable.', ship: 3, speed: 1.25, type: 2 },
+    { name: 'Turbo Diesel', desc: 'Whistles while it works.', ship: 4, speed: 1.31, type: 2 },
+    { name: 'Twin Turbo Diesels', desc: 'Two stacks, one mission.', ship: 5, speed: 1.37, type: 2 },
+    { name: 'Gas Turbine', desc: 'A jet engine, but nautical.', ship: 6, speed: 1.43, type: 3 },
+    { name: 'Hydrojet Drive', desc: 'No propeller. Just fury.', ship: 7, speed: 1.5, type: 3 },
+    { name: 'Tidal Core', desc: 'Runs on the sea itself.', ship: 8, speed: 1.58, type: 3 },
   ]),
   track('hold', 'Fish Hold', '📦', 'How much catch you can carry home.', 1.0, [
     { name: 'Bucket', desc: 'It is a bucket.', cap: 1 },
-    { name: 'Wicker Baskets', desc: 'Breathable. Smellable.', ship: 1, cap: 1.3 },
-    { name: 'Fish Crates', desc: 'Stackable.', ship: 2, cap: 1.6 },
-    { name: 'Ice Chest', desc: 'Keeps the catch crisp.', ship: 3, cap: 1.95 },
-    { name: 'Refrigerated Hold', desc: 'Humming cold below deck.', ship: 4, cap: 2.35 },
-    { name: 'Blast Freezer', desc: 'Frozen solid in minutes.', ship: 6, cap: 2.8 },
-    { name: 'Cryo Vault', desc: 'Stores monsters. Probably safely.', ship: 8, cap: 3.3 },
+    { name: 'Wicker Baskets', desc: 'Breathable. Smellable.', ship: 1, cap: 1.2 },
+    { name: 'Fish Crates', desc: 'Stackable.', ship: 2, cap: 1.4 },
+    { name: 'Ice Chest', desc: 'Keeps the catch crisp.', ship: 3, cap: 1.6 },
+    { name: 'Refrigerated Hold', desc: 'Humming cold below deck.', ship: 4, cap: 1.8 },
+    { name: 'Blast Freezer', desc: 'Frozen solid in minutes.', ship: 6, cap: 2.0 },
+    { name: 'Cryo Vault', desc: 'Stores monsters. Probably safely.', ship: 8, cap: 2.25 },
   ]),
   track('lights', 'Lights', '💡', 'See further at night and in fog; night fish bite more often.', 0.6, [
     { name: 'No Lights', desc: '', glow: 0, night: 1 },

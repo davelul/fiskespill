@@ -23,7 +23,7 @@ const Q = 14;      // the basin is the quadrant x > Q && z > Q; quay walls run a
 const QY = 1.6;    // quay / promenade level
 const T2 = 4.6;    // upper terrace level
 const T2Q = 18;    // distance from the quay line at which the terrace wall stands
-const HILL = { x: -26, z: -26 };
+const HILL = { x: -27, z: -27 };
 const LH = { x: -18, z: 60 }; // lighthouse rock
 const PIER = { x0: 38, x1: 42.4, z0: Q, z1: 66, hx0: 33.4, hz0: 57 }; // main pier along +Z, widened head
 const J1 = { x0: Q, x1: 28, z: 36, hw: 1.1, y: 1.0 };  // side jetty along +X
@@ -39,10 +39,12 @@ const ISLES = [
   { x: -7, z: 40, r: 23, beach: 0.85 },
 ];
 
+const GARDENS = [[-28.5, 14.3, 5, 4], [14.3, -28.5, 4, 5]];
+
 const PATHS = [
-  [[-6.5, -6.5], [-15.5, -8], [-19, -16], [-24.5, -23.5]],
-  [[-26, -26], [-31, -13], [-32, 2], [-31, 9]],
-  [[-26, -26], [-13, -31], [2, -32], [9, -31]],
+  [[-6.5, -6.5], [-15.5, -8], [-19, -16], [-25.5, -24.5]],
+  [[-27, -27], [-32, -13], [-32.5, 2], [-31, 9]],
+  [[-27, -27], [-13, -32], [2, -32.5], [9, -31]],
   [[9, 55], [1, 57.5], [-8, 59.5], [-14, 60.5]],
 ];
 
@@ -75,7 +77,8 @@ function inlandH(x, z) {
   if (dq < T2Q) return QY;
   if (dq < 30) return T2;
   const g = Math.exp(-((x - HILL.x) ** 2 + (z - HILL.z) ** 2) / (2 * 15 * 15));
-  const k = smoothstep(30, 39, dq);
+  const e = Q - 30, dh = x < e && z < e ? Math.hypot(e - x, e - z) : dq - 30; // rounded around the terrace corner
+  const k = smoothstep(0, 15, dh);
   return T2 + k * (8.6 * g + (noise2(x * 0.13, z * 0.13, 5) - 0.5) * 1.6 * (1 - g));
 }
 
@@ -122,9 +125,9 @@ function groundCol(x, z, h, ny) {
   const d = landDist(x, z);
   const rl = Math.hypot(x - LH.x, z - LH.z);
   if (rl < 11.5 && h > 0.5) return n2 > 0.55 ? 0x8a8c8a : n2 > 0.3 ? 0x7a7d7c : 0x6c7072;
-  if (h < 0.22) return mixHex(0xb7a06f, 0x9c8a62, n2);
+  if (h < 0.42) return mixHex(0xbfa874, 0xa5916a, n2);
   if (x > SLIP.x0 && x < SLIP.x1 && z > SLIP.z0 && z < Q) return 0x8a8478;
-  if (dq < T2Q && h > QY - 0.25) {
+  if (dq < T2Q && h > QY - 0.03) {
     if (x > 43 && z < Q && z > -4) return mixHex(0xbba678, 0xa8946a, n2); // shipyard yard
     return n2 > 0.5 ? 0x827e76 : 0x77736c;
   }
@@ -757,7 +760,7 @@ function tavern(b, ctx) {
   b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true });
   // stone ground floor
   b.box(0, 0.3, 0, w - 0.1, g, d - 0.1, C.warmB, { noBottom: true });
-  b.push().move(-w / 2, 0, d / 2).move(0, 0, 0); stoneWall(b, w, 0.3, 0.3 + g, { cols: [C.warmA, C.warmB, C.warmC, 0xa3927a], thick: 0.2, course: 0.58 }); b.pop();
+  b.push().move(-w / 2, 0, d / 2); stoneWall(b, w, 0.3, 0.3 + g, { cols: [C.warmA, C.warmB, C.warmC, 0xa3927a], thick: 0.2, course: 0.58 }); b.pop();
   for (const sg of [-1, 1]) { b.push().move(sg * w / 2, 0, sg * d / 2).rotY(sg * HP); stoneWall(b, d, 0.3, 0.3 + g, { cols: [C.warmA, C.warmB, C.warmC, 0xa3927a], thick: 0.2, course: 0.58, seed: 5 }); b.pop(); }
   // jettied half-timbered upper floor
   const y1 = 0.3 + g, o = 0.3;
@@ -877,7 +880,7 @@ function fountain(b, ctx, x, z) {
   b.cyl(0, 0.68, 0, 1.85, 1.85, 0.1, 0x5fc4d8, 10, { noBottom: true });
   b.cyl(0, 0.3, 0, 0.6, 0.45, 1.5, C.stoneA, 6); b.cyl(0, 1.8, 0, 0.9, 0.5, 0.2, C.cap, 8);
   b.cyl(0, 1.9, 0, 0.72, 0.72, 0.1, 0x5fc4d8, 8);
-  b.push().move(0, 2.75, 0).rotY(-PI / 4).rotZ(0.9); fishShape(b, 1.7, 0x4fa89a, 0.3, 0x3f8f86); b.pop();
+  b.push().move(0, 2.85, 0).rotY(PI / 4).rotZ(0.95); fishShape(b, 1.9, 0x4fa89a, 0.34, 0x3f8f86); b.pop();
   b.cyl(0, 2.0, 0, 0.14, 0.1, 0.5, 0x4fa89a, 5);
   for (let i = 0; i < 4; i++) { const a = i * HP + 0.4; b.box(Math.cos(a) * 0.95, 0.78, Math.sin(a) * 0.95, 0.1, 1.1, 0.1, 0xd8f2f8, { top: 0.4 }); }
   b.pop();
@@ -964,7 +967,6 @@ function quayWalls(b, ctx) {
   };
   const s = STAIRS;
   seg(tw, s.a0 - 0.45, 0, tw, tw + 0.2); seg(s.a1 + 0.45, 50, 0, s.a1 + 0.45, tw + 0.2);
-  b.push().move(tw + 0.2, 0, 50).rotY(HP); b.pop();
   // the X-facing wall is built in a frame rotated by +90deg, so it runs from high z to low z
   const segB = (z0, z1) => { b.push().move(tw + 0.2, 0, z1).rotY(HP); stoneWall(b, z1 - z0, QY - 0.1, T2, { cols, thick: 0.5, cap: true, capH: 0.12, seed: z0 + 3 }); for (let x = 0.3; x < z1 - z0; x += 2.2) b.box(x, T2 + 0.12, -0.05, 0.3, 0.75, 0.3, C.warmC); b.box((z1 - z0) / 2, T2 + 0.55, -0.05, z1 - z0, 0.14, 0.22, C.cap); b.box((z1 - z0) / 2, T2 + 0.25, -0.05, z1 - z0, 0.08, 0.12, C.warmB); b.pop(); };
   segB(tw, s.a0 - 0.45); segB(s.a1 + 0.45, 50);
@@ -1057,6 +1059,7 @@ function scatter(b, g, rng) {
   const free = (x, z, r) => { for (const o of occupied) if ((o[0] - x) ** 2 + (o[1] - z) ** 2 < (o[2] + r) ** 2) return false; return true; };
   const keep = [[HILL.x, HILL.z, 6.5], [LH.x, LH.z, 12], [-33, 9, 5.5], [9, -33, 5.5], [-10.5, -11.5, 8]];
   for (const k of keep) occupied.push(k);
+  for (const [x, z] of GARDENS) occupied.push([x, z, 4.6]);
   const town = (x, z) => { const dq = Math.max(Q - x, Q - z); return dq < 31.5; };
   let trees = 0;
   for (let i = 0; i < 2600 && trees < 150; i++) {
@@ -1085,7 +1088,7 @@ function scatter(b, g, rng) {
     const x = rng.range(-66, 70), z = rng.range(-66, 70), h = terrainH(x, z), d = landDist(x, z);
     if (x > Q - 1 && z > Q - 1) continue;
     const nearLH = Math.hypot(x - LH.x, z - LH.z) < 13;
-    if (nearLH ? (h > -1 && h < 3.6 && rng() < 0.7) : ((d > -3 && d < 2.5 && rng() < 0.22) || (h > 6 && rng() < 0.06 && pathDist(x, z) > 2))) {
+    if (nearLH ? (h > -1 && h < 3.6 && rng() < 0.7) : ((d > -3 && d < 2.5 && rng() < 0.22) || (h > 6 && rng() < 0.2 && pathDist(x, z) > 2 && Math.hypot(x - HILL.x, z - HILL.z) > 5))) {
       if (!nearLH && town(x, z) && Math.max(Q - x, Q - z) < 12) continue;
       rock(b, x, Math.max(h, -0.5) + 0.1, z, nearLH ? rng.range(0.7, 1.9) : rng.range(0.4, 1.3), rng);
     }
@@ -1127,7 +1130,7 @@ export function buildHarbor() {
   // quay row
   townhouse(b, ctx, { x: 40, y: QY, z: 2.25, w: 5.2, d: 7.5, floors: 3, fh: 2.5, wall: 0xb5443a, roof: 0x4a5560, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 3, sign: 0x34506b, rh: 2.9 });
   townhouse(b, ctx, { x: 2.25, y: QY, z: 32, rot: HP, w: 5.0, d: 7.5, floors: 3, fh: 2.5, wall: 0xe0a83a, roof: 0x8c3a30, door: 0x2f6f4a, shut: 0x2f6f4a, boxes: true, seed: 0, rh: 2.8 });
-  townhouse(b, ctx, { x: 2.25, y: QY, z: 37.75, rot: HP, w: 5.5, d: 7.5, floors: 2, fh: 2.8, wall: 0x5f9ec4, roof: 0x4a5560, door: 0xf4efe2, shut: 0xf4efe2, boxes: true, seed: 1, gable: 'side', rh: 3.0, smoke: true, sign: 0x8c3a30 });
+  townhouse(b, ctx, { x: 2.25, y: QY, z: 37.75, rot: HP, w: 5.5, d: 7.5, floors: 2, fh: 2.8, wall: 0x5f9ec4, roof: 0x4a5560, door: 0xf4efe2, shut: 0xf4efe2, boxes: true, seed: 1, gable: 'side', rh: 3.0, sign: 0x8c3a30 });
   // terrace rows
   const xs = [18.4, 24.1, 29.8, 35.5, 41.2];
   xs.forEach((c, i) => {
@@ -1143,7 +1146,7 @@ export function buildHarbor() {
   fountain(b, ctx, 7, 7);
   stall(b, 11.2, 0.2, 0, C.red, C.white, 0);
   stall(b, 0.2, 11.2, HP, 0x2f7fb8, C.white, 1);
-  stall(b, 10.6, 30.5, HP, 0xf2c230, C.white, 2);
+  stall(b, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
   roundTree(b, -1.2, QY, -1.2, 1.15, 2);
   b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 });
   bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a);
@@ -1159,8 +1162,6 @@ export function buildHarbor() {
   bunting(b, [31, QY + 3.7, 12.9], [36.5, QY + 3.7, 12.9], 0.4); bunting(b, [36.5, QY + 3.7, 12.9], [35.9, QY + 8.4, 6.0], 0.6);
   bunting(b, [12.9, QY + 3.7, 33], [12.9, QY + 3.7, 44], 0.7);
   bunting(b, [12, T2 + 3.4, -5], [22, T2 + 3.4, -5], 0.6); bunting(b, [-5, T2 + 3.4, 12], [-5, T2 + 3.4, 22], 0.6);
-  // laundry between two terrace houses
-  b.beam([21.0, T2 + 5.2, -9.5], [21.5, T2 + 5.2, -9.5], 0.02, 0x4a4038, 3);
   // --- working waterfront clutter ---
   nettingRack(b, 9.5, QY, 52.6, HP, 5.5);
   dryingRack(b, 2.5, terrainH(2.5, 54.5), 54.5, 0, 5.5);
@@ -1176,6 +1177,31 @@ export function buildHarbor() {
   // rocks in the water (also colliders)
   const seaRocks = [[-34, 66, 2.2], [-27, 71, 1.5], [-6, 70, 1.7], [66, -22, 2.0], [70, -12, 1.4], [-58, -22, 2.2], [-52, -38, 1.6], [-24, -58, 2.0], [22, -44, 1.8], [-44, 30, 1.7], [-9.5, 68.5, 1.2]];
   for (const [x, z, s] of seaRocks) { rock(b, x, 0.1, z, s, rng); rock(b, x + s * 0.9, -0.1, z + s * 0.5, s * 0.6, rng); rock(b, x - s * 0.6, -0.1, z + s * 0.8, s * 0.5, rng); }
+  // log steps on the path up to the windmill
+  { const pth = PATHS[0];
+    for (let i = 1; i < pth.length - 1; i++) { const ax = pth[i][0], az = pth[i][1], dx = pth[i + 1][0] - ax, dz = pth[i + 1][1] - az, len = Math.hypot(dx, dz);
+      for (let t = 0.6; t < len; t += 1.1) { const x = ax + dx * t / len, z = az + dz * t / len; b.push().move(x, terrainH(x, z) - 0.05, z).rotY(Math.atan2(dx, dz)); b.box(0, 0, 0, 1.9, 0.2, 0.3, t % 2.2 < 1.1 ? C.woodB : C.woodA, { noBottom: true }); b.pop(); } } }
+  // cottage gardens with picket fences, clothes lines
+  const garden = (x, z, w, d) => {
+    const y = terrainH(x, z);
+    b.box(x, y - 0.6, z, w - 0.4, 0.7, d - 0.4, 0x7a5a3a, { noBottom: true });
+    for (let i = 0; i < 4; i++) for (let k = 0; k < Math.floor(w - 1); k++) b.box(x - w / 2 + 0.8 + k, y + 0.1, z - d / 2 + 0.8 + i * (d - 1.6) / 3, 0.5, 0.24 + ((i + k) % 2) * 0.1, 0.4, [0x4c9442, 0x6cb84f, 0x8fc04f, 0xd9822b][i], { noBottom: true });
+    for (let k = 0; k <= Math.round(w / 0.5); k++) for (const s of [-1, 1]) b.box(x - w / 2 + k * 0.5, y - 0.4, z + s * d / 2, 0.14, 1.15, 0.07, C.white, { noBottom: true });
+    for (let k = 1; k < Math.round(d / 0.5); k++) for (const s of [-1, 1]) b.box(x + s * w / 2, y - 0.4, z - d / 2 + k * 0.5, 0.07, 1.15, 0.14, C.white, { noBottom: true });
+  };
+  for (const [x, z, w, d] of GARDENS) garden(x, z, w, d);
+  const washing = (x0, z0, x1, z1) => {
+    const y0 = terrainH(x0, z0), y1 = terrainH(x1, z1), top = Math.max(y0, y1) + 2.1;
+    b.box(x0, y0 - 0.3, z0, 0.1, top - y0 + 0.3, 0.1, C.woodB); b.box(x1, y1 - 0.3, z1, 0.1, top - y1 + 0.3, 0.1, C.woodB);
+    b.beam([x0, top, z0], [x1, top, z1], 0.02, 0x4a4038, 3);
+    const cols = [0xf4efe2, 0xe8502e, 0x5f9ec4, 0xf2c230, 0xf4efe2, 0xf08ab0];
+    for (let i = 0; i < 6; i++) { const t0 = 0.08 + i * 0.145, t1 = t0 + 0.1, hgt = 0.6 + (i % 3) * 0.25; b.quad([lerp(x0, x1, t0), top, lerp(z0, z1, t0)], [lerp(x0, x1, t1), top, lerp(z0, z1, t1)], [lerp(x0, x1, t1), top - hgt, lerp(z0, z1, t1)], [lerp(x0, x1, t0), top - hgt, lerp(z0, z1, t0)], cols[i]); }
+  };
+  washing(-31.5, 17.7, -26.5, 17.9); washing(17.7, -31.5, 17.9, -26.5); washing(LH.x + 4.4, LH.z - 7.2, LH.x - 0.4, LH.z - 7.4);
+  // driftwood on the beaches
+  for (let i = 0; i < 26; i++) { const a = rng() * 6.283, c = ISLES[i % 3], r = c.r - rng.range(1.5, 4), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, h = terrainH(x, z); if (h < 0.3 || h > 1.2 || (x > 0 && z > 0 && Math.max(Q - x, Q - z) < 10)) continue; const l = rng.range(0.8, 1.8), ang = rng() * 3.14; b.beam([x - Math.cos(ang) * l, h + 0.1, z - Math.sin(ang) * l], [x + Math.cos(ang) * l, h + 0.16, z + Math.sin(ang) * l], rng.range(0.09, 0.15), rng() < 0.5 ? 0xc9b99a : 0xa89474, 5, 0.06); }
+  // crags around the lighthouse
+  for (let i = 0; i < 46; i++) { const a = rng() * 6.283, r = rng.range(5.2, 11.5), x = LH.x + Math.cos(a) * r, z = LH.z + Math.sin(a) * r, h = terrainH(x, z); if (h < -0.8 || Math.hypot(x - LH.x - 4.4, z - LH.z + 3.6) < 3.4 || (x > LH.x + 2 && Math.abs(z - LH.z) < 2)) continue; rock(b, x, h + 0.1, z, rng.range(0.5, 1.5), rng); }
   // perched gulls
   ctx.gullSpots.forEach((p, i) => { if (i % 3 !== 2) gull(b, p.x, p.y, p.z, i * 1.7); });
   scatter(b, g, rng);
@@ -1219,7 +1245,7 @@ export function buildHarbor() {
   // smoke
   const smokeMat = toon(0xf1ede6), smokeGeo = new THREE.IcosahedronGeometry(0.5, 0);
   const puffs = [];
-  ctx.smoke.slice(0, 4).forEach((p, ci) => { for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smokeGeo, smokeMat); m.castShadow = false; group.add(m); puffs.push({ m, p, off: i / 4 + ci * 0.13, sx: 0.6 + ((i * 7 + ci * 3) % 5) * 0.1 }); } });
+  ctx.smoke.slice(0, 3).forEach((p, ci) => { for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smokeGeo, smokeMat); m.castShadow = false; group.add(m); puffs.push({ m, p, off: i / 4 + ci * 0.13, sx: 0.6 + ((i * 7 + ci * 3) % 5) * 0.1 }); } });
 
   // gulls
   const gb = new Builder(); gb.jit = 0.01;
@@ -1252,7 +1278,6 @@ export function buildHarbor() {
     { ship: S.dinghy, up: { engine: 0 }, x: J2.x + 2.2, z: 22.3, h: 0, tie: [[J2.x + 1.15, 1.2, 23.8], [J2.x + 1.15, 1.2, 20.8]] },
     { ship: S.cutter, up: { engine: 4, lights: 2, hold: 3, armor: 1 }, x: PIER.x0 - 2.1, z: 46, h: PI, tie: [[PIER.x0 - 0.05, 2.2, 43], [PIER.x0 - 0.05, 2.2, 51]] },
     { ship: S.dinghy, up: { engine: 1 }, x: Q + 1.5, z: 47.5, h: 0.06, tie: [[Q - 0.25, 2.0, 49.5], [Q - 0.25, 2.0, 44]] },
-    { ship: S.skiff, up: { engine: 2, lights: 1 }, x: J2.x - 2.45, z: 21, h: PI, tie: [[J2.x - 1.15, 1.2, 19], [J2.x - 1.15, 1.2, 23]] },
   ];
   const moored = moorDefs.map((d, i) => {
     const bt = buildBoat(d.ship, d.up);
@@ -1264,6 +1289,27 @@ export function buildHarbor() {
   const ropeGeo = new THREE.BufferGeometry();
   ropeGeo.setAttribute('position', new THREE.BufferAttribute(ropePos, 3));
   const ropes = new THREE.LineSegments(ropeGeo, MAT.rope); ropes.frustumCulled = false; group.add(ropes);
+
+  // floating landing stage at the berth; setDockBeam() sizes it to the docked hull (hidden for wide ships)
+  const stage = new THREE.Group();
+  const pb = new Builder();
+  for (let z = -4.5, i = 0; z < 4.5; z += 0.5, i++) pb.box(0.5, 0.24, z + 0.25, 1, 0.14, 0.46, [C.woodC, C.woodA, C.woodD, C.woodB][(i * 3) % 4], { noBottom: true });
+  pb.box(0.5, -0.3, 0, 0.96, 0.54, 8.8, 0x3f5560, { noBottom: true });
+  pb.box(0.985, 0.12, 0, 0.03, 0.2, 9.0, 0xf4efe2);
+  for (const z of [-3.3, 0, 3.3]) pb.box(0.93, 0.38, z, 0.05, 0.12, 0.4, C.iron);
+  const pontoon = pb.mesh();
+  const gbd = new Builder();
+  gbd.box(0.2, QY - 0.14, -7.6, 1.7, 0.14, 1.3, C.woodB); // bracket landing on the pier side
+  for (let i = 0; i < 6; i++) { const t0 = i / 6, t1 = (i + 1) / 6; gbd.quad([0.1, lerp(QY, 0.42, t0), lerp(-7.0, -3.6, t0)], [0.95, lerp(QY, 0.42, t0), lerp(-7.0, -3.6, t0)], [0.95, lerp(QY, 0.42, t1), lerp(-7.0, -3.6, t1)], [0.1, lerp(QY, 0.42, t1), lerp(-7.0, -3.6, t1)], i % 2 ? C.woodC : C.woodA); }
+  for (const x of [0.1, 0.95]) { gbd.beam([x, QY + 0.8, -7.0], [x, 1.22, -3.6], 0.035, C.white, 4); gbd.box(x, QY, -7.0, 0.07, 0.8, 0.07, C.white); gbd.box(x, 0.42, -3.6, 0.07, 0.8, 0.07, C.white); gbd.beam([x, QY, -7.0], [x, 0.42, -3.6], 0.05, C.dark, 4); }
+  const gangway = gbd.mesh();
+  stage.add(pontoon, gangway); stage.position.set(PIER.x1 + 0.6, 0, DOCK.z); group.add(stage);
+  function setDockBeam(beam = 10) {
+    const w = clamp(DOCK.x - beam / 2 - 0.45 - stage.position.x, 0, 4.2);
+    stage.visible = w >= 1.3;
+    pontoon.scale.x = Math.max(w, 0.01);
+  }
+  setDockBeam(10);
 
   // townsfolk
   const people = [];
@@ -1281,31 +1327,25 @@ export function buildHarbor() {
   // walkers
   person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, speed: 1.25, path: [[17, 11.6, 1.5], [30, 11.2, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
   person(O.merchant, { x: 0, z: 0, speed: 1.05, path: [[11.2, 17, 2], [11.4, 29, 0], [11.0, 42, 3], [11.2, 51, 2], [11.5, 42, 0], [11.1, 29, 0]] });
-  person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, speed: 1.15, path: [[9, 10.5, 2], [4, 3.5, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 3.5, 0]] });
-  person(mk(O.deckhand, { hatCol: 0x2f7fb8, coat: 0x34506b }), { x: 0, z: 0, speed: 1.3, path: [[12, 36, 1.5], [17.2, 36, 0], [26.5, 36.1, 4], [17.2, 36, 0], [12, 36, 0], [11.6, 46, 2.5]] });
-  person(mk(O.cook, { coat: 0xf08ab0, hat: 'none', hair: 0x7a4a2e, pants: 0x5a4a6a }), { x: 0, z: 0, speed: 1.0, path: [[-6.2, 16, 2], [-6, 30, 0], [-6.2, 44, 3], [-6, 30, 0], [-6.2, 10, 0], [-6.3, 4, 0], [-4.7, 4, 0], [3.5, 4, 0], [9.5, 4.2, 3], [3.5, 4, 0], [-4.7, 4, 0], [-6.3, 4, 0]] });
-  person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, speed: 1.2, path: [[44.5, 11, 2], [36, 9.5, 0], [26, 12.2, 0], [26, 17.5, 0], [26.1, 25.5, 4], [26, 17.5, 0], [26, 12.2, 0], [36, 9.5, 0]] });
+  person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, speed: 1.15, path: [[11, 9.5, 2], [10.6, 4.5, 0], [4, 2.8, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 2.8, 0], [10.6, 4.5, 0]] });
+  person(mk(O.deckhand, { hatCol: 0x2f7fb8, coat: 0x34506b }), { x: 0, z: 0, speed: 1.3, path: [[11.5, 36.3, 1.5], [17.2, 35.95, 0], [19.2, 35.9, 0], [21.4, 36.15, 0], [26.2, 36.05, 4], [21.4, 36.15, 0], [19.2, 35.9, 0], [17.2, 35.95, 0], [11.5, 36.3, 0], [11.2, 46, 2.5]] });
+  person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, speed: 1.2, path: [[42.6, 10.6, 2], [36, 9.5, 0], [26, 12.0, 0], [26.02, 17.5, 0], [26.02, 24.8, 4], [26.02, 17.5, 0], [26, 12.0, 0], [36, 9.5, 0]] });
   // market folk
   person(O.cook, { x: 18.2, z: 6.3, face: 0, pose: 'idle' });
-  person(mk(O.cook, { coat: 0x2f7fb8, hat: 'beanie', hatCol: 0xf2c230 }), { x: 24.6, z: 6.3, face: 0.3, alt: 'haul' });
   person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0xd9d2c0 }), { x: 22.3, z: 9.3, face: PI });
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0 });
-  person(mk(O.scientist, { coat: 0x7fae6e, pants: 0x4a3a2a }), { x: 11.6, z: 2.3, face: PI, alt: 'cheer' });
-  person(mk(O.cook, { coat: 0x2f7fb8, hat: 'cap', hatCol: 0xf4efe2 }), { x: -0.8, z: 11.2, face: HP });
   // harbourmaster by the notice board, shipwright at the hull
   person(O.navigator, { x: 36.4, z: 8.2, face: 0.9 });
-  person(O.engineer, { x: 45.1, z: 14.0 - 2.2, face: HP, pose: 'haul' });
-  person(mk(O.harpooner, { coat: 0x6e5a40 }), { x: 54.6, z: 9.2, face: -HP * 0.6, alt: 'haul' });
+  person(O.engineer, { x: 47.0, z: 12.6, face: HP, pose: 'haul' });
   // angler on the pier head, a kid waving at boats, tavern regular, bench sitter
   const fisher = person(O.angler, { x: 36.2, z: 65.3, face: 0.15, pose: 'fish' });
   const rb = new Builder();
   rb.beam([-0.32, 0.95, 0.3], [-0.32, 2.25, 2.5], 0.03, 0xc9a35a, 4, 0.012); rb.beam([-0.32, 2.25, 2.5], [-0.32, -1.55, 3.1], 0.012, 0xf4efe2, 3);
   rb.sphere(-0.32, -1.5, 3.1, 0.1, 0xe8502e, 4); rb.cyl(-0.4, 0, 0.5, 0.17, 0.2, 0.32, 0x8c9aa3, 6, { topColor: 0x3f6f8c });
   fisher.group.add(rb.mesh());
-  person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.6, z: 63.6, face: HP * 0.7, pose: 'idle', alt: 'cheer', s: 0.72 });
+  person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit' }); }
   person(mk(O.navigator, { coat: 0x8a5a86, hat: 'bucket', hatCol: 0xf4efe2, beard: 0 }), { x: 5.6, z: 12.55, y: QY - 0.02, face: PI, pose: 'sit' });
-  person(mk(O.deckhand, { coat: 0xf2c230 }), { x: 37.2, z: 57.75, y: QY - 0.02, face: 0, pose: 'sit' });
 
   // ------------------------------------------------------------------------
   function update(dt, t, env = {}) {
@@ -1348,6 +1388,8 @@ export function buildHarbor() {
     ropeGeo.attributes.position.needsUpdate = true;
 
     for (const bu of buoys) { bu.m.position.y = (sea ? sea.height(bu.x, bu.z) : 0) + Math.sin(t * 1.7 + bu.ph) * 0.03; bu.m.rotation.x = Math.sin(t * 1.1 + bu.ph) * 0.14; bu.m.rotation.z = Math.cos(t * 0.9 + bu.ph) * 0.14; }
+
+    if (stage.visible) pontoon.position.y = (sea ? sea.height(DOCK.x - 3, DOCK.z) : 0) * 0.8;
 
     for (const f of flags) waveFlag(f, t, windDir, wind);
     sails.rotation.z -= dt * (0.25 + wind * 1.1);
@@ -1407,7 +1449,8 @@ export function buildHarbor() {
       { x: 26, y: QY + 4.2, z: 10, color: 0xffb866, range: 30 },
     ],
     places: { market: P2(pl.market), shipyard: P2(pl.shipyard), tackle: P2(pl.tackle), tavern: P2(pl.tavern), office: P2(pl.office), lighthouse: P2(pl.lighthouse) },
-    groundY,
+    groundY,          // (x, z) -> walkable height of quay / piers / terrain
+    setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
     stats: { tris },
   };
 }

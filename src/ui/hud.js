@@ -18,7 +18,7 @@ export function h(tag, props = {}, ...kids) {
     else if (k === 'style') Object.assign(e.style, v);
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
 }
 export const root = () => document.getElementById('ui');
@@ -197,7 +197,8 @@ export class Hud {
       this.clock.textContent = hourText(s.time);
       this.dayEl.textContent = 'Day ' + s.day;
       const wi = WEATHER_INFO[g.weather.type];
-      this.wx.textContent = (g.weather.night > 0.6 && g.weather.type === 'clear' ? '🌙' : wi.icon) + ' ' + wi.name;
+      const nightSky = g.weather.night > 0.6;
+      this.wx.textContent = (nightSky && g.weather.type === 'clear' ? '🌙' : nightSky && g.weather.type === 'cloudy' ? '☁️' : wi.icon) + ' ' + (nightSky && g.weather.type === 'cloudy' ? 'Cloudy' : wi.name);
       // screen-space wind arrow: world angle -> isometric screen angle
       const wx = Math.sin(g.weather.windDir), wz = Math.cos(g.weather.windDir);
       const sx = (wx - wz) * 0.7071, sy = (wx + wz) * 0.7071 * 0.62;

@@ -56,7 +56,9 @@ class Game {
     this._events();
     this.applySettings();
 
+    const savedPos = G.s.pos; // docking for the title backdrop must not forget where we were
     this._dock(true);
+    G.s.pos = savedPos;
     this.hud.show(false);
     this.weather.set('clear', true);
     this.sea.amp = 0.12;
@@ -171,6 +173,8 @@ class Game {
     if (this.nets.state === 'hauling') this.nets._finish(1); else if (this.nets.state === 'out') this.nets.haul(true);
     ship.toHelm(true);
     ship.place(d.x, d.z, d.heading);
+    this.harbor.setDockBeam?.(ship.B);
+    this.hud.hintT = Math.min(this.hud.hintT, 0.01);
     ship.frozen = true; ship.anchored = true;
     G.s.pos = null;
     if (silent) return;
@@ -210,7 +214,7 @@ class Game {
     this.panels.fade(`<h2>Wrecked!</h2>${why}`, 4.2, () => {
       if (this.nets.out) this.nets._stow();
       lost = loseCatch(0.5);
-      paid = repair();
+      paid = repair(0.35); // the tug crew never takes more than a third of your purse
       s.stats.sunk++;
       s.time = (s.time + 3) % 24; if (s.time < 3) s.day++;
       this._dock(true);
@@ -240,7 +244,7 @@ class Game {
 
   onBoatChanged(newShip = false) {
     this.ship.rebuild();
-    if (this.mode !== 'sea' || newShip) { const d = this.harbor.dock; if (this.mode !== 'sea') this.ship.place(d.x, d.z, d.heading); }
+    if (this.mode !== 'sea') { const d = this.harbor.dock; this.ship.place(d.x, d.z, d.heading); this.harbor.setDockBeam?.(this.ship.B); }
     G.s.hp = clamp(G.s.hp, 0, 1);
   }
 
@@ -259,6 +263,7 @@ class Game {
       if (code === 'Escape') {
         if (panels.back()) continue;
         if (this.mode === 'harbor') { panels.togglePause(); continue; }
+        if (this.fishing.state === 'waiting') { this.fishing._reelIn(null, 'reel'); continue; }
         if (this.fishing.active && !this.fishing.busy) { this.fishing.stop(); continue; }
         if (this.hunt.state === 'ready' || this.hunt.state === 'charge') { this.hunt.unequip(); continue; }
         panels.togglePause();

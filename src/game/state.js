@@ -281,11 +281,11 @@ export function buyShip(id) {
 export function repairCost() {
   const st = boatStats();
   const missing = (1 - G.s.hp) * st.hpMax;
-  return Math.ceil(missing * (0.6 + st.ship.tier * st.ship.tier * 0.9));
+  return Math.ceil(missing * 0.22 * Math.pow(1.92, st.ship.tier - 1));
 }
-export function repair() {
+export function repair(maxFrac = 1) {
   const c = repairCost();
-  const pay = Math.min(c, G.s.money);
+  const pay = Math.min(c, Math.floor(G.s.money * maxFrac));
   G.s.money -= pay; // the yard always patches you up, even if you are broke
   G.s.hp = 1;
   G.dirty = true;

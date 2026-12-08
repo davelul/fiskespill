@@ -387,17 +387,17 @@ export function buildRod(tier, lineTier = 0) {
   const len = 1.9 + tier * 0.14;
   const b = new Builder();
   const col = t.col;
-  b.cyl(0, -0.25, 0, 0.04, 0.04, 0.45, tier < 2 ? shade(col, 0.8) : 0x2a2a2e, 5); // grip
-  b.cyl(0, 0.2, 0, 0.032, 0.012, len, col, 5);
+  b.cyl(0, -0.25, 0, 0.065, 0.065, 0.45, tier < 2 ? shade(col, 0.8) : 0x2a2a2e, 5); // grip
+  b.cyl(0, 0.2, 0, 0.058, 0.04, len, col, 5); // chunky on purpose: anything thinner than a pixel vanishes
   if (tier >= 1) { // reel
     const rc = [0, 0x8c6a3c, 0xb0b8c0, 0xc0392b, 0xe8c15a, 0x2471a3, 0xf1c40f, 0x9fe3f5, 0x7d3cff, 0xffd76a][tier];
     b.push().move(0.07, 0.22, 0).rotZ(Math.PI / 2); b.cyl(0, -0.04, 0, 0.07 + tier * 0.004, 0.07 + tier * 0.004, 0.08, rc, 7); b.pop();
     b.box(0.13, 0.2, 0, 0.03, 0.04, 0.1, IRON);
   }
   const guides = Math.min(6, 1 + Math.floor(tier / 1.5));
-  for (let i = 1; i <= guides; i++) b.box(0.02, 0.2 + (len * i) / (guides + 0.3), 0, 0.03, 0.03, 0.03, tier >= 6 ? 0xfff2b0 : 0xb0b8c0);
+  for (let i = 1; i <= guides; i++) b.box(0.05, 0.2 + (len * i) / (guides + 0.3), 0, 0.06, 0.06, 0.06, tier >= 6 ? 0xfff2b0 : 0xb0b8c0);
   if (tier >= 4) b.cyl(0, 0.2 + len * 0.35, 0, 0.03, 0.028, 0.1, BRASS, 5);
-  if (tier >= 6) b.layer('glow').cyl(0, 0.2 + len * 0.6, 0, 0.022, 0.018, len * 0.38, tier === 9 ? 0xfff2b0 : tier === 8 ? 0xb56bff : tier === 7 ? 0xaef6ff : 0xffe14d, 4).layer('main');
+  if (tier >= 6) b.layer('glow').cyl(0, 0.2 + len * 0.6, 0, 0.062, 0.05, len * 0.38, tier === 9 ? 0xfff2b0 : tier === 8 ? 0xb56bff : tier === 7 ? 0xaef6ff : 0xffe14d, 4).layer('main');
   const g = b.build({ castShadow: true });
   g.userData.tip = new THREE.Vector3(0, 0.2 + len, 0);
   g.userData.len = len;

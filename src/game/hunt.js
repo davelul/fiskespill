@@ -11,6 +11,10 @@ import { clamp, lerp, rand, angDiff, TAU, damp } from '../util.js';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3();
 
+// Big game reads darker than the ambient fish shadows; things that bite get a red cast.
+const PREY_SHADOW = new THREE.MeshBasicMaterial({ color: 0x041722, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+const HOSTILE_SHADOW = new THREE.MeshBasicMaterial({ color: 0x2a0612, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide });
+
 export class Hunt {
   constructor(game) {
     this.g = game;
@@ -61,7 +65,8 @@ export class Hunt {
     const kg = rollWeight(sp);
     const len = clamp(fishLength(sp, kg), 1.6, 34);
     const model = buildFish(sp); model.scale.setScalar(len);
-    const shadow = buildFishShadow(sp); shadow.scale.setScalar(len * 1.05); shadow.renderOrder = 1;
+    const shadow = buildFishShadow(sp); shadow.scale.setScalar(len * 1.2); shadow.renderOrder = 1;
+    shadow.traverse((o) => { if (o.material) o.material = sp.hostile ? HOSTILE_SHADOW : PREY_SHADOW; });
     g.scene.add(model, shadow);
     const a = rand(TAU), d = rand(48, 62);
     const c = {
@@ -191,13 +196,13 @@ export class Hunt {
     c.depth = damp(c.depth, c.wantDepth, 1.6, dt);
     const sy = sea.height(c.x, c.z);
     const bodyH = c.h2 * c.len;
-    c.model.position.set(c.x, sy - bodyH * (0.12 + c.depth * 1.6) - c.depth * 0.6, c.z);
+    c.model.position.set(c.x, sy - bodyH * (0.02 + c.depth * 1.6) - c.depth * 0.6, c.z);
     c.model.rotation.y = c.h;
     c.model.visible = c.depth < 0.92;
     animateFish(c.model, this.t * (1 + c.speed * 0.25), clamp(c.speed / 6, 0.3, 1.5));
     c.shadow.position.set(c.x, sy + 0.04, c.z);
     c.shadow.rotation.y = c.h;
-    c.shadow.visible = c.depth > 0.25;
+    c.shadow.visible = true;
     c.foamT -= dt * c.speed;
     if (c.depth < 0.5 && c.foamT <= 0) {
       c.foamT = 1.4;

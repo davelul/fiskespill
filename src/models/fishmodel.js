@@ -112,6 +112,8 @@ class Body {
     this.n = this.idx.length;
     this.us = o.us;
     this.rings = this.us.map((u) => this.ring(u));
+    this.len = 0;
+    for (let i = 1; i < this.rings.length; i++) this.len += vlen(sub(this.rings[i].c, this.rings[i - 1].c));
   }
 
   frame(u) {
@@ -213,7 +215,7 @@ class Body {
   }
   // Small diamond decal of world size `size` centred on (u, a).
   dot(b, u, a, side, size, col, out = 0.005, len = 1) {
-    const L = vlen(sub(this.path(1), this.path(0))) || 1;
+    const L = this.len || 1;
     const du = (size * len) / L, da = Math.min(0.2, size / Math.max(this.girth(u), 1e-3));
     quad(b, this.pt(u - du, a, side, out), this.pt(u, a + da, side, out), this.pt(u + du, a, side, out), this.pt(u, a - da, side, out), col);
   }
@@ -370,7 +372,13 @@ function makeKit(sp) {
     pivot: [0, 0, 0], mouth: [0, 0, 0], tailU: 0.75, anim: {},
   };
   K.is = (re) => re.test(K.nm);
-  K.setPivot = (p) => { K.pivot = p.slice(); t.m.makeTranslation(-p[0], -p[1], -p[2]); };
+  K.base = new THREE.Matrix4();
+  K.tilt = (ax) => { K.base.makeRotationX(ax); b.m.copy(K.base); t.m.copy(K.base); };
+  K.setPivot = (p) => {
+    const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(K.base);
+    K.pivot = [v.x, v.y, v.z];
+    t.m.makeTranslation(-v.x, -v.y, -v.z).multiply(K.base);
+  };
   K.at = (u) => (u >= K.tailU - 1e-6 ? t : b); // builder for a part at body position u
   return K;
 }
@@ -455,10 +463,13 @@ function eyeAt(K, b, P, n, r, o = {}) {
 }
 
 // Scattered raised dots (pattern 'spots'), or photophores on the glow layer.
+// The species hash picks a style: fine speckles, round dots, big blotches or saddles over the back.
 function spots(K, body, o = {}) {
   const { b, t, rng } = K;
-  const n = o.n ?? 9, u0 = o.u0 ?? 0.22, u1 = o.u1 ?? 0.92, a0 = o.a0 ?? 0.06, a1 = o.a1 ?? 0.6;
-  const size = o.size ?? 0.022, col = o.col ?? K.P.B;
+  const style = o.style ?? (o.eye || o.layer ? 1 : (K.seed >>> 11) % 4);
+  const k = [1.7, 1, 0.6, 0.6][style], sz = [0.62, 1, 1.75, 1.5][style];
+  const n = Math.round((o.n ?? 9) * k), u0 = o.u0 ?? 0.22, u1 = o.u1 ?? 0.92, a0 = o.a0 ?? 0.06, a1 = style === 3 ? lerp(o.a0 ?? 0.06, o.a1 ?? 0.6, 0.45) : o.a1 ?? 0.6;
+  const size = (o.size ?? 0.022) * sz, col = o.col ?? K.P.B;
   for (let i = 0; i < n; i++) {
     const u = lerp(u0, u1, (i + rng.range(0.15, 0.85)) / n), a = rng.range(a0, a1), s = size * rng.range(0.7, 1.3);
     for (const sd of [1, -1]) {
@@ -466,7 +477,10 @@ function spots(K, body, o = {}) {
       if (o.layer) bb.layer(o.layer);
       if (o.eye) { // eye-spot: pale dot with a dark centre
         body.dot(bb, u, a, sd, s * 1.3, WHITE, 0.006); body.dot(bb, u, a, sd, s * 0.6, PUPIL, 0.009);
-      } else body.dot(bb, u, a, sd, s, col, o.out ?? 0.006, o.len ?? 1);
+      } else {
+        body.dot(bb, u, a, sd, s, col, o.out ?? 0.006, style === 3 ? 0.7 : o.len ?? 1);
+        if (style === 2) body.dot(bb, u + 0.01, a + 0.02, sd, s * 0.5, mixHex(col, K.P.A, 0.5), (o.out ?? 0.006) + 0.003);
+      }
       if (o.layer) bb.layer('main');
     }
   }
@@ -544,8 +558,8 @@ function buildFinfish(K) {
     hm = r.range(0.2, 0.27); wm = r.range(0.062, 0.078); nose = r.range(0.14, 0.24); peak = r.range(0.4, 0.5); ped = r.range(0.14, 0.2);
     Lb = 0.76; tail = r.pick(['fork', 'trunc', 'round', 'fork']); tailLen = r.range(0.17, 0.22); tailSpan = r.range(0.14, 0.2); hbK = r.range(0.85, 1.05);
   } else {
-    hm = r.range(0.112, 0.145) + big * 0.012; wm = hm * r.range(0.52, 0.62); nose = r.range(0.16, 0.3); peak = r.range(0.32, 0.42); ped = r.range(0.2, 0.27);
-    tail = r.pick(['fork', 'fork', 'round', 'trunc']); tailLen = r.range(0.17, 0.22); tailSpan = r.range(0.12, 0.17); fork = r.range(0.35, 0.6);
+    hm = r.range(0.1, 0.155) + big * 0.012; wm = hm * r.range(0.5, 0.64); nose = r.range(0.14, 0.36); peak = r.range(0.28, 0.44); ped = r.range(0.18, 0.28);
+    tail = r.pick(['fork', 'fork', 'round', 'trunc']); tailLen = r.range(0.16, 0.24); tailSpan = r.range(0.11, 0.18); fork = r.range(0.3, 0.7);
   }
   if (cod) { tail = 'trunc'; hm *= 0.95; nose = 0.22; }
   if (tuna) { tail = 'fork'; fork = 0.78; tailSpan *= 1.55; tailLen *= 0.95; ped = 0.09; nose = 0.14; if (kind !== 'slim') { hm = r.range(0.13, 0.15); wm = hm * 0.66; } }
@@ -565,7 +579,6 @@ function buildFinfish(K) {
     Lb, ht, hb, w, tailU: mola ? 0.88 : 0.75,
     angs: kind === 'deep' ? [0, 28, 75, 122, 180] : undefined,
     sqy: kind === 'deep' ? 0.85 : 1,
-    cy: is(/hump/) ? undefined : undefined,
     stripeN: kind === 'deep' ? 2 + ((K.seed >>> 4) % 3) : undefined,
   });
   const end = body.rings[body.rings.length - 1].c, hp = ht(1);
@@ -820,7 +833,6 @@ function buildBill(K) {
     dotRow(K, body, { a: 0.5, n: 8, u0: 0.2, u1: 0.95, size: 0.022, col: P.B, layer: 'glow' });
     dotRow(K, body, { a: 0.2, n: 5, u0: 0.3, u1: 0.8, size: 0.018, col: P.C ?? P.B, layer: 'glow' });
   }
-  if (P.pat === 'bands') for (const s of [1, -1]) ; // flank band is drawn by the skin
   K.mouth = add(n0, [0, -0.02, 0.02]);
   K.anim = { amp: 0.36, yaw: 0.06, freq: lerp(6, 3, K.big) };
 }
@@ -1119,7 +1131,7 @@ function buildSquid(K) {
   head.emit(b, 0, 2, () => P.A); head.cap(b, 2, P.dark);
   for (const s of [1, -1]) eyeAt(K, b, head.pt(0.5, 0.45, s, -0.004), norm([s, 0.15, 0.05]), giant ? 0.05 : 0.042, { pupil: 0.55, glow: K.glow && vamp, glowCol: 0xff4a4a });
   // fins at the mantle tip
-  const fw = vamp ? 0.1 : r.range(0.1, 0.15), fu = vamp ? 0.4 : r.range(0.32, 0.45);
+  const fw = vamp ? 0.1 : r.range(0.14, 0.19), fu = vamp ? 0.4 : r.range(0.36, 0.5);
   for (const s of [1, -1]) {
     if (vamp) { const p = body.pt(0.3, 0.3, s); fanFin(b, p, [s * 0.9, 0.5, 0.3], [s * 0.7, 0.3, -0.7], 0.11, 2, (i) => (i ? P.finD : P.fin)); continue; }
     const p0 = body.pt(0.03, 0.5, s, -0.003), p1 = body.pt(fu, 0.5, s, -0.003), tip = add(body.pt(fu * 0.62, 0.5, s), [s * fw, 0, 0]);
@@ -1221,7 +1233,7 @@ function buildKraken(K) {
   // brow ridges and burning eyes
   for (const s of [1, -1]) {
     const p = mant.pt(0.1, 0.33, s, -0.006), n = norm([s * 0.8, 0.35, 0.5]);
-    b.layer('glow'); bump(b, p, n, 0.042, 0.016, 0.026, eyeCol, PUPIL, 6); b.layer('main');
+    b.layer('glow'); bump(b, p, n, 0.056, 0.02, 0.03, eyeCol, PUPIL, 6); b.layer('main');
     const q = mant.pt(0.1, 0.16, s, 0.0);
     tri(b, add(q, [s * 0.05, -0.004, 0.05]), add(q, [-s * 0.01, 0.02, 0.03]), add(q, [s * 0.05, 0.02, -0.07]), P.dark);
     spike(b, mant.pt(0.16, 0.12, s), add(mant.pt(0.16, 0.12, s), [s * 0.05, 0.11, -0.08]), 0.02, P.light, 4, P.A);
@@ -1254,10 +1266,10 @@ function buildKraken(K) {
 function buildCrab(K) {
   const { sp, rng: r, P, b } = K, is = K.is;
   const spider = is(/spider|king|snow|kelp|bonethorn/), hermit = is(/hermit/), titan = sp.hostile, lob = is(/pelagic/);
-  const cl = spider ? 0.4 : lob ? 0.42 : r.range(0.32, 0.38), cw = spider ? r.range(0.17, 0.2) : lob ? 0.11 : r.range(0.25, 0.3);
+  const cl = spider ? 0.44 : lob ? 0.46 : r.range(0.38, 0.46), cw = spider ? r.range(0.2, 0.24) : lob ? 0.13 : r.range(0.3, 0.37);
   const under = P.pat === 'belly' ? P.B : P.belly;
   const w = spider ? curve([[0, cw * 0.18], [0.3, cw * 0.6], [0.65, cw], [1, cw * 0.55]]) : curve([[0, cw * 0.6], [0.14, cw * 0.92], [0.32, cw], [0.7, cw * 0.82], [1, cw * 0.42]]);
-  const hh = r.range(0.085, 0.11);
+  const hh = r.range(0.1, 0.13);
   const body = new Body({ us: [0, 0.12, 0.3, 0.52, 0.76, 1], path: (u) => [0, 0, cl * (0.5 - u)], straight: true, w, ht: curve([[0, hh * 0.35], [0.3, hh], [0.7, hh * 0.9], [1, hh * 0.3]]), hb: () => 0.045, angs: [0, 48, 84, 104, 180] });
   body.emit(b, 0, 5, skinFn(K, body, { u0: 0, u1: 1.1, halfU: 2, tint: (c, i, j) => (j >= 3 ? under : j === 2 ? shade(c, 0.85) : c) }));
   body.cap(b, 0, P.A); body.cap(b, 5, shade(P.A, 0.8));
@@ -1265,23 +1277,23 @@ function buildCrab(K) {
   // eye stalks
   for (const s of [1, -1]) {
     const p = add(body.pt(0.02, 0.3, s), [spider ? 0 : -s * w(0) * 0.3, 0, 0]);
-    tube(b, [p, add(p, [s * 0.01, 0.055, 0.02])], [0.014, 0.012], P.A);
-    eyeAt(K, b, add(p, [s * 0.01, 0.05, 0.02]), norm([s * 0.3, 0.5, 0.8]), 0.026, { bulge: 0.6 });
+    tube(b, [p, add(p, [s * 0.01, 0.065, 0.02])], [0.018, 0.016], P.A);
+    eyeAt(K, b, add(p, [s * 0.01, 0.06, 0.02]), norm([s * 0.3, 0.5, 0.8]), 0.034, { bulge: 0.6 });
   }
   // legs
-  const ll = (spider ? r.range(0.5, 0.6) : lob ? 0.3 : r.range(0.3, 0.36)) * (titan ? 1.1 : 1), lr = spider ? 0.02 : 0.026;
+  const ll = (spider ? r.range(0.46, 0.56) : lob ? 0.28 : r.range(0.25, 0.31)) * (titan ? 1.1 : 1), lr = spider ? 0.027 : 0.036;
   for (const s of [1, -1]) for (let k = 0; k < 4; k++) {
     const u = 0.3 + k * 0.19, root = body.pt(u, 0.52, s, -0.03), th = lerp(-0.3, 0.95, k / 3) + (hash1(k * 2 + (s > 0 ? 1 : 0), K.seed) - 0.5) * 0.2;
     const d = [s * Math.cos(th), 0, -Math.sin(th)], len = ll * (k === 0 || k === 3 ? 0.88 : 1);
-    const pts = [root, add(mad(root, d, len * 0.42), [0, 0.1 + len * 0.1, 0]), add(mad(root, d, len * 0.82), [0, 0.0, 0]), add(mad(root, d, len), [0, -0.13, 0])];
+    const pts = [root, add(mad(root, d, len * 0.45), [0, 0.07 + len * 0.1, 0]), add(mad(root, d, len * 0.84), [0, 0.0, 0]), add(mad(root, d, len), [0, -0.1, 0])];
     tube(b, pts, [lr, lr * 0.85, lr * 0.6, 0.004], (i) => (i === 2 ? tipCol : i === 1 ? shade(P.A, 0.88) : P.A), { angs: [0, 120], ref: [0, 1, 0] });
   }
   // claws
-  const cs = (spider ? 0.16 : r.range(0.2, 0.26)) * (titan ? 1.25 : 1), asym = (K.seed >>> 9) % 3 === 0 ? 1.35 : 1;
+  const cs = (spider ? 0.2 : r.range(0.26, 0.32)) * (titan ? 1.25 : 1), asym = (K.seed >>> 9) % 3 === 0 ? 1.35 : 1;
   for (const s of [1, -1]) {
     const k = cs * (s > 0 ? asym : 1), root = body.pt(0.1, 0.55, s, -0.03);
     const el = add(root, [s * (spider ? 0.14 : 0.1), 0.04, 0.1]), wr = add(el, [-s * 0.04, 0.02, spider ? 0.16 : 0.09]);
-    tube(b, [root, el, wr], [0.036, 0.034, 0.03], P.A, { angs: [0, 90, 180], ref: [0, 1, 0] });
+    tube(b, [root, el, wr], [0.045, 0.042, 0.038], P.A, { angs: [0, 90, 180], ref: [0, 1, 0] });
     claw(b, wr, [-s * 0.45, 0.1, 1], k, P.A, under, tipCol, 0.5);
   }
   // carapace dressing
@@ -1332,8 +1344,8 @@ function buildShrimp(K) {
     return;
   }
   // side profile: straight carapace, abdomen curling down
-  const rC = krill ? 0.05 : lobster ? 0.078 : mantis ? 0.07 : r.range(0.064, 0.074);
-  const curl = lobster ? 0.5 : krill ? 0.55 : mantis ? 0.35 : r.range(1.0, 1.4), cu = 0.4, N = 6;
+  const rC = krill ? 0.062 : lobster ? 0.095 : mantis ? 0.085 : r.range(0.082, 0.094);
+  const curl = lobster ? 0.6 : krill ? 0.7 : mantis ? 0.45 : r.range(1.5, 2.0), cu = 0.4, N = 6;
   const pts = crawl([0, 0, 0], 0.78, 40, (s) => { const a = s < cu ? -0.12 * (1 - s / cu) : curl * Math.pow((s - cu) / (1 - cu), 1.2); return [0, -Math.sin(a), -Math.cos(a)]; });
   const path = (u) => { const f = clamp(u, 0, 1) * 40, i = Math.min(39, Math.floor(f)); return mix3(pts[i], pts[i + 1], f - i); };
   const us = [0, 0.04, 0.14, 0.28, cu - 0.004];
@@ -1355,13 +1367,13 @@ function buildShrimp(K) {
   tri(t, mad(last.c, f1.R, rC * 0.3), mad(last.c, f1.R, -rC * 0.3), mad(last.c, f1.F, -rC * 2), P.A);
   // head: rostrum, stalked eyes, antennae
   const n0 = body.rings[0].c, top0 = body.top(0.04);
-  spike(b, add(top0, [0, -0.01, -0.02]), add(top0, [0, 0.02, krill ? 0.05 : lobster ? 0.07 : 0.13]), 0.012, P.A, 3);
+  spike(b, add(top0, [0, -0.01, -0.02]), add(top0, [0, 0.02, krill ? 0.04 : lobster ? 0.06 : 0.1]), 0.016, P.A, 3);
   for (const s of [1, -1]) {
     const e = body.pt(0.03, 0.3, s);
     tube(b, [e, add(e, [s * 0.025, 0.012, 0.02])], [0.01, 0.01], P.A);
     eyeAt(K, b, add(e, [s * 0.025, 0.012, 0.02]), norm([s, 0.2, 0.3]), krill ? 0.03 : mantis ? 0.032 : 0.024, { pupil: 0.72, bulge: 0.7 });
-    const a0 = add(n0, [s * 0.02, 0.0, 0]), al = lobster ? 0.75 : krill ? 0.4 : 0.62;
-    ribbon(b, [a0, add(a0, [s * 0.07, 0.07, 0.13]), add(a0, [s * 0.17, 0.11, 0.02]), add(a0, [s * 0.24, 0.09, -al * 0.45]), add(a0, [s * 0.27, 0.03, -al])], norm([s * 0.3, 1, 0]), (tt) => 0.009 * (1 - tt * 0.75), () => tipCol);
+    const a0 = add(n0, [s * 0.02, 0.0, 0]), al = lobster ? 0.6 : krill ? 0.3 : 0.5;
+    ribbon(b, [a0, add(a0, [s * 0.06, 0.06, 0.08]), add(a0, [s * 0.15, 0.1, 0.0]), add(a0, [s * 0.22, 0.09, -al * 0.5]), add(a0, [s * 0.26, 0.04, -al])], norm([s * 0.3, 1, 0]), (tt) => 0.012 * (1 - tt * 0.7), () => tipCol);
     ribbon(b, [add(a0, [0, 0.01, 0]), add(a0, [s * 0.03, 0.04, 0.12])], [1, 0, 0], (tt) => 0.006 * (1 - tt * 0.6), () => tipCol);
     // walking legs and swimmerets
     for (let k = 0; k < (lobster ? 4 : 5); k++) { const u = 0.12 + k * 0.06, p = body.pt(u, 0.86, s); tri(b, p, add(p, [0, 0, -0.022]), add(p, [s * (lobster ? 0.09 : 0.03), -rC * (lobster ? 1.1 : 1.5), 0.03 - k * 0.012]), tipCol); }
@@ -1379,11 +1391,445 @@ function buildShrimp(K) {
   K.anim = { amp: 0.3, yaw: 0.04, freq: lobster ? 3 : 7 };
 }
 
+
+// Surface of revolution around Y with per-face colours. prof: [[r, y], ...] from the top down.
+function dome(b, prof, seg, colFn, o = {}) {
+  const P = (k, i) => {
+    const a = ((i + (o.phase ?? 0)) / seg) * TAU, [rr, y] = prof[k];
+    return [Math.cos(a) * rr, y + (o.scallop && k === prof.length - 1 && i % 2 ? o.scallop : 0), Math.sin(a) * rr];
+  };
+  for (let k = 0; k < prof.length - 1; k++) for (let i = 0; i < seg; i++) quad(b, P(k, i), P(k, i + 1), P(k + 1, i + 1), P(k + 1, i), colFn(k, i));
+}
+
+// ---------------------------------------------------------------------------
+// Archetype: jelly  (bells, floats and other drifters)
+function buildJelly(K) {
+  const { rng: r, P, b, t } = K, is = K.is;
+  const pale = (f) => mixHex(P.A, 0xffffff, f);
+  const tipCol = P.pat === 'tips' || K.glow ? P.B : mixHex(P.A, P.B, 0.6);
+  const hang = (S, len, w0, col, wave = 0.05, n = 4, side = null) => {
+    const ph = hash1(Math.round(S[0] * 97 + S[2] * 31), K.seed) * TAU, pts = [];
+    for (let i = 0; i <= n; i++) { const tt = i / n; pts.push(add(S, [Math.sin(tt * 5 + ph) * wave * tt, -len * tt, Math.cos(tt * 4 + ph) * wave * tt])); }
+    ribbon(t, pts, side ?? norm([-S[2], 0, S[0] || 1e-3]), (tt) => w0 * (1 - tt * 0.6), (i) => (i === n - 1 ? tipCol : col));
+    ribbon(t, pts, [0, 0, 1], (tt) => w0 * 0.6 * (1 - tt * 0.6), (i) => (i === n - 1 ? tipCol : shade(col, 0.85)));
+    return pts;
+  };
+  K.tailU = 2;
+  if (is(/man-of-war/)) { // gas float with a crest, long stinging strings
+    const body = new Body({ us: [0, 0.1, 0.3, 0.55, 0.8, 1], path: (u) => [0, 0.03 * Math.sin(u * PI), 0.45 - u * 0.9], straight: true, w: tear(0.13, 0.1, 0.45, 0.1), ht: tear(0.15, 0.1, 0.45, 0.1), hb: tear(0.06, 0.1, 0.45, 0.1), angs: [0, 50, 100, 180] });
+    body.emit(b, 0, 5, (i, j) => (j === 0 ? pale(0.55) : j === 1 ? pale(0.3) : P.A));
+    ridgeFin(b, body, { u0: 0.06, u1: 0.94, h: 0.13, n: 7, shape: FIN.lobe, jag: 0.2, sweep: 0, col: mixHex(P.B, 0xffffff, 0.25), col2: P.B });
+    K.setPivot([0, -0.03, 0]);
+    for (let i = 0; i < 9; i++) hang([0.05 * Math.sin(i * 2.4), -0.04, 0.3 - i * 0.07], r.range(0.6, 1.2), 0.024, i % 3 ? shade(P.A, 0.75) : P.B, 0.07, 5, [0, 0, 1]);
+    K.mouth = [0, -0.05, 0.1]; K.anim = { amp: 0.2, yaw: 0.03, freq: 1.5 };
+    return;
+  }
+  if (is(/sailor/)) { // blue raft with a stiff little sail
+    const body = new Body({ us: [0, 0.12, 0.35, 0.65, 0.88, 1], path: (u) => [0, 0, 0.5 - u], straight: true, w: (u) => 0.3 * Math.pow(Math.sin(PI * (0.06 + u * 0.88)), 0.6), ht: () => 0.035, hb: () => 0.025, angs: [0, 60, 90, 180] });
+    body.emit(b, 0, 5, (i, j) => (j === 0 ? (i === 0 || i === 4 ? P.A : P.B) : j === 1 ? P.A : shade(P.A, 0.7)));
+    const s0 = [-0.12, 0.03, 0.3], s1 = [0.12, 0.03, -0.3], top = [0, 0.3, 0.0];
+    tri(b, s0, mix3(s0, s1, 0.5), add(top, [0, 0, 0.06]), mixHex(P.B, 0xffffff, 0.4)); tri(b, mix3(s0, s1, 0.5), s1, add(top, [0, 0, 0.06]), P.B);
+    K.setPivot([0, 0, 0]);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, p = [Math.cos(a) * 0.24, -0.02, Math.sin(a) * 0.42]; tri(t, add(p, [0.02, 0, 0.02]), add(p, [-0.02, 0, -0.02]), add(p, [Math.cos(a) * 0.03, -0.1, Math.sin(a) * 0.03]), i % 2 ? P.A : shade(P.A, 0.75)); }
+    K.mouth = [0, -0.03, 0]; K.anim = { amp: 0.1, yaw: 0.03, freq: 1.5 };
+    return;
+  }
+  if (is(/angel/)) { // see-through swimming slug with wings
+    K.tilt(0.35);
+    const body = new Body({ us: [0, 0.08, 0.2, 0.36, 0.55, 0.78, 1], path: (u) => [0, 0, 0.45 - u * 0.9], straight: true, r: curve([[0, 0.05], [0.1, 0.1], [0.2, 0.085], [0.4, 0.11], [0.7, 0.07], [1, 0.008]]), angs: [0, 60, 120, 180] });
+    K.tailI = 4; K.tailU = body.us[4];
+    const col = (i, j) => (j === 0 ? pale(0.4) : j === 1 ? P.A : shade(P.A, 0.86));
+    body.emit(b, 0, 4, col); K.setPivot(body.rings[4].c); body.emit(t, 4, 6, col);
+    body.cap(b, 0, P.A);
+    for (const s of [1, -1]) {
+      spike(b, body.pt(0.03, 0.2, s), add(body.pt(0.03, 0.2, s), [s * 0.03, 0.06, 0.04]), 0.016, P.A, 3);
+      fanFin(b, body.pt(0.26, 0.4, s, -0.01), [s, 0.7, 0.5], [s, 0.2, -0.6], 0.3, 3, (i) => (i % 2 ? shade(P.A, 0.88) : pale(0.3)), (tt) => 0.8 + 0.2 * Math.sin(PI * tt));
+      b.layer('glow'); body.paint(b, 0.3, 0.58, 0.0, 0.3, s, P.B, 0.005); body.dot(b, 0.1, 0.2, s, 0.035, P.B, 0.005); b.layer('main');
+      eyeAt(K, b, body.pt(0.1, 0.5, s, -0.004), [s, 0.1, 0.2], 0.022, { glow: false });
+    }
+    K.mouth = [0, 0, 0.46]; K.anim = { amp: 0.3, yaw: 0.05, freq: 6 };
+    return;
+  }
+  const upside = is(/upside/), moon = is(/moon/), atolla = is(/atolla/), veil = is(/mourning/);
+  const R = 0.5, H = upside ? 0.16 : moon ? 0.24 : r.range(0.32, 0.44), seg = 8, sg = upside ? -1 : 1;
+  if (!upside) K.tilt(0.4);
+  const prof = [[0, H], [R * 0.42, H * 0.93], [R * 0.78, H * 0.66], [R * 0.97, H * 0.26], [R, 0]].map(([x, y]) => [x, y * sg]);
+  const cols = [pale(0.55), pale(0.38), pale(0.18), P.A];
+  dome(b, prof, seg, (k, i) => {
+    if (P.pat === 'stripes' && k >= 1 && i % 2) return k === 3 ? shade(P.B, 0.9) : P.B;
+    if (P.pat === 'tips' && k === 3) return P.B;
+    return cols[k];
+  }, { scallop: upside ? 0 : -0.03, phase: 0.5 });
+  // inside of the bell
+  dome(b, [[0, H * 0.35 * sg], [R * 0.5, H * 0.2 * sg], [R * 0.95, 0.004 * sg]], seg, () => shade(P.A, upside ? 0.9 : 0.66), { phase: 0.5 });
+  const onDome = (a, rr, lift = 0.012) => { // point on the bell surface at radius rr
+    let k = 0; while (k < prof.length - 2 && rr > prof[k + 1][0]) k++;
+    const f = clamp((rr - prof[k][0]) / (prof[k + 1][0] - prof[k][0]), 0, 1);
+    return [Math.cos(a) * rr, lerp(prof[k][1], prof[k + 1][1], f) + lift * sg, Math.sin(a) * rr];
+  };
+  const mark = (a, r0, r1, da, col, layer) => { b.layer(layer); quad(b, onDome(a, r0), onDome(a - da, (r0 + r1) / 2), onDome(a, r1), onDome(a + da, (r0 + r1) / 2), col); b.layer('main'); };
+  if (K.glow || moon) for (let q = 0; q < 4; q++) mark(q * (TAU / 4) + 0.4, R * 0.14, R * 0.5, 0.3, P.B, 'glow');
+  if (K.glow) for (let i = 0; i < seg; i++) mark(((i + 0.5) / seg) * TAU + 0.39, R * 0.8, R * 0.95, 0.12, P.B, 'glow');
+  if (atolla) for (let i = 0; i < seg; i++) mark((i / seg) * TAU + 0.39, R * 0.52, R * 0.74, 0.2, i % 2 ? P.B : mixHex(P.B, 0xffffff, 0.5), 'glow');
+  if (P.pat === 'spots') for (let i = 0; i < seg * 2; i++) mark((i / (seg * 2)) * TAU, R * (i % 2 ? 0.3 : 0.6), R * (i % 2 ? 0.46 : 0.8), 0.14, P.B, 'main');
+  if (P.pat === 'stripes') for (let q = 0; q < 4; q++) mark(q * (TAU / 4), 0, R * 0.3, 0.5, P.B, 'main');
+  K.setPivot([0, upside ? 0.02 : 0.03, 0]);
+  if (upside) { // frilly arms reaching up for the sun
+    for (let k = 0; k < 8; k++) {
+      const a = ((k + 0.5) / 8) * TAU, c = Math.cos(a), sn = Math.sin(a), S = [c * 0.1, 0.0, sn * 0.1], e = [c * 0.36, 0.14 + 0.05 * (k % 2), sn * 0.36];
+      tube(b, [S, [c * 0.24, 0.12, sn * 0.24], e], [0.06, 0.05, 0.03], mixHex(P.A, P.B, 0.45), { angs: [0, 120] });
+      for (let q = 0; q < 3; q++) spike(b, add(e, [0, -0.02, 0]), add(e, [c * 0.07 + Math.cos(a + q * 2.1) * 0.06, 0.07 + 0.03 * q, sn * 0.07 + Math.sin(a + q * 2.1) * 0.06]), 0.03, P.B, 3);
+    }
+    K.mouth = [0, 0.05, 0]; K.anim = { amp: 0, yaw: 0.02, freq: 1.5, pulse: 0.03 };
+    return;
+  }
+  // oral arms + rim tentacles trail in the tail group
+  const armCol = mixHex(P.A, P.B, 0.55), ol = r.range(0.55, 0.85);
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + 0.8, S = [Math.cos(a) * 0.08, 0.05, Math.sin(a) * 0.08];
+    const pts = [0, 0.3, 0.6, 1].map((tt) => add(S, [Math.sin(tt * 4 + k) * 0.06 * tt, -ol * tt, Math.cos(tt * 5 + k) * 0.06 * tt]));
+    tube(t, pts, [0.085, 0.05, 0.065, 0.012], (i) => (i % 2 ? shade(armCol, 0.86) : armCol), { smooth: true, segs: 5, angs: [0, 120] });
+  }
+  const tl = veil ? 1.0 : r.range(0.6, 1.0), strands = [];
+  for (let i = 0; i < seg; i++) { const a = ((i + 0.5) / seg) * TAU + 0.39; strands.push(hang([Math.cos(a) * R * 0.93, 0, Math.sin(a) * R * 0.93], tl * r.range(0.8, 1.1), veil ? 0.016 : 0.032, P.pat === 'stripes' ? P.B : mixHex(P.A, 0xffffff, 0.15), 0.07)); }
+  if (veil) for (let i = 0; i < seg; i++) { const s0 = strands[i], s1 = strands[(i + 1) % seg]; for (let q = 0; q < 3; q++) quad(t, s0[q], s1[q], s1[q + 1], s0[q + 1], q % 2 ? shade(P.A, 0.8) : P.A); }
+  K.mouth = [0, 0.02, 0];
+  K.anim = { amp: 0.25, yaw: 0.02, freq: 1.8, pulse: 0.045 };
+}
+
+// ---------------------------------------------------------------------------
+// Archetype: horse  (seahorses, pipefish, seadragons)
+function buildHorse(K) {
+  const { rng: r, P, b, t } = K, is = K.is;
+  const pipe = is(/pipefish/), dragon = is(/dragon/);
+  const keys = pipe ? [[0, 180], [0.3, 184], [0.6, 175], [1, 186]]
+    : dragon ? [[0, 150], [0.09, 150], [0.16, 222], [0.26, 205], [0.42, 176], [0.6, 186], [0.75, 205], [0.88, 170], [1, 130]]
+      : [[0, 152], [0.1, 152], [0.17, 240], [0.27, 226], [0.4, 204], [0.52, 222], [0.62, 262], [0.72, 322], [0.8, 392], [0.88, 474], [0.95, 566], [1, 650]];
+  const hd = curve(keys), total = pipe ? 1 : dragon ? 1.45 : 1.8;
+  const pts = crawl([0, 0, 0], total, 80, (s) => { const a = (hd(s) * PI) / 180; return [0, Math.sin(a), Math.cos(a)]; });
+  const path = (u) => { const f = clamp(u, 0, 1) * 80, i = Math.min(79, Math.floor(f)); return mix3(pts[i], pts[i + 1], f - i); };
+  const k = pipe ? 0.5 : dragon ? 1.05 : 1;
+  const rad = pipe ? curve([[0, 0.022], [0.16, 0.019], [0.2, 0.04], [0.26, 0.036], [0.5, 0.042], [0.85, 0.024], [1, 0.012]])
+    : curve([[0, 0.024 * k], [0.08, 0.02 * k], [0.125, 0.056 * k], [0.165, 0.05 * k], [0.21, 0.04 * k], [0.31, 0.072 * k], [0.45, 0.078 * k], [0.58, 0.046 * k], [0.7, 0.03 * k], [0.85, 0.018 * k], [1, 0.006]]);
+  const us = linspace(0, 1, pipe ? 16 : 24);
+  const body = new Body({ us, path, ref: [1, 0, 0], w: (u) => rad(u) * 0.78, ht: (u) => rad(u) * 0.92, hb: (u) => rad(u) * (u > 0.22 && u < 0.6 ? 1.2 : 1), angs: [0, 60, 120, 180] });
+  const iS = Math.round(us.length * (pipe ? 0.7 : 0.6)); K.tailU = us[iS];
+  const col = (i, j, s, u) => {
+    if (u < (pipe ? 0.2 : 0.13)) return j === 2 ? P.belly : P.A;
+    if (P.pat === 'stripes' && i % 2) return P.B;
+    return j === 2 ? (i % 2 ? P.belly : shade(P.belly, 0.9)) : i % 2 ? P.A : shade(P.A, 0.86);
+  };
+  body.emit(b, 0, iS, col); K.setPivot(body.rings[iS].c); body.emit(t, iS, us.length - 1, col);
+  body.cap(b, 0, shade(P.A, 0.7));
+  const eu = pipe ? 0.215 : 0.125;
+  eyes(K, body, eu, 0.36, pipe ? 0.02 : 0.026 * k, { side: 0.6 });
+  const leaf = (bb, p, dir, len, c1, c2) => { // leafy frond on a stalk
+    const e = mad(p, dir, len), [s1] = basis(dir), w = len * 0.34, x = [1, 0, 0];
+    tri(bb, p, mad(mad(p, dir, len * 0.45), s1, w), e, c1); tri(bb, p, e, mad(mad(p, dir, len * 0.45), s1, -w), c2);
+    tri(bb, p, mad(mad(p, dir, len * 0.45), x, w * 0.5), e, c2);
+  };
+  if (pipe) {
+    ridgeFin(b, body, { u0: 0.5, u1: 0.62, h: 0.03, n: 3, shape: FIN.lobe, sweep: 0.3, col: P.fin, col2: P.finD });
+    const end = body.rings[us.length - 1].c; fanFin(t, end, [0, 0.6, -1], [0, -0.6, -1], 0.05, 3, (i) => (i % 2 ? P.fin : P.finD));
+  } else {
+    const fc = P.pat === 'spots' ? P.B : P.fin;
+    ridgeFin(b, body, { u0: 0.36, u1: 0.5, h: 0.07 * k, n: 4, shape: FIN.lobe, sweep: 0.1, col: fc, col2: shade(fc, 0.85) }); // dorsal fan
+    spike(b, body.top(0.14, -0.01), mad(body.top(0.14), body.frame(0.14).U, 0.05 * k), 0.016 * k, P.A, 4, P.B); // coronet
+    for (const s of [1, -1]) fanFin(b, body.pt(0.18, 0.4, s, -0.005), [s, 0.5, -0.3], [s, -0.4, -0.6], 0.045 * k, 2, (i) => (i ? shade(fc, 0.85) : fc));
+    for (let i = 5; i < us.length - 2; i++) { const u = us[i], f = body.frame(u), p = body.top(u, -0.003); tri(K.at(u), mad(p, f.F, 0.012), mad(p, f.F, -0.012), mad(p, f.U, 0.02 * k * (1 - u * 0.5)), P.dark); } // bony ridge
+    if (dragon) {
+      const c1 = P.B, c2 = P.C ?? shade(P.B, 0.85);
+      [[0.13, 1, 0.14], [0.24, 1, 0.2], [0.36, 1, 0.23], [0.52, 1, 0.21], [0.68, 1, 0.18], [0.84, 1, 0.15], [0.97, 1, 0.17], [0.3, -1, 0.18], [0.48, -1, 0.2], [0.7, -1, 0.14], [0.9, -1, 0.12]].forEach(([u, sg, len], i) => {
+        const f = body.frame(u), p = sg > 0 ? body.top(u, -0.004) : body.bot(u, -0.004), bb = K.at(u);
+        if (K.glow && i % 2) bb.layer('glow');
+        leaf(bb, p, norm(add(mul(f.U, sg), mul(f.F, -0.5))), len, i % 2 ? c2 : c1, i % 2 ? c1 : c2);
+        bb.layer('main');
+      });
+    }
+  }
+  if (P.pat === 'spots') spots(K, body, { n: 9, u0: 0.2, u1: 0.8, a0: 0.1, a1: 0.8, size: 0.014 });
+  if (K.glow) dotRow(K, body, { a: 0.5, n: 9, u0: 0.2, u1: 0.95, size: 0.018, col: P.C ?? P.B, layer: 'glow' });
+  K.mouth = [0, 0, 0.005];
+  K.anim = { amp: 0.25, yaw: 0.05, freq: 3 };
+}
+
+// ---------------------------------------------------------------------------
+// Archetype: shell  (clams, scallops, snails, nautiluses, urchins, starfish)
+export function shellForm(sp) {
+  const nm = sp.name.toLowerCase();
+  if (/star/.test(nm)) return 'star';
+  if (/urchin/.test(nm)) return 'urchin';
+  if (/nautilus/.test(nm)) return 'nautilus';
+  if (/snail|whelk|conch|winkle|cowrie|limpet/.test(nm)) return 'snail';
+  if (/mussel|oyster|abalone/.test(nm)) return 'mussel';
+  if (/scallop|cockle|clam/.test(nm)) return 'fan';
+  return ['fan', 'snail', 'star', 'urchin', 'mussel', 'nautilus'][hashStr(sp.id) % 6];
+}
+function buildShell(K) {
+  const { sp, rng: r, P, b } = K, is = K.is, form = shellForm(sp);
+  K.tailU = 2; K.setPivot([0, 0, -0.3]);
+  K.anim = { amp: 0, yaw: 0.03, freq: 1.5 };
+  if (form === 'star') {
+    const R = 0.52, rin = r.range(0.15, 0.2), h = 0.1, top = [0, h, 0];
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * TAU + PI / 2, da = TAU / 10, dir = [Math.cos(a), 0, Math.sin(a)], lift = 0.02 + 0.05 * hash1(k, K.seed);
+      const tip = [dir[0] * R, lift, dir[2] * R], vl = [Math.cos(a - da) * rin, 0, Math.sin(a - da) * rin], vr = [Math.cos(a + da) * rin, 0, Math.sin(a + da) * rin];
+      const rm = [dir[0] * R * 0.5, h * 0.62 + lift * 0.4, dir[2] * R * 0.5], sd = [-dir[2], 0, dir[0]];
+      const ml = mad([dir[0] * R * 0.55, lift * 0.4, dir[2] * R * 0.55], sd, -0.075), mr = mad([dir[0] * R * 0.55, lift * 0.4, dir[2] * R * 0.55], sd, 0.075);
+      const cL = P.A, cR = shade(P.A, 0.88);
+      quad(b, top, vl, ml, rm, cL); tri(b, rm, ml, tip, cL); quad(b, top, rm, mr, vr, cR); tri(b, rm, tip, mr, cR);
+      tri(b, [0, 0, 0], vl, ml, P.belly); tri(b, [0, 0, 0], ml, tip, P.belly); tri(b, [0, 0, 0], tip, mr, P.belly); tri(b, [0, 0, 0], mr, vr, P.belly);
+      if (K.glow) b.layer('glow');
+      for (let i = 1; i <= 4; i++) { const q = mix3(top, tip, i / 4.6); bump(b, mix3(q, rm, i === 2 ? 0.9 : 0.4), [0, 1, 0], 0.022, 0.018, 0.012, P.B, mixHex(P.B, 0xffffff, 0.3), 4); }
+      b.layer('main');
+    }
+    bump(b, [0, h - 0.01, 0], [0, 1, 0], 0.05, 0.03, 0.03, P.B, mixHex(P.B, 0xffffff, 0.3), 5);
+    K.mouth = [0, 0, 0.3];
+    return;
+  }
+  if (form === 'urchin') {
+    const R = 0.3, sc = P.pat === 'tips' || K.glow ? P.B : mixHex(P.A, P.B, 0.5);
+    b.sphere(0, 0, 0, R, P.A, 8, R * 0.8, R, { rings: 5, botColor: shade(P.A, 0.75) });
+    const N = 46, g = PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (i / (N - 1)) * 1.7, rr = Math.sqrt(Math.max(0, 1 - y * y)), a = i * g, n = [Math.cos(a) * rr, y, Math.sin(a) * rr];
+      const p = [n[0] * R * 0.95, n[1] * R * 0.76, n[2] * R * 0.95], len = 0.2 * (0.75 + 0.5 * hash1(i, K.seed));
+      if (K.glow && i % 3 === 0) b.layer('glow');
+      spike(b, p, mad(p, n, len), 0.02, i % 2 ? sc : shade(sc, 0.82), 3, shade(P.A, 0.9));
+      b.layer('main');
+    }
+    K.mouth = [0, 0, 0.3];
+    return;
+  }
+  if (form === 'nautilus' || form === 'snail') {
+    const plan = form === 'nautilus', turret = !plan && is(/whelk|conch/);
+    const turns = plan ? 2.1 : turret ? 3.6 : r.range(2.6, 3.1), n = Math.round(turns * (plan ? 9 : 8)), g = plan ? 0.155 : turret ? 0.075 : 0.1;
+    const th1 = plan ? -0.5 : turret ? -1.2 : -0.2, th0 = th1 - turns * TAU, c = plan ? 0.52 : turret ? 0.66 : 0.6, rho1 = turret ? 0.2 : 0.3;
+    const adv = turret ? r.range(3.0, 3.6) : r.range(0.5, 0.8); // spire height for snails
+    const rho = (th) => rho1 * Math.exp(g * (th - th1));
+    // u runs from the opening inward. Nautilus: flat spiral in the YZ plane. Snail: the same with a
+    // low spire to one side. Whelk: a tall turret along -Z.
+    const path = (u) => {
+      const th = lerp(th1, th0, u), q = rho(th);
+      if (turret) return [Math.cos(th) * q, Math.sin(th) * q, 0.25 - adv * (rho1 - q)];
+      return [plan ? 0 : adv * (rho1 - q), Math.sin(th) * q, Math.cos(th) * q];
+    };
+    const us = linspace(0, 1, n);
+    const body = new Body({ us, path, ref: turret ? [0, 0, 1] : [1, 0, 0], r: (u) => c * rho(lerp(th1, th0, u)), w: (u) => c * rho(lerp(th1, th0, u)) * (plan ? 0.78 : 1), angs: [0, 60, 120, 180] });
+    const off = K.seed % 3;
+    const col = (i, j, s, u, half) => {
+      const base = j === 0 ? P.A : shade(P.A, 0.9);
+      if (P.pat === 'stripes') return i % 2 ? P.B : base;
+      if (P.pat === 'bands') return j === 1 ? P.B : base;
+      if (P.pat === 'tiger') return (i + j + half + off) % 3 === 0 ? P.B : base;
+      return i % 4 === 3 ? shade(base, 0.84) : base;
+    };
+    b.push();
+    if (turret) b.rotX(0.32); else if (!plan) b.rotZ(-0.5).rotY(0.25);
+    body.emit(b, 0, n, col);
+    const R0 = body.rings[0], Rn = body.rings[n];
+    body.cap(b, n, P.A);
+    if (!turret) b.sphere(Rn.c[0] * 0.6, 0, 0, rho(th0) * 1.9, P.A, 5); // close the middle of the coil
+    // opening: the animal peeking out
+    body.cap(b, 0, plan ? mixHex(P.A, 0xffffff, 0.5) : shade(P.belly, 0.55));
+    if (K.glow) { b.layer('glow'); for (let i = 1; i < n - 5; i += 2) for (const s of [1, -1]) { const sz = 0.03 * (1 - us[i]) + 0.008; body.dot(b, us[i], 0.5, s, sz, i % 4 === 1 ? P.B : P.C ?? P.B, 0.006, 0.7); body.dot(b, us[i] + 0.02, 0.28, s, sz * 0.6, P.B, 0.006, 0.7); } b.layer('main'); }
+    if (plan) {
+      const f = R0.f, o = R0.c, rr = c * rho1, fwd = mul(f.F, 1);
+      const hood = mad(o, f.U, rr * 0.55);
+      tri(b, mad(hood, f.R, rr * 0.6), mad(hood, f.R, -rr * 0.6), add(mad(o, f.U, rr * 0.75), mul(fwd, rr * 0.9)), mixHex(P.B, P.A, 0.3));
+      for (let i = 0; i < 7; i++) { const sx = (i - 3) / 3, p = add(mad(o, f.R, sx * rr * 0.5), mul(f.U, -rr * 0.25 + Math.abs(sx) * 0.03)); spike(b, p, add(mad(p, fwd, rr * (1.3 - Math.abs(sx) * 0.4)), mul(f.R, sx * rr * 0.5)), rr * 0.16, mixHex(P.A, 0xffffff, 0.6), 3, P.belly); }
+      for (const s of [1, -1]) eyeAt(K, b, add(mad(o, f.R, s * rr * 0.72), mul(f.U, rr * 0.1)), norm(add(mul(f.R, s), mul(fwd, 0.3))), rr * 0.3, { pupil: 0.5 });
+      K.mouth = add(o, mul(fwd, rr));
+    }
+    b.pop();
+    if (!plan) { // snail foot + feelers
+      const fy = turret ? -0.2 : -0.31, fx = turret ? 0 : 0.08, fz = turret ? 0.42 : 0.46;
+      const foot = new Body({ us: [0, 0.2, 0.6, 1], path: (u) => [fx, fy, fz - u * (turret ? 0.5 : 0.7)], straight: true, w: curve([[0, 0.05], [0.2, 0.11], [0.6, 0.13], [1, 0.04]]), ht: curve([[0, 0.03], [0.2, 0.07], [0.6, 0.07], [1, 0.02]]), hb: () => 0.02, angs: [0, 70, 180] });
+      const fc = mixHex(P.A, 0xe8dcc8, 0.6);
+      foot.emit(b, 0, 3, (i, j) => (j === 0 ? fc : shade(fc, 0.8))); foot.cap(b, 0, fc);
+      for (const s of [1, -1]) { const p = foot.pt(0.08, 0.2, s); tube(b, [p, add(p, [s * 0.03, 0.08, 0.06])], [0.014, 0.008], fc); eyeAt(K, b, add(p, [s * 0.03, 0.08, 0.06]), [s * 0.3, 0.5, 0.8], 0.02, {}); }
+      K.mouth = [fx, fy + 0.01, fz + 0.01];
+    }
+    return;
+  }
+  if (form === 'mussel') { // smooth lens-shaped pair of valves with growth bands
+    const ab = is(/abalone/), wm = ab ? 0.34 : r.range(0.2, 0.25), hm = ab ? 0.1 : r.range(0.13, 0.16);
+    const us = linspace(0, 1, 9);
+    const body = new Body({ us, path: (u) => [0, 0, 0.5 - u], straight: true, w: tear(wm, 0.25, ab ? 0.45 : 0.36, 0.04, 0.6, 0.9), ht: tear(hm, 0.2, 0.4, 0.05, 0.6, 0.9), hb: ab ? () => 0.02 : tear(hm * 0.8, 0.2, 0.4, 0.05, 0.6, 0.9), angs: [0, 55, 90, 125, 180], sqy: 1.3 });
+    body.emit(b, 0, 8, (i, j) => {
+      if (ab && j >= 2) return P.C ?? P.belly;
+      if (ab && j === 1) return i % 2 ? P.B : mixHex(P.B, P.A, 0.5);
+      const band = P.pat === 'bands' || P.pat === 'stripes' ? mixHex(P.A, P.B, j === 1 || j === 2 ? 0.75 : 0.45) : shade(P.A, 0.84);
+      return i % 2 ? band : j === 0 || j === 3 ? P.A : mixHex(P.A, P.B, 0.25);
+    });
+    body.cap(b, 0, P.A); body.cap(b, 8, P.dark);
+    if (ab) for (let i = 0; i < 5; i++) body.dot(b, 0.3 + i * 0.12, 0.2, 1, 0.025, PUPIL, 0.004);
+    else for (const s of [1, -1]) body.paint(b, 0.03, 0.6, 0.47, 0.53, s, MOUTH, 0.003);
+    K.mouth = [0, 0, 0.5];
+    return;
+  }
+  // ribbed fan: scallops, cockles, clams
+  const N = 9 + ((K.seed >>> 6) % 2) * 2, R = 0.5, hinge = [0, 0, -0.36], dome0 = r.range(0.15, 0.2), spread = r.range(1.05, 1.3), gap = 0.16;
+  const scallop = is(/scallop/) || (K.seed & 2) > 0;
+  const valve = (sign, hgt, tiltA) => {
+    b.push(); b.move(hinge[0], hinge[1], hinge[2]).rotX(-sign * tiltA);
+    const P3 = (i, f) => { const a = lerp(-spread, spread, i / N), rr = R * 1.72 * f * (0.82 + 0.18 * Math.cos(a)) * (f === 1 && scallop && i % 2 ? 0.94 : 1); return [Math.sin(a) * rr, sign * hgt * Math.sin(PI * Math.min(1, f * 1.15)) * (0.6 + 0.4 * Math.cos(a)) * (i % 2 ? 1 : 0.86), Math.cos(a) * rr]; };
+    for (let i = 0; i < N; i++) {
+      const c = P.pat === 'stripes' || P.pat === 'bands' ? (i % 2 ? P.B : P.A) : i % 2 ? shade(P.A, 0.86) : P.A, cc = sign > 0 ? c : mixHex(c, P.belly, 0.5);
+      tri(b, [0, 0, 0], P3(i, 0.5), P3(i + 1, 0.5), cc); quad(b, P3(i, 0.5), P3(i, 1), P3(i + 1, 1), P3(i + 1, 0.5), P.pat === 'tips' ? P.B : shade(cc, 0.93));
+    }
+    if (scallop && sign > 0) for (const s of [1, -1]) tri(b, [0, 0.005, 0.0], [s * 0.2, 0.005, -0.03], [s * 0.13, 0.03, 0.14], P.A);
+    b.pop();
+  };
+  valve(1, dome0, gap); valve(-1, dome0 * 0.7, 0);
+  // the soft part between the valves, with a row of tiny eyes
+  for (let i = 0; i < 7; i++) {
+    const a = lerp(-spread * 0.8, spread * 0.8, i / 6), rr = R * 1.5 * (0.82 + 0.18 * Math.cos(a)), p = [Math.sin(a) * rr, 0.03, hinge[2] + Math.cos(a) * rr];
+    if (i < 6) { const a2 = lerp(-spread * 0.8, spread * 0.8, (i + 1) / 6), r2 = R * 1.5 * (0.82 + 0.18 * Math.cos(a2)), q = [Math.sin(a2) * r2, 0.03, hinge[2] + Math.cos(a2) * r2]; quad(b, add(p, [0, -0.035, 0]), add(q, [0, -0.035, 0]), add(q, [0, 0.05, 0]), add(p, [0, 0.05, 0]), MOUTH); }
+    if (K.glow) b.layer('glow');
+    b.sphere(p[0], p[1] + 0.012, p[2] + 0.004, 0.016, K.glow ? P.B : 0x6fd0ff, 4); b.layer('main');
+  }
+  K.mouth = [0, 0.02, 0.5];
+}
+
+// ---------------------------------------------------------------------------
+// Archetype: serpent
+function buildSerpent(K) {
+  const { sp, rng: r, P, b, t } = K, is = K.is;
+  const herald = !sp.hostile; // the oarfish-like omen: no fangs, long red plumes
+  const rad = r.range(0.04, 0.048) * (herald ? 0.8 : 1), head = herald ? 1.25 : r.range(1.55, 1.8);
+  const wx = r.range(1.2, 1.5), ax = r.range(0.11, 0.14), ph = r.range(0, TAU), wy = r.range(1.6, 2.2), ay = herald ? 0.02 : r.range(0.045, 0.065), L = 1.15;
+  const env = (u) => Math.pow(Math.min(1, u * 2.4), 1.5);
+  const path = (u) => [ax * Math.sin(u * wx * TAU + ph) * env(u), 0.16 * Math.pow(Math.max(0, 1 - u / 0.22), 1.6) + ay * Math.sin(u * wy * TAU + 1) * env(u), -u * L];
+  const jaw = 0.045, open = !herald;
+  const wC = curve([[0, rad * head * 0.75], [jaw, rad * head], [0.085, rad * head * 0.95], [0.13, rad * 0.86], [0.3, rad * 1.05], [0.6, rad], [0.86, rad * 0.55], [1, rad * 0.08]]);
+  const tall = herald ? 1.9 : 1;
+  const hC = curve([[0, rad * head * (open ? 0.62 : 0.5)], [jaw, rad * head * 0.82 * tall], [0.085, rad * head * 0.85 * tall], [0.13, rad * 0.9 * tall], [0.3, rad * 1.1 * tall], [0.6, rad * 1.05 * tall], [0.86, rad * 0.7 * tall], [1, rad * 0.12]]);
+  const body = stdBody(K, {
+    Lb: L, path, us: [0, jaw, 0.085, 0.13, ...linspace(0.18, 1, 22)], w: wC, ht: hC, hb: hC, angs: [0, 45, 90, 135, 180], tailU: 0.66, open,
+    tigerN: 22, stripeN: 12, s0: 0.14, skin: { u0: 0.13, u1: 1, tint: (c, i, j) => (j === 3 && i % 2 ? shade(c, 0.88) : c) },
+    warp: open ? jawWarp(jaw * L * 0.92, 0.012, 0.025) : null,
+  });
+  if (open) {
+    maw(K, b, body, { teeth: 3, lenUp: rad * head * 0.55, lenDn: rad * head * 0.5, lip: 0.18, glowTeeth: false });
+    const R0 = body.rings[0], tp = R0.pts[0]; // fangs + forked tongue
+    for (const s of [1, -1]) spike(b, add(tp, [s * rad * 0.5, 0.002, -0.012]), add(tp, [s * rad * 0.55, -rad * head * 1.25, 0.012]), rad * 0.2, TOOTH, 3);
+    const tg = mix3(body.rings[1].c, R0.c, 0.5);
+    for (const s of [1, -1]) tri(b, add(tg, [0, -rad * 0.3, 0]), add(tg, [s * rad * 0.25, -rad * 0.3, 0.02]), add(R0.c, [s * rad * 0.6, -rad * 0.8, rad * 2.4]), 0xd9304a);
+  } else face(K, body, { mouthU: 0.04, gillU: 0.075, mouthA: 0.56 });
+  const end = body.rings[body.rings.length - 1].c;
+  const crest = P.pat === 'tips' ? P.B : P.C ?? (K.glow ? P.B : shade(P.A, 0.6)), crest2 = shade(crest, 0.82);
+  // head: eyes under brow horns, crest, frill
+  eyes(K, body, 0.06, 0.26, rad * head * 0.3, { side: 0.4, pupil: 0.5, white: herald ? WHITE : 0xf2d94a });
+  if (herald) {
+    for (let i = 0; i < 5; i++) { const p = body.top(0.03 + i * 0.022, -0.004); spike(b, p, add(p, [(i % 2 ? 1 : -1) * 0.02, 0.3 - i * 0.035, -0.16 - i * 0.03]), 0.008, P.B, 3); }
+    for (const s of [1, -1]) { const p = body.pt(0.12, 0.9, s); ribbon(b, [p, add(p, [s * 0.04, -0.08, -0.12]), add(p, [s * 0.05, -0.1, -0.34])], [1, 0, 0], (tt) => 0.008 * (1 - tt * 0.5), () => P.B); }
+  } else {
+    for (const s of [1, -1]) {
+      const h0 = body.pt(0.075, 0.13, s, -0.004), hm = add(h0, [s * 0.03, 0.07, -0.05]);
+      tube(b, [h0, hm, add(hm, [s * 0.01, 0.06, -0.09])], [rad * 0.42, rad * 0.3, 0.003], (i) => (i ? P.light : mixHex(P.A, P.light, 0.5)), { angs: [0, 90, 180] });
+      spike(b, body.pt(0.11, 0.3, s), add(body.pt(0.11, 0.3, s), [s * 0.05, 0.03, -0.08]), rad * 0.26, P.light, 3);
+      sideFins(K, body, { b, u: 0.1, a: 0.5, len: rad * 3.4, n: 3, root: 0.03, sides: [s], dirA: [0.7, -0.7, 0.4], dirB: [0.6, 0.6, 0.6], cols: [crest, crest2], layer: K.glow ? 'glow' : null });
+    }
+    sideFins(K, body, { u: 0.24, a: 0.62, len: rad * 4.2, n: 3, root: 0.04, dirA: [0.9, 0.0, 0.3], dirB: [0.4, 0.3, 0.9], cols: [crest, crest2] });
+    sideFins(K, body, { u: 0.58, a: 0.62, len: rad * 2.8, n: 2, root: 0.03, dirA: [0.9, 0.0, 0.3], dirB: [0.4, 0.3, 0.9], cols: [crest, crest2] });
+  }
+  // spines down the whole back, tail fin
+  for (const [u0, u1, bb, n] of [[0.09, 0.66, b, 26], [0.66, 0.97, t, 14]]) {
+    if (K.glow) bb.layer('glow');
+    ridgeFin(bb, body, { u0, u1, h: rad * (herald ? 1.5 : 1.9), n, shape: (tt) => (bb === b ? Math.min(1, tt * 8 + 0.3) : 1 - tt * 0.5), jag: herald ? 0.15 : 0.7, sweep: 0.7, col: crest, col2: crest2 });
+    bb.layer('main');
+  }
+  caudal(t, end, rad * 0.1, { type: herald ? 'point' : 'fork', len: 0.09, span: rad * 2.4, fork: 0.5, col: crest, col2: crest2 });
+  if (!herald) for (let i = 0; i < 6; i++) for (const s of [1, -1]) { const u = 0.72 + i * 0.045, p = body.pt(u, 0.5, s); spike(t, p, add(p, [s * rad * 1.1, 0.01, -rad * 0.8]), rad * 0.25, P.light, 3); }
+  if (P.pat === 'spots') spots(K, body, { n: 16, u0: 0.14, u1: 0.95, size: rad * 0.5 });
+  if (K.glow) {
+    dotRow(K, body, { a: 0.5, n: 20, u0: 0.12, u1: 0.96, size: rad * 0.5, col: P.B, layer: 'glow' });
+    dotRow(K, body, { a: 0.24, n: 12, u0: 0.16, u1: 0.9, size: rad * 0.36, col: P.C ?? P.B, layer: 'glow' });
+  }
+  if (sp.hostile) for (let i = 0; i < 5; i++) { const u = 0.22 + i * 0.13; body.paint(K.at(u + 0.02), u, u + 0.035, 0.14 + (i % 3) * 0.1, 0.18 + (i % 3) * 0.1, i % 2 ? 1 : -1, P.light, 0.005); }
+  K.anim = { amp: 0.4, yaw: 0.09, freq: lerp(3, 1.6, K.big) };
+}
+
+// ---------------------------------------------------------------------------
+// Archetype: levi  (armoured leviathans: jaws, horns, flippers, back plates)
+function buildLevi(K) {
+  const { rng: r, P, b, t } = K, is = K.is;
+  const mawy = is(/maw/), moss = is(/moss/), thunder = is(/thunder/);
+  const hm = r.range(0.15, 0.175) * (moss ? 0.9 : 1), wm = hm * r.range(1.0, 1.12) * (moss ? 1.2 : 1), Lb = 0.78, jaw = mawy ? 0.2 : 0.17;
+  const gape = r.range(0.085, 0.1) * (mawy ? 1.5 : 1);
+  const ht = curve([[0, gape * 0.75], [jaw, hm * 0.92], [0.27, hm * 0.84], [0.45, hm * 1.08], [0.62, hm * 0.85], [0.8, hm * 0.38], [1, hm * 0.12]]);
+  const hb = curve([[0, gape], [jaw, hm * 0.8], [0.27, hm * 0.8], [0.45, hm], [0.62, hm * 0.78], [0.8, hm * 0.32], [1, hm * 0.1]]);
+  const w = curve([[0, wm * 0.72], [jaw, wm * 0.98], [0.27, wm * 0.82], [0.45, wm * 1.1], [0.62, wm * 0.85], [0.8, wm * 0.36], [1, wm * 0.12]]);
+  const body = stdBody(K, {
+    Lb, us: [0, jaw, 0.22, 0.29, 0.37, 0.45, 0.53, 0.61, 0.69, 0.77, 0.85, 0.93, 1], ht, hb, w, angs: [0, 36, 72, 108, 144, 180], open: true, tailU: 0.7,
+    warp: jawWarp(jaw * Lb * 0.95, 0.045, 0.03), skin: { u0: 0.2, tint: (c, i, j) => (j === 4 ? (i % 2 ? shade(P.belly, 0.86) : P.belly) : j === 0 && i % 2 ? shade(c, 0.86) : c) },
+  });
+  const glowC = P.C ?? P.B;
+  maw(K, b, body, { teeth: 3, lenUp: 0.075, lenDn: 0.085, lip: 0.12 });
+  if (K.glow) { // furnace light in the throat
+    const R0 = body.rings[0], th = mix3(body.rings[1].c, body.rings[2].c, 0.2);
+    b.layer('glow'); for (let k = 0; k < body.n; k++) tri(b, mix3(R0.pts[k], th, 0.55), mix3(R0.pts[(k + 1) % body.n], th, 0.55), th, k % 2 ? P.B : shade(P.B, 0.7)); b.layer('main');
+  }
+  // horns, brow, eyes
+  const horn = P.light, nh = mawy ? 3 : 2 + ((K.seed >>> 3) % 2);
+  for (const s of [1, -1]) {
+    for (let i = 0; i < nh; i++) {
+      const p = body.pt(jaw + 0.02 + i * 0.045, 0.14 + i * 0.12, s, -0.01), l = 0.2 - i * 0.06;
+      const m = add(p, [s * 0.04, l * 0.55, -l * 0.35]);
+      tube(b, [p, m, add(m, [s * 0.01, l * 0.25, -l * 0.75])], [0.034 - i * 0.008, 0.024 - i * 0.006, 0.003], (k) => (k ? horn : mixHex(P.A, horn, 0.5)), { angs: [0, 90, 180] });
+    }
+    const e = body.pt(jaw - 0.02, 0.3, s, -0.004);
+    eyeAt(K, b, e, norm([s, 0.3, 0.35]), 0.032, { glow: true, glowCol: K.glow ? P.B : glowC, pupil: 0.5 });
+    if (mawy) for (let i = 1; i < 4; i++) eyeAt(K, b, body.pt(jaw + i * 0.035, 0.36 + i * 0.03, s, -0.003), norm([s, 0.3, 0.2]), 0.02 - i * 0.003, { glow: true, glowCol: P.B });
+    if (thunder) { const w0 = body.pt(0.04, 0.4, s); b.layer('glow'); ribbon(b, [w0, add(w0, [s * 0.12, 0.03, 0.02]), add(w0, [s * 0.2, -0.03, -0.12]), add(w0, [s * 0.22, -0.02, -0.3])], [0, 1, 0], (tt) => 0.012 * (1 - tt * 0.6), () => glowC); b.layer('main'); }
+    tri(b, add(e, [s * 0.012, 0.03, 0.05]), add(e, [s * 0.03, 0.05, -0.05]), add(e, [-s * 0.02, 0.045, 0.0]), P.dark);
+  }
+  // back plates
+  const plateCol = K.glow ? glowC : P.C ?? P.light, np = 9;
+  for (let i = 0; i < np; i++) {
+    const u = 0.26 + i * 0.075, f = body.frame(u), p = body.top(u, -0.01), hgt = (thunder ? 0.17 : moss ? 0.07 : 0.11) * Math.sin((PI * (i + 1)) / (np + 1)) + 0.03, bb = K.at(u);
+    const pw = mawy ? 0.018 : 0.032, a = mad(p, f.F, pw), c = mad(p, f.F, -pw), tip = add(mad(p, f.U, hgt * (mawy ? 1.2 : 1)), mul(f.F, mawy ? -0.07 : -0.03));
+    if (K.glow && i % 2 === 0) bb.layer('glow');
+    for (const s of [1, -1]) { tri(bb, a, mad(p, f.R, s * 0.016), tip, i % 2 ? plateCol : shade(plateCol, 0.85)); tri(bb, mad(p, f.R, s * 0.016), c, tip, shade(plateCol, 0.7)); }
+    bb.layer('main');
+  }
+  // armour scutes on the flanks
+  dotRow(K, body, { a: 0.3, n: 8, u0: 0.26, u1: 0.86, size: 0.034, col: shade(P.A, 0.7), out: 0.01 });
+  // flippers
+  const fl = mixHex(P.A, 0xffffff, 0.2), fl2 = shade(fl, 0.8);
+  sideFins(K, body, { u: 0.34, a: 0.68, len: r.range(0.3, 0.36), n: 3, root: 0.1, da: 0.03, dirA: [0.9, 0.2, 0.2], dirB: [0.3, 0.3, 0.95], cols: [fl, fl2], lenFn: (tt) => 1 - 0.5 * tt });
+  sideFins(K, body, { b, u: 0.62, a: 0.7, len: r.range(0.18, 0.22), n: 2, root: 0.07, da: 0.03, dirA: [0.9, 0.2, 0.3], dirB: [0.3, 0.3, 0.95], cols: [fl, fl2], lenFn: (tt) => 1 - 0.5 * tt });
+  // fluke with spikes
+  const end = body.rings[body.rings.length - 1].c, fk = r.range(0.2, 0.24);
+  for (const s of [1, -1]) {
+    quad(t, add(end, [0, 0, 0.04]), add(end, [s * fk * 0.7, 0.01, -0.02]), add(end, [s * fk, 0.02, -0.17]), add(end, [0, 0, -0.08]), s > 0 ? fl : fl2);
+    spike(t, add(end, [s * 0.03, 0.01, 0.02]), add(end, [s * 0.07, 0.08, -0.04]), 0.014, horn, 3);
+  }
+  ridgeFin(t, body, { u0: 0.72, u1: 0.99, h: 0.05, n: 6, shape: () => 1, jag: 0.7, sweep: 0.6, col: plateCol, col2: shade(plateCol, 0.8) });
+  // pattern
+  if (moss) { // a forest on its back
+    for (let i = 0; i < 12; i++) {
+      const u = 0.24 + (i % 6) * 0.09, s = i % 2 ? 1 : -1, a = 0.08 + (i % 3) * 0.09, p = body.pt(u, a, s, -0.004), bb = K.at(u);
+      const hgt = 0.06 + 0.07 * hash1(i, K.seed);
+      ribbon(bb, [p, add(p, [s * 0.02, hgt * 0.6, -0.02]), add(p, [s * 0.01, hgt, -0.06])], [0, 0, 1], (tt) => 0.022 * (1 - tt * 0.7), (k) => (k ? P.B : shade(P.B, 0.75)));
+    }
+    spots(K, body, { n: 8, u0: 0.24, u1: 0.9, a0: 0.1, a1: 0.5, size: 0.022, col: P.C ?? P.B });
+  } else if (P.pat === 'spots') spots(K, body, { n: 10, u0: 0.24, u1: 0.92, size: 0.03 });
+  if (K.glow) {
+    dotRow(K, body, { a: 0.55, n: 10, u0: 0.2, u1: 0.95, size: 0.026, col: P.B, layer: 'glow' });
+    for (const s of [1, -1]) for (let i = 0; i < 5; i++) { const u = 0.3 + i * 0.11; body.paint(K.at(u).layer('glow'), u, u + 0.012, 0.36, 0.75, s, i % 2 ? glowC : P.B, 0.006); K.at(u).layer('main'); }
+  }
+  for (let i = 0; i < 4; i++) { const u = 0.24 + i * 0.13; body.paint(K.at(u + 0.03), u, u + 0.06, 0.16 + (i % 2) * 0.08, 0.19 + (i % 2) * 0.08, i % 2 ? 1 : -1, P.light, 0.006); } // old scars
+  K.anim = { amp: 0.3, yaw: 0.05, freq: 1.3 };
+}
+
 // ---------------------------------------------------------------------------
 const ARCH = {
   fish: buildFinfish, slim: buildFinfish, deep: buildFinfish,
   shark: buildShark, bill: buildBill, puffer: buildPuffer, angler: buildAngler, flat: buildFlat, ray: buildRay, eel: buildEel,
   squid: buildSquid, octo: buildOcto, kraken: buildKraken, crab: buildCrab, shrimp: buildShrimp,
+  jelly: buildJelly, horse: buildHorse, shell: buildShell, serpent: buildSerpent, levi: buildLevi,
 };
 
 function finish(K) {
@@ -1403,7 +1849,7 @@ function finish(K) {
   group.add(body, tail);
   group.userData = {
     id: sp.id, length: 1, height: size.y * s, width: size.x * s, depth: size.z * s,
-    mouth: new THREE.Vector3(...K.mouth).sub(c).multiplyScalar(s),
+    mouth: new THREE.Vector3(...K.mouth).applyMatrix4(K.base).sub(c).multiplyScalar(s),
     tailPivot: tail.position.clone(),
     anim: { amp: 0.4, yaw: 0.06, freq: 5, phase: (K.seed % 628) / 100, pulse: 0, ...K.anim },
   };
@@ -1423,11 +1869,147 @@ export function buildFish(sp) {
 }
 
 // ---------------------------------------------------------------------------
-export function buildFishShadow(sp) {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0.5); shape.lineTo(0.12, 0.1); shape.lineTo(0.03, -0.3); shape.lineTo(0.1, -0.5); shape.lineTo(-0.1, -0.5); shape.lineTo(-0.03, -0.3); shape.lineTo(-0.12, 0.1);
-  const g = new THREE.ShapeGeometry(shape);
+// Under-water silhouettes are traced from the real model: its triangles are
+// rasterised top-down into a small grid, the outline is followed and simplified,
+// and the loops are triangulated. So every species' shadow has its own pectoral
+// fins, wing tips, S-curve or spread of tentacles. Two cheats for readability:
+// tail fins are laid flat (a vertical fin would be a line from above) and
+// seahorses / spiral shells are shown in profile.
+const SHADOWS = new Map();
+const SHADOW_FLAT = new Set(['fish', 'slim', 'deep', 'shark', 'bill', 'puffer', 'angler']);
+const SHADOW_WIDE = { deep: 1.7, fish: 1.15, slim: 1.2, bill: 1.2, angler: 1.1 };
+
+function shadowGeometry(sp) {
+  const model = buildFish(sp);
+  const roll = sp.shape === 'horse' || (sp.shape === 'shell' && /nautilus|snail/.test(shellForm(sp)));
+  const wide = SHADOW_WIDE[sp.shape] ?? 1;
+  const tris = []; // flat list of [x, z] triples
+  const body = model.getObjectByName('body'), tail = model.getObjectByName('tail'), tp = tail.position;
+  const take = (mesh, ox, oy, oz) => {
+    const a = mesh.geometry.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) tris.push([(roll ? a[i + 1] + oy : (a[i] + ox) * wide), a[i + 2] + oz]);
+  };
+  for (const m of body.children) take(m, 0, 0, 0);
+  for (const m of tail.children) take(m, tp.x, tp.y, tp.z);
+  if (SHADOW_FLAT.has(sp.shape)) { // lay the tail group on its side as well, so the tail fin shows
+    for (const m of tail.children) { const a = m.geometry.attributes.position.array; for (let i = 0; i < a.length; i += 3) tris.push([a[i + 1] * 0.8, a[i + 2] + tp.z]); }
+  }
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const [x, z] of tris) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const N = sp.shape === 'serpent' || sp.shape === 'kraken' || sp.shape === 'levi' ? 150 : 104;
+  const cell = Math.max(x1 - x0, z1 - z0) / N, pad = 2;
+  const W = Math.ceil((x1 - x0) / cell) + pad * 2 + 1, H = Math.ceil((z1 - z0) / cell) + pad * 2 + 1;
+  const grid = new Uint8Array(W * H);
+  const gx = (x) => (x - x0) / cell + pad, gz = (z) => (z - z0) / cell + pad;
+  const set = (i, j) => { if (i >= 0 && j >= 0 && i < W && j < H) grid[j * W + i] = 1; };
+  for (let k = 0; k < tris.length; k += 3) {
+    const ax = gx(tris[k][0]), ay = gz(tris[k][1]), bx = gx(tris[k + 1][0]), by = gz(tris[k + 1][1]), cx = gx(tris[k + 2][0]), cy = gz(tris[k + 2][1]);
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (Math.abs(area) > 0.02) { // interior: cell centres inside the triangle
+      const i0 = Math.floor(Math.min(ax, bx, cx)), i1 = Math.ceil(Math.max(ax, bx, cx)), j0 = Math.floor(Math.min(ay, by, cy)), j1 = Math.ceil(Math.max(ay, by, cy));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = i + 0.5, py = j + 0.5;
+        const w0 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / area, w1 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) / area, w2 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) / area;
+        if (w0 >= -0.01 && w1 >= -0.01 && w2 >= -0.01) set(i, j);
+      }
+    }
+    // edges, so that thin legs and feelers survive
+    for (const [px, py, qx, qy] of [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]]) {
+      const n = Math.ceil(Math.max(Math.abs(qx - px), Math.abs(qy - py)) * 2) + 1;
+      for (let q = 0; q <= n; q++) set(Math.floor(lerp(px, qx, q / n)), Math.floor(lerp(py, qy, q / n)));
+    }
+  }
+  // fill holes: everything not reachable from the border is solid
+  const out = new Uint8Array(W * H), stack = [0];
+  out[0] = 1;
+  while (stack.length) {
+    const c = stack.pop(), i = c % W, j = (c / W) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+      const nc = nj * W + ni;
+      if (!out[nc] && !grid[nc]) { out[nc] = 1; stack.push(nc); }
+    }
+  }
+  const solid = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !out[j * W + i];
+  // boundary edges with the solid on their left, keyed by start corner
+  const V = W + 1, edges = new Map();
+  const addE = (i, j, i2, j2) => { const k = j * V + i; (edges.get(k) ?? edges.set(k, []).get(k)).push([i2, j2]); };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    if (!solid(i, j)) continue;
+    if (!solid(i, j - 1)) addE(i, j, i + 1, j);
+    if (!solid(i + 1, j)) addE(i + 1, j, i + 1, j + 1);
+    if (!solid(i, j + 1)) addE(i + 1, j + 1, i, j + 1);
+    if (!solid(i - 1, j)) addE(i, j + 1, i, j);
+  }
+  const loops = [];
+  for (const [k0, list0] of edges) {
+    while (list0.length) {
+      const loop = [];
+      let i = k0 % V, j = (k0 / V) | 0, di = 0, dj = 0;
+      for (let guard = 0; guard < 200000; guard++) {
+        const list = edges.get(j * V + i);
+        if (!list || !list.length) break;
+        let pick = 0;
+        if (list.length > 1) { // at a pinch point keep turning left
+          let best = -2;
+          list.forEach(([i2, j2], q) => { const cr = di * (j2 - j) - dj * (i2 - i); if (cr > best) { best = cr; pick = q; } });
+        }
+        const [i2, j2] = list.splice(pick, 1)[0];
+        loop.push([i, j]);
+        di = i2 - i; dj = j2 - j; i = i2; j = j2;
+        if (j * V + i === k0) break;
+      }
+      if (loop.length >= 8) loops.push(loop);
+    }
+  }
+  // Douglas-Peucker on each closed loop
+  const simplify = (pts, tol) => {
+    const keep = new Uint8Array(pts.length), n = pts.length;
+    let far = 0, fd = -1;
+    for (let q = 1; q < n; q++) { const d = Math.hypot(pts[q][0] - pts[0][0], pts[q][1] - pts[0][1]); if (d > fd) { fd = d; far = q; } }
+    keep[0] = keep[far] = 1;
+    const rec = (a, b) => { // points strictly between a and b (indices modulo n, b after a)
+      let worst = -1, wd = tol;
+      const A = pts[a % n], B = pts[b % n], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1;
+      for (let q = a + 1; q < b; q++) { const Pq = pts[q % n], d = Math.abs((Pq[0] - A[0]) * dy - (Pq[1] - A[1]) * dx) / L; if (d > wd) { wd = d; worst = q; } }
+      if (worst >= 0) { keep[worst % n] = 1; rec(a, worst); rec(worst, b); }
+    };
+    rec(0, far); rec(far, n);
+    return pts.filter((_, q) => keep[q]);
+  };
+  const shapes = [];
+  let area = 0;
+  for (const loop of loops) {
+    const sm = simplify(loop, 0.8);
+    if (sm.length < 3) continue;
+    let ar = 0;
+    for (let q = 0; q < sm.length; q++) { const a = sm[q], c = sm[(q + 1) % sm.length]; ar += a[0] * c[1] - c[0] * a[1]; }
+    if (Math.abs(ar) < 10) continue; // specks
+    area += Math.abs(ar);
+    const sh = new THREE.Shape();
+    sm.forEach(([i, j], q) => { const x = (i - pad) * cell + x0, z = (j - pad) * cell + z0; if (q) sh.lineTo(x, z); else sh.moveTo(x, z); });
+    sh.closePath();
+    shapes.push(sh);
+  }
+  let g;
+  if (shapes.length && area > 0) g = new THREE.ShapeGeometry(shapes);
+  else { g = new THREE.CircleGeometry(0.4, 8); g.scale(0.4, 1, 1); } // should not happen; a plain blob
   g.rotateX(PI / 2);
+  g.computeBoundingBox();
+  const bb = g.boundingBox, c = bb.getCenter(new THREE.Vector3()), k = 1 / Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  g.translate(-c.x, 0, -c.z); g.scale(k, 1, k);
+  g.deleteAttribute('uv'); g.deleteAttribute('normal');
+  g.computeBoundingSphere();
+  model.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  return g;
+}
+
+// Flat top-down silhouette (y = 0 plane, nose +Z, length 1). The geometry is cached
+// per species and shared between meshes.
+export function buildFishShadow(sp) {
+  let g = SHADOWS.get(sp.id);
+  if (!g) SHADOWS.set(sp.id, (g = shadowGeometry(sp)));
   const m = new THREE.Mesh(g, MAT.shadow);
   m.name = 'shadow:' + sp.id;
   return m;
