@@ -1,6 +1,6 @@
 # Saltwhistle – plan for historie, oppdrag og ny gameplay
 
-Status: forslag til godkjenning. Ingenting av dette er bygget ennå.
+Status: godkjent 9. desember 2026 med endringene under. Bygges milepæl for milepæl.
 All tekst i spillet blir på engelsk; navn og titler under er derfor engelske.
 
 ## 1. Kort fortalt
@@ -27,16 +27,16 @@ mørkere jo lenger ut. Slutten blir et valg: felle det eller få det til å sove
 |---|---|---|
 | Mayor Henrietta Brine | Harbour office | Hovedoppdrag, byens utvikling |
 | Old Tobias Saltbeard | Ytterst på brygga (han som fisker der i dag) | Opplæring, gir stang og jolle |
-| Maren Halvorsen | Verftet / slippen | Skipsbygger, alle skipsoppgraderinger |
-| Greta | The Rusty Anchor | Vertshus, mannskap, rykter, festmåltider |
+| Meg Carver | Verftet / slippen | Skipsbygger, alle skipsoppgraderinger |
+| Molly Fairweather | The Rusty Anchor | Vertshus, mannskap, rykter, festmåltider |
 | Nell Gullsworth | Fiskemarkedet på kaia | Salg av fangst |
-| Odd Tidewell | Tackle Shop | Stenger, garn, harpun |
-| Ulf | Fyret | Lykter, bøyer, sikker led |
+| Otis Tidewell | Tackle Shop | Stenger, garn, harpun |
+| Amos Reed | Fyret | Lykter, bøyer, sikker led |
 | Pip | Barnet med dragen | Flaskepost, skattekart, lette sideoppdrag |
-| Dr. Ysolde Wren | Kommer i kapittel 3 | Naturforsker, dyreobservasjon, relikvier |
+| Dr. Edith Wren | Kommer i kapittel 3 | Naturforsker, dyreobservasjon, relikvier |
 | Marlow | Coral Quay (sone 3) | Handelsmann, tømmer og stein |
-| Ingrid | Ironholm (sone 5) | Smeltehytte, jern og maskindeler |
-| Sven | Frostfang Station (sone 7) | Forsker, is og iskjerner |
+| Hattie Flint | Ironholm (sone 5) | Smeltehytte, jern og maskindeler |
+| Dr. Silas Frost | Frostfang Station (sone 7) | Forsker, is og iskjerner |
 | The Keeper | The Last Lantern, fyrskip (sone 8) | Siste trygge havn |
 
 ## 3. Ny funksjonalitet
@@ -58,9 +58,20 @@ Rekkefølgen er den de trengs i.
 11. **Bøyer og lykter.** Legg ut merker på bestemte steder; de lyser om natta og blir stående.
 12. **Slep og redning.** Fest tau i en båt som står fast eller har motorstopp, og slep den i havn.
 13. **Berging.** Løft ting opp fra vrak med vinsjen.
-14. **Regatta.** Kappseilas rundt bøyer mot andre båter.
-15. **Isbryting.** Bryt en renne gjennom isflak med isbryteren.
-16. **Relikvier fra sjeldne fisk.** Enkelte sjeldne fangster gir en gjenstand med en liten, varig effekt.
+14. **Verdenskart.** Et kart over hele havet med navn på soner, havner og funn. Det er dekket av tåke til
+    du har vært der. Avstandene skal føles lange.
+15. **Isbryting.** Bryt en renne gjennom isflak med isbryteren. Brukes som en port i progresjonen: isen
+    stenger veien til en ny havn til du har skipet som kan bryte den.
+16. **Trofeer fra sjeldne fisk.** Fang en sjelden fisk én gang og still den ut i byen. Hvert trofé gir en
+    liten varig bonus eller et stykke utstyr (relikvie).
+17. **Losse fangsten.** Fisken må bæres fra båten til markedet. I starten en kurv, senere håndkjerre, og for
+    store skip kran og transportbånd på lastekaia. Hva som finnes følger byens trinn.
+18. **Større ting i havet.** Flere slags uhyrer jo lenger ut man kommer. De kan observeres for
+    naturforskeren, men det er en viss risiko ved å ligge nær dem.
+19. **Sammen på én båt.** I flerspiller kan begge være mannskap på samme båt og fiske sammen. Begge får
+    penger i sin egen lagring. Bygger videre på at en gjest allerede kan komme om bord.
+20. **Malstrømmen (etter slutten).** En malstrøm i The Abyssal Maw fører ned til et eget undervannskart.
+    Dette er innhold for etter oppdrag 50 og planlegges for seg.
 
 ## 4. Oppdragene
 
@@ -72,23 +83,23 @@ M = hovedoppdrag, S = sideoppdrag.
 |---|---|---|---|---|---|
 | 1 | M | Welcome to Saltwhistle | Mayor Brine | Intro på kaia. Gå ut på brygga og finn Tobias. | Lånt stang |
 | 2 | M | Supper First | Tobias | Fang 3 fisk fra brygga. | Fiskeopplæring, første mynter |
-| 3 | M | The Soup Kitchen | Greta | Bær 5 fisk til gryta på vertshuset. | Vertshuset åpner (rykter) |
+| 3 | M | The Soup Kitchen | Molly | Bær 5 fisk til gryta på vertshuset. | Vertshuset åpner (rykter) |
 | 4 | M | A Leaky Inheritance | Tobias | Hent 3 planker og en tjærebøtte rundt i byen. | **Driftwood Dinghy** |
 | 5 | M | First Light on the Water | Tobias | Ro ut, fang 6 fisk i bukta, kom hjem. | Markedet åpner (Nell) |
-| 6 | M | Stock the Stalls | Nell | Lever 3 forskjellige arter. | Tackle Shop åpner (Odd) |
-| 7 | M | Lamps Before Dark | Ulf | Skaff 2 fete fisk til lampeolje; tenn kailyktene. | By-trinn 1, oppslagstavla med kontrakter |
+| 6 | M | Stock the Stalls | Nell | Lever 3 forskjellige arter. | Tackle Shop åpner (Otis) |
+| 7 | M | Lamps Before Dark | Amos | Skaff 2 fete fisk til lampeolje; tenn kailyktene. | By-trinn 1, oppslagstavla med kontrakter |
 
 ### Kapittel 2 – A Boat Worth the Name (Gull Shallows, Puffin Skiff)
 
 | # | | Tittel | Fra | Hva du gjør | Hva du får |
 |---|---|---|---|---|---|
-| 8 | M | Ribs on the Slip | Maren | Plukk opp 6 stokker som driver i sjøen. | Verftet åpner (reparasjon, skrog) |
-| 9 | M | Puffin's Wings | Maren | 4 stokker til og 300 mynter. | **Puffin Skiff** sjøsettes fra slippen |
-| 10 | M | Hands Wanted | Greta | Ansett første mannskap, land 10 fisk sammen. | Mannskap kan ansettes |
+| 8 | M | Ribs on the Slip | Meg | Plukk opp 6 stokker som driver i sjøen. | Verftet åpner (reparasjon, skrog) |
+| 9 | M | Puffin's Wings | Meg | 4 stokker til og 300 mynter. | **Puffin Skiff** sjøsettes fra slippen |
+| 10 | M | Hands Wanted | Molly | Ansett første mannskap, land 10 fisk sammen. | Mannskap kan ansettes |
 | 11 | S | Pip's Bottles | Pip | Finn 3 flaskeposter; følg kartet til en kiste på en holme. | Relikvie: Lucky Bobber |
-| 12 | M | Mind the Rocks | Ulf | Legg ut 4 merkebøyer ved skjærene. | Lys-oppgraderingen låses opp |
+| 12 | M | Mind the Rocks | Amos | Legg ut 4 merkebøyer ved skjærene. | Lys-oppgraderingen låses opp |
 | 13 | S | The Seal Count | Pip | Observer sel på 2 sandbanker. | Dyrejournalen |
-| 14 | M | Feast of Small Things | Greta | Lever 8 forskjellige arter til byens første måltid. | By-trinn 2 |
+| 14 | M | Feast of Small Things | Molly | Lever 8 forskjellige arter til byens første måltid. | By-trinn 2 |
 
 ### Kapittel 3 – Across the Reef (Coral Gardens, Saltwind Cutter)
 
@@ -96,8 +107,8 @@ M = hovedoppdrag, S = sideoppdrag.
 |---|---|---|---|---|---|
 | 15 | M | Where the Shoals Went | Mayor Brine | Kartlegg 3 punkter i Coral Gardens. | Coral Quay oppdages |
 | 16 | M | Strangers with Lemons | Marlow | Lever 10 fisk til Coral Quay. | Lastesystemet, 6 tømmer |
-| 17 | M | Timber for Maren | Maren | Frakt 12 tømmer hjem. | Verft nivå 2: **Saltwind Cutter** kan bygges |
-| 18 | M | Net Gains | Odd | Land 30 kg med garn. | Garn låses opp, første garn halv pris |
+| 17 | M | Timber for Meg | Meg | Frakt 12 tømmer hjem. | Verft nivå 2: **Saltwind Cutter** kan bygges |
+| 18 | M | Net Gains | Otis | Land 30 kg med garn. | Garn låses opp, første garn halv pris |
 | 19 | M | The Flamingo Problem | Dr. Wren | Observer flamingo, skilpadde og delfin. | Wren flytter til byen |
 | 20 | M | Stuck Fast | Nødrop | Slep en grunnstøtt båt til Coral Quay. | Redningsoppdrag kan dukke opp senere |
 | 21 | S | The Pearl Diver's Debt | Marlow | Fang en bestemt sjelden fisk om natta. | Relikvie: Pearl Lure |
@@ -108,21 +119,21 @@ M = hovedoppdrag, S = sideoppdrag.
 | # | | Tittel | Fra | Hva du gjør | Hva du får |
 |---|---|---|---|---|---|
 | 23 | M | Something Took the Nets | Nell | Undersøk 3 revne garn i Kelp Deeps. | Første møte med rovdyr |
-| 24 | M | Teeth | Odd | Fell det første rovdyret med harpun. | Harpun låses opp |
+| 24 | M | Teeth | Otis | Fell det første rovdyret med harpun. | Harpun låses opp |
 | 25 | S | The Otter's Larder | Dr. Wren | Observer oter og hval; finn 3 tareskoger. | Fiskeplasser i sone 4 vises på kartet |
-| 26 | M | Iron Ribs | Maren | Kartlegg kanten av The Open Blue, finn Ironholm, frakt 15 jern hjem. | Verft nivå 3: **Marigold Trawler** |
-| 27 | M | Salt Run | Greta | Frakt 20 tønner saltfisk til Ironholm. | Fast handelsrute, prisoversikt |
+| 26 | M | Iron Ribs | Meg | Kartlegg kanten av The Open Blue, finn Ironholm, frakt 15 jern hjem. | Verft nivå 3: **Marigold Trawler** |
+| 27 | M | Salt Run | Molly | Frakt 20 tønner saltfisk til Ironholm. | Fast handelsrute, prisoversikt |
 | 28 | S | The One That Sings | Tobias | Fang en legendarisk fisk i skumring og tåke. | Relikvie: Tobias's Whistle |
-| 29 | M | Harbour Lights | Ulf | 20 stein, 5 jern og olje; tenn fyret igjen. | Fyret lyser, kapittel 5 åpner |
+| 29 | M | Harbour Lights | Amos | 20 stein, 5 jern og olje; tenn fyret igjen. | Fyret lyser, kapittel 5 åpner |
 
 ### Kapittel 5 – Blue Water (The Open Blue og Storm Reach, Longliner og Seiner)
 
 | # | | Tittel | Fra | Hva du gjør | Hva du får |
 |---|---|---|---|---|---|
-| 30 | M | The Long Line | Maren | Hent en dampvinsj på Ironholm. | Verft nivå 4: **Ironbelly Longliner** |
-| 31 | S | Regatta Day | Mayor Brine | Kappseilas rundt 6 bøyer. | Vimpel til båten, premiepenger |
+| 30 | M | The Long Line | Meg | Hent en dampvinsj på Ironholm. | Verft nivå 4: **Ironbelly Longliner** |
+| 31 | S | The Trophy Wall | Molly | Still ut 5 sjeldne fisk på veggen i vertshuset. | Ny relikvieplass, fast gjest som gir tips |
 | 32 | M | Mayday in the Reach | Nødrop | Finn 2 livbåter i storm og ta dem hjem. | Navigatør blir med gratis |
-| 33 | S | Thunderfish | Ulf | Fang en fisk som bare biter i storm. | Relikvie: Stormglass |
+| 33 | S | Thunderfish | Amos | Fang en fisk som bare biter i storm. | Relikvie: Stormglass |
 | 34 | M | The Big Shadow | Dr. Wren | Observer kjempeskyggen 2 ganger. | Historien: noe beveger seg der ute |
 | 35 | M | Wreck of the Marigold | Mayor Brine | Berg 3 vrak; finn byklokka og loggboka. | Historien: The Howl var ikke bare vær |
 | 36 | M | A Proper Port | Mayor Brine | Stor leveranse av stein, jern og tømmer, pluss penger. | By-trinn 4, **Tempest Seiner** |
@@ -131,23 +142,23 @@ M = hovedoppdrag, S = sideoppdrag.
 
 | # | | Tittel | Fra | Hva du gjør | Hva du får |
 |---|---|---|---|---|---|
-| 37 | M | North by Rumour | Greta | Kartlegg Frostfang, finn Frostfang Station. | Ny havn |
+| 37 | M | North by Rumour | Molly | Kartlegg Frostfang, finn Frostfang Station. | Ny havn |
 | 38 | M | Ice for the Market | Nell | Frakt 30 isblokker hjem før de smelter. | Kjølelager: litt bedre priser for alltid |
-| 39 | M | Breaking Trail | Sven | Lever froststål; bryt en renne til en innefrosset båt. | Verft nivå 5: **Frostbreaker** |
+| 39 | M | Breaking Trail | Silas | Lever froststål; bryt en renne til en innefrosset båt. | Verft nivå 5: **Frostbreaker** |
 | 40 | S | Penguin Post | Pip | Lever et brev; observer pingvin, isbjørn og lys sel. | Naturforsker blir med gratis |
-| 41 | M | Tusk and Lantern | Sven | Fell beistet som plager stasjonen. | Belønning, tryggere sone 7 |
-| 42 | S | The Aurora Catch | Sven | Fang en legendarisk fisk en klar natt. | Relikvie: Aurora Scale |
-| 43 | M | What the Ice Remembers | Sven | Ta iskjerner på 3 steder (hold båten i ro). | Historien: det våkner hvert hundrede år |
+| 41 | M | Tusk and Lantern | Silas | Fell beistet som plager stasjonen. | Belønning, tryggere sone 7 |
+| 42 | S | The Aurora Catch | Silas | Fang en legendarisk fisk en klar natt. | Relikvie: Aurora Scale |
+| 43 | M | What the Ice Remembers | Silas | Ta iskjerner på 3 steder (hold båten i ro). | Historien: det våkner hvert hundrede år |
 
 ### Kapittel 7 – The Maw (Midnight Trench og The Abyssal Maw, Abyss Explorer og Leviathan's Bane)
 
 | # | | Tittel | Fra | Hva du gjør | Hva du får |
 |---|---|---|---|---|---|
-| 44 | M | Deep Lines | Maren | Trykkglass fra Ironholm og lystare fra grøfta. | Verft nivå 6: **Abyss Explorer** |
+| 44 | M | Deep Lines | Meg | Trykkglass fra Ironholm og lystare fra grøfta. | Verft nivå 6: **Abyss Explorer** |
 | 45 | M | The Last Lantern | The Keeper | Finn fyrskipet, lever mat og olje. | Trygg havn i sone 8 |
 | 46 | M | Lights in the Dark | The Keeper | Legg 5 lysbøyer mot The Maw mens ting angriper. | Trygg led, færre angrep |
 | 47 | S | Bones | Dr. Wren | Ta prøver av 3 beinrester; fang en mytisk dypfisk. | Relikvie: Abyssal Pearl |
-| 48 | M | Leviathan's Bane | Maren | Materialer fra alle havnene; hele byen bidrar. | **Leviathan's Bane** kan bygges, med rabatt |
+| 48 | M | Leviathan's Bane | Meg | Materialer fra alle havnene; hele byen bidrar. | **Leviathan's Bane** kan bygges, med rabatt |
 | 49 | M | The Howl | Mayor Brine | Møt leviatanen. Fell den, eller ring byklokka og la den sove. | Slutten |
 | 50 | M | Full Nets | Alle | Seil hjem til fest. | By-trinn 5, fisken er tilbake, fritt spill |
 
@@ -203,10 +214,10 @@ Hver milepæl er spillbar og legges ut for seg.
 
 | Milepæl | Innhold | Oppdrag |
 |---|---|---|
-| 1 Arrival | Samtaler, oppdragssystem, gå i land, bryggefiske, by-trinn 0 og 1, ny lagringsversjon | 1–7 |
+| 1 Arrival | Samtaler, oppdragssystem, gå i land, bryggefiske, fiskekurv, by-trinn 0 og 1, lagringer nullstilles | 1–7 |
 | 2 A boat worth the name | Drivgods om bord, skrog på slippen blir skip, bøyer, observasjon, første relikvie | 8–14 |
-| 3 Across the reef | Last, Coral Quay, kartlegging, slep, by-trinn 3 | 15–22 |
-| 4 Deep green and blue water | Ironholm, rovdyr som oppdrag, berging, regatta, by-trinn 4 | 23–36 |
+| 3 Across the reef | Last, Coral Quay, kartlegging, slep, kran på kaia, sammen på én båt, by-trinn 3 | 15–22 |
+| 4 Deep green and blue water | Ironholm, rovdyr som oppdrag, berging, trofévegg, verdenskart, by-trinn 4 | 23–36 |
 | 5 Cold truths and the Maw | Frostfang Station, isbryting, fyrskipet, sluttkampen, by-trinn 5 | 37–50 |
 
 Milepæl 1 er den største, fordi resten bygger på den.
@@ -217,17 +228,16 @@ Milepæl 1 er den største, fordi resten bygger på den.
 - **Gå i land.** Figuren må kollidere med hus og kaikant. Høydekartet finnes, fotavtrykk for husene må lages.
 - **Mye tekst.** Femti oppdrag betyr flere hundre replikker. Jeg skriver dem; du bør lese gjennom tonen tidlig.
 - **Flerspiller.** Oppdrag og by-trinn må synkes mellom vert og gjest (se valg under).
-- **Gamle lagringer.** Må flyttes til ny versjon uten å miste noe.
 
-## 9. Valg du må ta
+## 9. Avgjort
 
-Jeg går for forslaget mitt der du ikke sier noe annet.
-
-1. **Eksisterende lagring.** Forslag: du beholder alt, og historien starter i kapittelet som passer skipet du
-   eier, med tidligere kapitler merket som gjort. Nytt spill gir hele historien fra start.
-2. **Butikker.** Forslag: du går til dørene, men fiskemarkedet står rett ved kaia så salg tar tre skritt.
-   Blir det masete, legger vi til en hurtigmeny senere.
-3. **Flerspiller.** Forslag: historien og byen tilhører verten. Gjesten hjelper til og får sin del av
-   belønningen, men gjestens egen historie flyttes ikke.
-4. **Slutten.** Forslag: begge deler som et valg i oppdrag 49.
-5. **Antall andre havner.** Forslag: tre steder pluss fyrskipet, som i planen.
+1. **Eksisterende lagringer slettes.** Alle begynner på nytt.
+2. **Butikker:** man går til dørene. Fiskemarkedet står ved kaia. Fangsten bæres i land (kurv, senere kjerre og kran).
+3. **Flerspiller:** historien og byen tilhører verten. Begge kan være på samme båt og fiske sammen, og begge
+   får penger i sin egen lagring.
+4. **Slutten:** et valg mellom å felle leviatanen og å la den sove.
+5. **Andre havner:** tre steder pluss fyrskipet.
+6. **Navn:** alle personer har engelske navn.
+7. **Regatta er tatt ut.** Oppdrag 31 er i stedet troféveggen.
+8. **Skip nummer to** er skroget som allerede står på slippen.
+9. **Stemmer** til samtalene kan lages mot slutten av utviklingen, når teksten er ferdig.
