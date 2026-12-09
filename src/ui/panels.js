@@ -14,6 +14,7 @@ import { fishThumb, shipThumb } from './thumbs.js';
 import { h, root, rarClass } from './hud.js';
 import { icon, ico } from './icons.js';
 import { audio } from '../audio/audio.js';
+import { bus } from '../game/bus.js';
 import { fmtMoney, fmtWeight } from '../util.js';
 
 const METHOD_IC = { rod: 'rod', net: 'net', harpoon: 'harpoon' };
@@ -23,7 +24,7 @@ const WEATHER_IC = { clear: 'sun', rain: 'rain', storm: 'storm', fog: 'fog', sno
 const condBits = (f, only = ' only') => [[METHOD_IC[f.method], f.method], f.when ? [WHEN_IC[f.when], f.when + only] : null, f.weather ? [WEATHER_IC[f.weather], f.weather + only] : null, f.hostile ? ['warn', 'attacks boats'] : null]
   .filter(Boolean).map(([ic, t], i) => [i ? ' · ' : '', icon(ic), ' ' + t]);
 const pct = (v) => Math.round(v * 100) + '%';
-const KEYS = [['W A S D', 'steer / walk'], ['SPACE', 'cast, hook, reel'], ['F', 'leave / take the helm'], ['E', 'dock at the harbour'], ['2', 'harpoon'], ['N', 'net'],
+const KEYS = [['W A S D', 'walk / row / steer'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'cast, hook, reel'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'],
   ['J', 'journal'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
 const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('span', {}, h('kbd', {}, k), t)));
 
@@ -66,6 +67,7 @@ export class Panels {
     if (this.pause) { this.closePause(); return true; }
     if (this.journal) { this.closeJournal(); return true; }
     if (this.cargo) { this.closeCargo(); return true; }
+    if (this.harbor) { this.closeHarbor(); audio.play('close'); return true; }
     return false;
   }
 
@@ -80,7 +82,7 @@ export class Panels {
     const g = this.g, save = hasSave();
     const menu = h('div', { class: 'menu' });
     if (save) menu.append(this._btn('Continue', () => { this.hideTitle(); g.start(false); }, 'gold'));
-    menu.append(this._btn(save ? 'New Game' : 'Set Sail', () => {
+    menu.append(this._btn(save ? 'New Game' : 'Begin', () => {
       if (save && !this._confirmNew) { this._confirmNew = true; menu.lastChild.previousSibling.textContent = 'Erase the old save? Click again'; return; }
       this.hideTitle(); g.start(true);
     }, save ? '' : 'gold'));
@@ -136,24 +138,18 @@ export class Panels {
     const s = G.s, el = this.harbor, g = this.g;
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
-    const TABS = [
-      ['market', 'fish', 'Market', s.hold.length > 0],
-      ['shipyard', 'anchor', 'Shipyard', s.hp < 0.999 || this._affordable(['armor', 'keel', 'engine', 'hold', 'lights', 'sonar']) || SHIPS.some((sh) => { const o = shipOffer(sh); return !o.owned && !o.lower && o.afford; })],
-      ['tackle', 'hook', 'Tackle Shop', this._affordable(['rod', 'line', 'lure', 'harpoon', 'net'])],
-      ['tavern', 'mug', 'Rusty Anchor', CREW_ROLES.some((r) => { const o = hireOffer(r.id); return !o.maxed && !o.locked && !o.full && o.afford; })],
-      ['office', 'scroll', 'Harbourmaster', s.contracts.some((c) => s.hold.some((it) => it.id === c.id)) || this._claimable().length > 0],
-    ];
-    el.append(h('div', { class: 'head' }, h('h2', {}, 'Saltwhistle Harbour'), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
-    el.append(h('div', { class: 'tabs' }, TABS.map(([id, ic, label, dot]) => h('div', { class: 'tab click' + (this.tab === id ? ' on' : ''), onclick: () => { this.tab = id; audio.play('click'); this.renderHarbor(); } }, icon(ic), label, dot && this.tab !== id ? h('i', { class: 'dot' }) : null))));
+    // one counter at a time: you walked up to this door
+    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'] }[this.tab];
+    el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
     el.append(body);
     this['_' + this.tab](body);
     const st = boatStats();
     el.append(h('div', { class: 'foot' },
       this._btn([icon('book'), 'Journal'], () => this.openJournal()),
-      h('span', { class: 'info' }, `Day ${s.day} · Hold ${Math.ceil(holdUsed())}/${st.holdCap} · Hull ${pct(s.hp)}`),
+      h('span', { class: 'info' }, `Day ${s.day} · ${s.boat ? 'Hold' : 'Basket'} ${Math.ceil(holdUsed())}/${st.holdCap}${s.boat ? ` · Hull ${pct(s.hp)}` : ''}`),
       h('span', { class: 'sp' }),
-      this._btn([icon('sail'), 'Set sail'], () => g.setSail(), 'gold')));
+      this._btn([icon('walk'), 'Leave'], () => { this.closeHarbor(); audio.play('close'); }, 'gold')));
     body.scrollTop = scroll;
   }
   _refresh() { this.g.hud.lastMoney = -1; this.renderHarbor(true); saveGame(); }
@@ -165,6 +161,7 @@ export class Panels {
     return [...groups.values()].sort((a, b) => b.sp.rarity - a.sp.rarity || b.val - a.val);
   }
   _sell(items) {
+    bus.emit('sold', items);
     const n = items.length, total = sellItems(items);
     audio.play('sell');
     for (let i = 0; i < Math.min(6, 1 + Math.floor(Math.log10(total + 1) * 1.5)); i++) audio.play('coin', { delay: 0.08 + i * 0.07, pitch: 1 + i * 0.05 });
@@ -173,11 +170,11 @@ export class Panels {
   }
   _market(body) {
     const s = G.s, groups = this._groups();
-    const wanted = new Set(s.contracts.map((c) => c.id));
+    const wanted = new Set(s.open.office ? s.contracts.map((c) => c.id) : []);   // no standing orders until the office reopens
     const hot = Object.keys(s.journal).filter((id) => demandMult(id) > 1);
     if (hot.length) body.append(h('div', { class: 'note' }, 'In demand today: ', hot.map((id, i) => [i ? ', ' : '', h('b', { class: rarClass(FISH_BY_ID[id].rarity) }, FISH_BY_ID[id].name), ` ×${demandMult(id)}`])));
     if (!groups.length) {
-      body.append(h('div', { class: 'note empty' }, 'Your hold is empty.', h('br'), 'The fishmongers look at you expectantly.'));
+      body.append(h('div', { class: 'note empty' }, 'Your basket is empty.', h('br'), 'Nell looks at you expectantly.'));
       return;
     }
     const total = groups.reduce((a, gr) => a + gr.val, 0);

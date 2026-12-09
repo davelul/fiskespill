@@ -65,7 +65,7 @@ export class Fishing {
 
   // Player pressed "fish" while not fishing.
   begin() {
-    const { ship } = this.g;
+    const ship = this.g.rig;
     if (this.state !== 'idle') return;
     if (Math.abs(ship.speed) > 2.2) { bus.emit('hint', 'Slow the boat down to fish.'); return; }
     this._makeBobber();
@@ -82,7 +82,7 @@ export class Fishing {
 
   // Stop fishing entirely and stow the rod.
   stop(silent = false) {
-    const { ship } = this.g;
+    const ship = this.g.rig;
     if (this.state === 'reel' || this.state === 'landing') return;
     this.state = 'idle';
     this.bobber.visible = false; this.line.visible = false; this.marker.visible = false;
@@ -101,7 +101,7 @@ export class Fishing {
     this.bobber.visible = false; this.line.visible = false;
     this.state = 'ready';
     this.mg = null; this.hook = null;
-    this.g.ship.pl.mode = 'walk'; this.g.ship.pl.poseOverride = null;
+    this.g.rig.pl.mode = 'walk'; this.g.rig.pl.poseOverride = null;
     if (msg) bus.emit('hint', msg);
     if (sound) audio.play(sound);
     bus.emit('fishState', this.state);
@@ -109,7 +109,7 @@ export class Fishing {
 
   // Called every frame with the action button state.
   update(dt, input) {
-    const g = this.g, ship = g.ship, sea = g.sea, st = ship.stats;
+    const g = this.g, ship = g.rig, sea = g.sea, st = ship.stats;
     this.t += dt;
     const pl = ship.pl;
     switch (this.state) {
@@ -144,7 +144,8 @@ export class Fishing {
         if (!input.action) {
           // release -> cast
           const tx = from.x + _t.x * d, tz = from.z + _t.z * d;
-          if (g.world.collide(tx, tz, 0.4)) { this._reelIn('You can\'t cast onto that.', 'error'); break; }
+          // from the quay the only question is whether it lands in the water
+          if (g.ashore ? g.harbor.groundY(tx, tz) > -0.25 : g.world.collide(tx, tz, 0.4)) { this._reelIn(g.ashore ? 'Cast into the water.' : 'You can\'t cast onto that.', 'error'); break; }
           this.state = 'flying'; this.t = 0;
           ship.rodTipWorld(_b);
           this.fly = { x0: _b.x, y0: _b.y, z0: _b.z, x1: tx, z1: tz, dur: 0.35 + d * 0.035 };
@@ -245,7 +246,7 @@ export class Fishing {
   }
 
   _startReel() {
-    const g = this.g, st = g.ship.stats, { sp, kg } = this.hook;
+    const g = this.g, st = g.rig.stats, { sp, kg } = this.hook;
     const lvl = fishLevel(sp), gap = lvl - st.rodPower;
     const sc = sizeClass(sp, kg);
     const ratio = kg / st.lineKg;
@@ -260,7 +261,7 @@ export class Fishing {
       frenzy: 0, frenzied: false, time: 0, tick: 0, flash: 0, known: !!G.s.journal[sp.id],
     };
     this.state = 'reel'; this.t = 0;
-    g.ship.pl.poseOverride = 'reel';
+    g.rig.pl.poseOverride = 'reel';
     audio.play('hook');
     bus.emit('fishState', this.state);
     if (ratio > 2.5) bus.emit('hint', 'This one is far too heavy for your line!');
@@ -328,7 +329,7 @@ export class Fishing {
     m.frenzy = Math.max(0, m.frenzy - dt);
 
     // world feedback: bobber darts around, splashes
-    const from = g.ship.playerWorld(_a, 0);
+    const from = g.rig.playerWorld(_a, 0);
     const dx = this.bob.x - from.x, dz = this.bob.z - from.z, d = Math.hypot(dx, dz) || 1;
     const want = lerp(Math.max(3, d), 2.5, m.progress * dt * 0.6);
     const side = Math.sin(m.time * (2 + m.speed * 2)) * (1.2 + m.speed);
@@ -365,7 +366,7 @@ export class Fishing {
 
   _drawLine() {
     if (!this.line.visible) return;
-    const tip = this.g.ship.rodTipWorld(_a);
+    const tip = this.g.rig.rodTipWorld(_a);
     const b = this.bob;
     this.bobber.position.set(b.x, b.y, b.z);
     this.bobber.visible = this.state !== 'landing';

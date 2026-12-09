@@ -310,7 +310,7 @@ function lampPost(b, ctx, x, y, z, h = 3.3) {
   b.cyl(x, y, z, 0.17, 0.12, 0.36, C.lampIron, 6, { noBottom: true });
   b.cyl(x, y + 0.36, z, 0.065, 0.05, h - 0.36, C.lampIron, 5, { noBottom: true });
   b.box(x, y + h, z, 0.36, 0.06, 0.36, C.lampIron);
-  b.layer('glow').box(x, y + h + 0.06, z, 0.28, 0.38, 0.28, C.lamp).layer('main');
+  b.box(x, y + h + 0.06, z, 0.26, 0.36, 0.26, 0x4c5550);   // dark glass; the flame is its own mesh, so a lamp can be out
   b.cyl(x, y + h + 0.44, z, 0.3, 0, 0.24, C.lampIron, 4, { phase: PI / 4 });
   ctx.lamps.push(wp(b, x, y + h + 0.2, z));
 }
@@ -1384,7 +1384,7 @@ export function buildHarbor() {
     const ch = buildCharacter(outfit, o.s ?? 1);
     ch.group.position.set(o.x, o.y ?? groundY(o.x, o.z), o.z); ch.group.rotation.y = o.face ?? 0;
     group.add(ch.group);
-    const p = { ch, pose: o.pose ?? 'idle', path: o.path ?? null, i: 0, t: 0, wait: 0, speed: o.speed ?? 1.2, alt: o.alt ?? null, clock: o.x };
+    const p = { ch, pose: o.pose ?? 'idle', path: o.path ?? null, i: 0, t: 0, wait: 0, speed: o.speed ?? 1.2, alt: o.alt ?? null, clock: o.x, st: o.st ?? 0 };
     if (p.path) ch.group.position.set(p.path[0][0], groundY(p.path[0][0], p.path[0][1]), p.path[0][1]);
     people.push(p);
     return ch;
@@ -1392,26 +1392,20 @@ export function buildHarbor() {
   const O = OUTFITS;
   const mk = (base, over) => ({ ...base, ...over });
   // walkers
-  person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, speed: 1.25, path: [[17, 11.6, 1.5], [30, 11.2, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
+  person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, st: 1, speed: 1.25, path: [[17, 11.6, 1.5], [30, 11.2, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
   person(O.merchant, { x: 0, z: 0, speed: 1.05, path: [[11.2, 17, 2], [11.4, 29, 0], [11.0, 42, 3], [11.2, 51, 2], [11.5, 42, 0], [11.1, 29, 0]] });
-  person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, speed: 1.15, path: [[11, 9.5, 2], [10.6, 4.5, 0], [4, 2.8, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 2.8, 0], [10.6, 4.5, 0]] });
+  person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, st: 1, speed: 1.15, path: [[11, 9.5, 2], [10.6, 4.5, 0], [4, 2.8, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 2.8, 0], [10.6, 4.5, 0]] });
   person(mk(O.deckhand, { hatCol: 0x2f7fb8, coat: 0x34506b }), { x: 0, z: 0, speed: 1.3, path: [[11.5, 36.3, 1.5], [17.2, 35.95, 0], [19.2, 35.9, 0], [21.4, 36.15, 0], [26.2, 36.05, 4], [21.4, 36.15, 0], [19.2, 35.9, 0], [17.2, 35.95, 0], [11.5, 36.3, 0], [11.2, 46, 2.5]] });
-  person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, speed: 1.2, path: [[42.6, 10.6, 2], [36, 9.5, 0], [26, 12.0, 0], [26.02, 17.5, 0], [26.02, 24.8, 4], [26.02, 17.5, 0], [26, 12.0, 0], [36, 9.5, 0]] });
+  person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, st: 1, speed: 1.2, path: [[42.6, 10.6, 2], [36, 9.5, 0], [26, 12.0, 0], [26.02, 17.5, 0], [26.02, 24.8, 4], [26.02, 17.5, 0], [26, 12.0, 0], [36, 9.5, 0]] });
   // market folk
-  person(O.cook, { x: 18.2, z: 6.3, face: 0, pose: 'idle' });
-  person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0xd9d2c0 }), { x: 22.3, z: 9.3, face: PI });
-  person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0 });
-  // harbourmaster by the notice board, shipwright at the hull
-  person(O.navigator, { x: 36.4, z: 8.2, face: 0.9 });
-  person(O.engineer, { x: 47.0, z: 12.6, face: HP, pose: 'haul' });
-  // angler on the pier head, a kid waving at boats, tavern regular, bench sitter
-  const fisher = person(O.angler, { x: 36.2, z: 65.3, face: 0.15, pose: 'fish' });
-  const rb = new Builder();
-  rb.beam([-0.32, 0.95, 0.3], [-0.32, 2.25, 2.5], 0.03, 0xc9a35a, 4, 0.012); rb.beam([-0.32, 2.25, 2.5], [-0.32, -1.55, 3.1], 0.012, 0xf4efe2, 3);
-  rb.sphere(-0.32, -1.5, 3.1, 0.1, 0xe8502e, 4); rb.cyl(-0.4, 0, 0.5, 0.17, 0.2, 0.32, 0x8c9aa3, 6, { topColor: 0x3f6f8c });
-  fisher.group.add(rb.mesh());
+  person(O.cook, { x: 18.2, z: 6.3, face: 0, pose: 'idle', st: 1 });
+  person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0x5a4030 }), { x: 22.3, z: 9.3, face: PI, st: 1 });
+  person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0, st: 1 });
+  // (the mayor, the shipwright, the old angler on the pier head and the other people with
+  //  something to say are placed by the town itself: see world/town.js)
+  // a kid waving at boats, tavern regular, bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
-  if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit' }); }
+  if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
   person(mk(O.navigator, { coat: 0x8a5a86, hat: 'bucket', hatCol: 0xf4efe2, beard: 0 }), { x: 5.6, z: 12.55, y: QY - 0.02, face: PI, pose: 'sit' });
 
   // ------------------------------------------------------------------------
@@ -1421,6 +1415,7 @@ export function buildHarbor() {
 
     for (const p of people) {
       const g2 = p.ch.group;
+      if (!g2.visible) continue;
       if (p.path) {
         if (p.wait > 0) { p.wait -= dt; p.ch.animate(dt, 'idle'); continue; }
         const n = p.path.length, a = p.path[p.i], c = p.path[(p.i + 1) % n];
@@ -1506,18 +1501,31 @@ export function buildHarbor() {
   // really glow. The renderer picks the nearest ones to the view each frame.
   const r2 = (v) => +v.toFixed(2);
   const WARM = [0xffc27a, 0xffcb88, 0xffd294, 0xffd9a0];
-  const lights = [];
-  ctx.lamps.forEach((p, i) => lights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1 }));
-  ctx.doorLamps.forEach((p, i) => lights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 3 + 1) % 4], range: 5, power: 0.7 }));
-  lights.push(
-    { x: 7, y: QY + 5, z: 7, color: 0xffc27a, range: 26, power: 0.35 },                          // soft fill over the plaza
-    { x: 22.5, y: QY + 2.4, z: 7.6, color: 0xffd9a0, range: 9, power: 0.8 },                     // fish market, under the awning
+  const lampLights = ctx.lamps.map((p, i) => ({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1 }));
+  const otherLights = [];
+  ctx.doorLamps.forEach((p, i) => otherLights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 3 + 1) % 4], range: 5, power: 0.7 }));
+  otherLights.push(
+    { x: 7, y: QY + 5, z: 7, color: 0xffc27a, range: 26, power: 0.35, st: 1 },                   // soft fill over the plaza
+    { x: 22.5, y: QY + 2.4, z: 7.6, color: 0xffd9a0, range: 9, power: 0.8, st: 1 },              // fish market, under the awning
     { x: 50, y: QY + 2.2, z: 7.8, color: 0xff9a4a, range: 9, power: 0.8 },                       // shipyard forge glowing in the doorway
-    { x: 7.4, y: QY + 2.2, z: 45.5, color: 0xffd294, range: 7, power: 0.7 },                     // tackle shop windows
+    { x: 7.4, y: QY + 2.2, z: 45.5, color: 0xffd294, range: 7, power: 0.7, st: 1 },              // tackle shop windows
     { x: 7.6, y: QY + 2.0, z: 24.5, color: 0xffb866, range: 7, power: 0.7 },                     // tavern windows
     { x: PIER.hx0 + 0.55, y: QY + 2.75, z: PIER.z1 - 1.4, color: 0x8dffb0, range: 6, power: 0.6 }, // pier-head beacon
     { x: r2(ctx.beamAt.x), y: r2(ctx.beamAt.y), z: r2(ctx.beamAt.z), color: 0xffe9a0, range: 20, power: 1.1 }, // lighthouse lantern
   );
+  // the flames in the street lamps: one small mesh each, so a lamp can stand dark
+  const flameGeo = new THREE.BoxGeometry(0.28, 0.38, 0.28);
+  const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y + 0.05, p.z); m.castShadow = false; group.add(m); return m; });
+  const lights = [];
+  // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
+  function setStage(n = 9, lit = null) {
+    lights.length = 0;
+    lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flames[i].visible = on; if (on) lights.push(l); });
+    for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
+    for (const p of people) p.ch.group.visible = p.st <= n;
+    puffs.forEach((s, i) => { s.m.visible = n >= 1 || i < 4; });
+  }
+  setStage();
 
   // Moored hulls (waterline size) so the sea can draw froth and a contact shadow around them.
   const hulls = moored.map((m) => ({ x: m.x, z: m.z, heading: m.h, L: r2(m.ship.L * 0.96), B: r2(m.ship.B * 0.92), speed: 0 }));
@@ -1548,6 +1556,9 @@ export function buildHarbor() {
     quays,            // [{ x, z, hx, hz }] quay edges, piers, jetties, slipway (world XZ boxes)
     places: { market: P2(pl.market), shipyard: P2(pl.shipyard), tackle: P2(pl.tackle), tavern: P2(pl.tavern), office: P2(pl.office), lighthouse: P2(pl.lighthouse) },
     groundY,          // (x, z) -> walkable height of quay / piers / terrain
+    town,             // the merged static town mesh (the walk grid is cut from it)
+    lamps: lampLights, // street lamps, in the order setStage()'s lit() sees them
+    setStage,         // (stage, lit?) how far the town has recovered, and which street lamps burn
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
     stats: { tris },
   };

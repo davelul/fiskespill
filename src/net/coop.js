@@ -493,7 +493,7 @@ export class Coop {
       const f = g.fishing, pl = ship.pl, bob = f.bobber.position;
       const fs = f.active ? f.state : '';
       this._send({
-        t: 's', x: r2(ship.x), z: r2(ship.z), h: r3(ship.heading), v: r2(ship.speed), md: g.mode === 'harbor' ? 1 : 0,
+        t: 's', x: r2(ship.x), z: r2(ship.z), h: r3(ship.heading), v: r2(ship.speed), md: g.mode !== 'sea' ? 1 : 0,
         px: r2(pl.x), pz: r2(pl.z), pf: r3(pl.face), po: pl.curPose || 'idle',
         fs, bx: r2(bob.x), bz: r2(bob.z), sk: g.sinking ? 1 : 0,
       });

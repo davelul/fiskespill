@@ -50,11 +50,13 @@ export class Hud {
     this.hullBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.seaBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.seaState = h('div', { class: 'stat', title: 'Wave height against what your hull can take' }, icon('wave'), this.seaBar);
-    this.el.append(h('div', { id: 'hud-tl', class: 'frame' },
+    this.questT = h('div', { class: 't' }); this.questX = h('div', { class: 'x' });
+    this.quest = h('div', { id: 'quest', class: 'frame' }, this.questT, this.questX);
+    this.el.append(h('div', { id: 'hud-left' }, h('div', { id: 'hud-tl', class: 'frame' },
       h('div', { class: 'stat cash', title: 'Money' }, icon('coin'), this.money),
       h('div', { class: 'stat', title: 'Fish hold' }, icon('crate'), this.holdBar),
       h('div', { class: 'stat', title: 'Hull' }, icon('anchor'), this.hullBar),
-      this.seaState));
+      this.seaState), this.quest));
     this.clock = h('span', { class: 'time' }); this.wx = h('span', { class: 'wx' }); this.windArrow = h('span', { id: 'wind-arrow' }, icon('arrow')); this.dayEl = h('span', { class: 'day' });
     [this.mapCanvas, this.mapCtx] = hiCanvas(MAP, MAP, 3);
     this.zoneName = h('div', { id: 'zone-name', class: 'frame' });
@@ -71,7 +73,8 @@ export class Hud {
     this.bite = h('div', { id: 'bite', class: 'hidden' }, '!');
     this.warn = h('div', { id: 'warn', class: 'hidden' });
     this.floaters = h('div', { id: 'floaters' });
-    this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.bite, this.warn);
+    this.qpop = h('div', { id: 'qpop' });
+    this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.bite, this.warn, this.qpop);
 
     // reel minigame
     [this.mgCanvas, this.mgCtx] = hiCanvas(120, 300, 3);
@@ -100,6 +103,7 @@ export class Hud {
     this.banner.innerHTML = '';
     this.banner.append(h('div', { class: 'small' }, small), h('div', { class: 'big' }, big), h('div', { class: 'sub' }, sub ?? ''));
     this.banner.classList.add('show'); this.bannerT = time;
+    this.qpop.classList.remove('show');
   }
   toast(html, time = 4.5) {
     const t = h('div', { class: 'toast frame', html });
@@ -113,8 +117,16 @@ export class Hud {
     this.floaters.append(f);
     setTimeout(() => f.remove(), 1400);
   }
+  // A line that slides in under the banner when the quest log changes.
+  questPop(small, big) {
+    this.qpop.innerHTML = '';
+    if (small) this.qpop.append(h('div', { class: 'small' }, small));
+    this.qpop.append(h('div', { class: small ? 'big' : 'step' }, big));
+    this.qpop.classList.remove('show'); void this.qpop.offsetWidth; this.qpop.classList.add('show');
+    this.quest.classList.remove('bump'); void this.quest.offsetWidth; this.quest.classList.add('bump');
+  }
   floatAtShip(text, color) {
-    const p = this.g.gfx.worldToScreen(this.g.ship.playerWorld(undefined, 2.5));
+    const p = this.g.gfx.worldToScreen(this.g.rig.playerWorld(undefined, 2.5));
     this.floater(text, p.x + (Math.random() - 0.5) * 40, p.y, color);
   }
 
@@ -211,6 +223,21 @@ export class Hud {
       this.seaBar.firstChild.style.width = clamp(r / 1.3, 0.05, 1) * 100 + '%';
       this.seaBar.firstChild.style.background = col;
       this.seaBar.lastChild.textContent = `${label} · ${Math.max(0.1, g.sea.amp).toFixed(1)} / ${st.wave.toFixed(1)} m`;
+      // the quest in the corner
+      const ob = g.quests.objective(), ashore = g.mode === 'town';
+      const qk = ob.title + '|' + ob.text + '|' + (ob.of ? ob.n + '/' + ob.of : '');
+      if (qk !== this._qk) {
+        this._qk = qk;
+        this.questT.textContent = ob.title;
+        this.questX.innerHTML = '';
+        this.questX.append(ob.text, ob.of ? h('b', { class: ob.n >= ob.of ? 'ok' : '' }, ` ${ob.n}/${ob.of}`) : '');
+      }
+      if (ashore !== this._ashore) {
+        this._ashore = ashore;
+        this.seaState.classList.toggle('hidden', ashore);
+        this.hullBar.parentNode.classList.toggle('hidden', ashore || !s.boat);
+        for (const id of ['harpoon', 'net', 'walk']) this.tools[id].classList.toggle('hidden', ashore);
+      }
       this.clock.textContent = hourText(s.time);
       this.dayEl.textContent = 'Day ' + s.day;
       const wi = WEATHER_INFO[g.weather.type];
@@ -223,8 +250,8 @@ export class Hud {
       const sx = (wx - wz) * 0.7071, sy = (wx + wz) * 0.7071 * 0.62;
       this.windArrow.style.transform = `rotate(${Math.atan2(sy, sx)}rad)`;
       const zi = g.world.info;
-      this.zoneName.textContent = Math.hypot(ship.x, ship.z) < 120 ? 'Saltwhistle Harbour' : zi.zone.name;
-      this.warn.classList.toggle('hidden', !(r > 1 || s.hp < 0.25 || ship.atEdge));
+      this.zoneName.textContent = Math.hypot(g.at.x, g.at.z) < 120 ? 'Saltwhistle Harbour' : zi.zone.name;
+      this.warn.classList.toggle('hidden', ashore || !(r > 1 || s.hp < 0.25 || ship.atEdge));
       const wt = ship.atEdge ? 'THE EDGE OF THE CHARTS' : s.hp < 0.25 ? 'HULL CRITICAL — RETURN TO HARBOUR' : 'WAVES TOO BIG FOR THIS HULL';
       if (this._warn !== wt) { this._warn = wt; this.warn.innerHTML = ico('warn') + ' ' + wt; }
       // toolbar
@@ -233,6 +260,7 @@ export class Hud {
       T.harpoon.classList.toggle('on', g.hunt.active); T.harpoon.classList.toggle('na', !st.harpoon);
       T.net.classList.toggle('on', g.nets.out); T.net.classList.toggle('na', !st.net);
       T.walk.classList.toggle('on', ship.pl.mode !== 'helm');
+      T.rod.classList.toggle('na', !s.rod);
       const wl = ship.pl.mode === 'helm' ? 'Walk' : 'Helm';
       if (this._walk !== wl) { this._walk = wl; T.walk.querySelector('.lbl').textContent = wl; T.walk.querySelector('.ic').replaceWith(icon(wl === 'Walk' ? 'walk' : 'helm')); }
       const fb = T.net.querySelector('.fillbar');
@@ -348,8 +376,8 @@ export class Hud {
 
   // ---- minimap ------------------------------------------------------------------------
   _minimap() {
-    const g = this.g, ship = g.ship, c = this.mapCtx, S = MAP, C = S / 2, st = ship.stats;
-    const range = clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
+    const g = this.g, ship = g.at, ashore = g.mode === 'town', c = this.mapCtx, S = MAP, C = S / 2, st = g.ship.stats;
+    const range = ashore ? 75 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
     const k = C / range;
     // isometric-aligned: rotate world by 45deg so the map matches the screen
     const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [C + (dx - dz) * 0.7071 * k, C + (dx + dz) * 0.7071 * k]; };
@@ -397,7 +425,17 @@ export class Hud {
       c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
       c.restore();
     };
-    if (hd > range * 0.9) { const a = Math.atan2(oy - C, ox - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
+    if (ashore) {
+      // on foot: the person the story is waiting on, and your boat
+      const tg = g.quests.target(), n = tg ? g.town.npcs[tg] : null;
+      if (g.ship.group.visible) { const [bx, by] = P(g.ship.x, g.ship.z); disc(c, bx, by, 4.5, 'rgba(6,13,24,0.85)'); disc(c, bx, by, 3.2, '#ffffff'); }
+      if (n) {
+        let [x, y] = P(n.x, n.z);
+        const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
+        if (dd > C - 10) { const a = Math.atan2(ddy, ddx); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
+        else { disc(c, x, y, 6 + pulse * 3, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 6, 'rgba(6,13,24,0.85)'); disc(c, x, y, 4.6, '#ffcf5c'); c.fillStyle = '#3a2a06'; c.font = '900 9px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', x, y + 0.5); c.textAlign = 'left'; }
+      }
+    } else if (hd > range * 0.9) { const a = Math.atan2(oy - C, ox - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
     else { disc(c, ox, oy, 6, 'rgba(6,13,24,0.85)'); disc(c, ox, oy, 4.6, '#ffcf5c'); disc(c, ox, oy, 1.7, '#3a2a06'); }
     // friends: a dot on the map, or pinned to the rim when they are far off
     if (g.coop?.active) for (const pl of g.coop.players.values()) {
@@ -408,7 +446,7 @@ export class Hud {
       disc(c, x, y, 5.5, 'rgba(6,13,24,0.9)'); disc(c, x, y, 4.2, '#' + gh.color.toString(16).padStart(6, '0'));
     }
     // your boat, pointing the way she is heading
-    const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
+    const hdg = ashore ? ship.face : ship.heading, fx = Math.sin(hdg), fz = Math.cos(hdg);
     pointer(C, C, Math.atan2((fx + fz) * 0.7071, (fx - fz) * 0.7071), 7.5, '#ffffff');
     if (hd > 150) {
       const txt = `Harbour ${hd < 1000 ? Math.round(hd / 5) * 5 + ' m' : (hd / 1000).toFixed(1) + ' km'}`;

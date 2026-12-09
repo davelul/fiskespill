@@ -7,12 +7,13 @@ import { CREW_BY_ID, CREW_ROLES, MAX_CREW_LEVEL, trainCost, crewName } from '../
 import { ZONES, RARITY } from '../data/zones.js';
 import { clamp, lerp, weightedPick, makeRng } from '../util.js';
 
-const SAVE_KEY = 'saltwhistle.save.v1';
+const SAVE_KEY = 'saltwhistle.save.v2';   // v2: the story begins on the quay; older saves are not carried over
+const SAVE_V = 2;
 export const DAY_LENGTH = 15 * 60; // real seconds per in-game day
 
 export function newState() {
   return {
-    v: 1,
+    v: SAVE_V,
     money: 0,
     ship: 'dinghy',
     up: Object.fromEntries(UPGRADES.map((u) => [u.id, 0])),
@@ -30,6 +31,15 @@ export function newState() {
     flags: {}, // tutorial hints seen etc.
     settings: { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.8, scale: 0, shake: 1, sounds: 1 },   // sounds: 1 recorded, 0 synth
     pos: null, // last position at sea {x,z,h}; null => in harbour
+    // --- the story ---
+    boat: false,     // no boat of your own until Tobias's dinghy is patched
+    rod: false,      // nothing to fish with until Tobias lends you his pole
+    open: {},        // shop id -> true once its keeper is back in business
+    stage: 0,        // how far Saltwhistle has recovered
+    quest: null,     // the running quest: { id, step, n, got: {} }
+    done: {},        // quest id -> day it was finished
+    lamps: {},       // quay lamps lit by hand
+    tpos: null,      // where you stood ashore {x,z}
   };
 }
 
@@ -40,9 +50,9 @@ export function loadGame() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return false;
     const data = JSON.parse(raw);
-    if (!data || data.v !== 1) return false;
+    if (!data || data.v !== SAVE_V) return false;
     const base = newState();
-    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings } };
+    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps } };
     G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
     if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
     return true;
@@ -59,7 +69,7 @@ export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e
 export function exportSave() { return btoa(unescape(encodeURIComponent(JSON.stringify(G.s)))); }
 export function importSave(str) {
   const data = JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
-  if (data.v !== 1) throw new Error('Unknown save version');
+  if (data.v !== SAVE_V) throw new Error('Unknown save version');
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   return loadGame();
 }
