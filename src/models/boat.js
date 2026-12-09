@@ -195,6 +195,28 @@ function hatch(b, x, y, z, w, l, col = 0x5a6670, sf = METAL) {
   });
   b.box(x, y + 0.2, z, w * 0.2, 0.04, 0.08, 0x2a2a2e);
 }
+// The main hatch is the fish hold. Only its coaming is part of the hull mesh: the cover is a part of its own
+// (hatchCover), so it can come off when there is a catch to show.
+let HOLD_HATCH = null;
+function holdHatch(b, x, y, z, w, l, col = 0x5a6670, sf = METAL) {
+  HOLD_HATCH = { x, y, z, w, l, col, sf };
+  const t = 0.08, h = 0.16, c2 = shade(col, 0.85);
+  b.with(sf, () => {
+    for (const sg of [1, -1]) { b.box(x, y, z + sg * (l - t) / 2, w, h, t, c2); b.box(x + sg * (w - t) / 2, y, z, t, h, l - t * 2, c2); }
+  });
+  b.box(x, y, z, w - t * 2, 0.02, l - t * 2, 0x10171f); // the dark of the hold
+}
+function hatchCover(hh) {
+  const b = new Builder(), { x, y, z, w, l, col, sf } = hh;
+  b.with(sf, () => {
+    b.box(x, y + 0.02, z, w - 0.16, 0.14, l - 0.16, shade(col, 0.85));
+    b.box(x, y + 0.16, z, w * 0.92, 0.05, l * 0.92, col);
+  });
+  b.box(x, y + 0.2, z, w * 0.2, 0.04, 0.08, 0x2a2a2e);
+  const m = b.mesh();
+  m.name = 'hatch-cover';
+  return m;
+}
 function mast(b, x, y, z, h, col = 0xe8e4d8, r = 0.09, sf = 0) {
   b.with(sf, () => {
     b.cyl(x, y, z, r * 1.25, r, h, col, 6);
@@ -243,6 +265,7 @@ const STRUCT = {
       stack: { x: 0, y: y, z: -1.6 }, bow: { x: 0, y: y + 0.25, z: 1.45 }, stern: { x: 0, y, z: -1.75 },
       holdPos: { x: -0.45, y, z: -0.2 }, rodPos: { x: 0.55, z: 0.1, side: 1 }, lightPos: { x: -0.6, y: s.free, z: -1.7 },
       sonarPos: { x: 0.62, y: s.free, z: -1.2 }, pole: { x: 0, y, z: 1.2 }, crew: [], seated: true,
+      floor: [{ x: 0.14, z: 0.98, w: 0.56, l: 0.5 }],   // where the catch lies once the bucket is full
     };
   },
 
@@ -264,6 +287,7 @@ const STRUCT = {
       stack: { x: 0, y, z: -2.2 }, bow: { x: 0, y: y + 0.3, z: 1.75 }, stern: { x: 0, y, z: -2.35 },
       holdPos: { x: -0.65, y, z: 0.7 }, rodPos: { x: 0.75, z: 0.5, side: 1 }, lightPos: { x: -0.85, y: s.free, z: -2.4 },
       sonarPos: { x: 0.3, y: y + 0.95, z: -0.35 }, pole: { x: 0, y: y + 0.95, z: -0.2 }, crew: [{ x: -0.6, z: 1.1, face: -1.57 }],
+      floor: [{ x: 0.05, z: 0.62, w: 0.6, l: 0.55 }],
     };
   },
 
@@ -274,7 +298,7 @@ const STRUCT = {
     lifeRing(b, 0.94, y + 1.0, 0.7, Math.PI / 2);
     const m = mast(b, 0, r.y, 1.5, 2.2, 0xe8e4d8, 0.09, WOOD);
     b.with(WOOD, () => b.beam([0, r.y + 0.6, 1.5], [0, r.y + 1.3, -1.6], 0.05, 0xe8e4d8, 5)); // boom
-    hatch(b, 0, y, -2.3, 1.2, 1.0, 0x6e5a40, PLANK_H);
+    holdHatch(b, 0, y, -2.3, 1.2, 1.0, 0x6e5a40, PLANK_H);
     crate(b, -0.95, y, -1.3, 0.45);
     ropeCoil(b, 0.2, y, 3.0);
     cleat(b, 0.4, y, 3.4);
@@ -300,7 +324,7 @@ const STRUCT = {
     const m2 = mast(b, 0, y, -1.2, 4.6, 0xd9822b, 0.11, WOOD);
     b.with(WOOD, () => b.beam([0, y + 2.4, -1.2], [0, y + 3.6, -4.4], 0.07, 0xd9822b, 5));
     b.beam([0, y + 4.5, -1.2], [0, y + 3.6, -4.4], 0.025, 0x2a2a2e, 3);
-    hatch(b, 0, y, -3.0, 1.9, 1.5);
+    holdHatch(b, 0, y, -3.0, 1.9, 1.5);
     crate(b, -1.3, y, -0.2, 0.55); crate(b, -1.25, y, 0.4, 0.45, 0x9a7a4a); crate(b, -1.28, y + 0.44, -0.18, 0.4, 0xc49a5a);
     ropeCoil(b, 0.5, y, 4.6, 0.26); cleat(b, -0.5, y, 5.0);
     anchor(b, st, s);
@@ -328,7 +352,7 @@ const STRUCT = {
     const m = mast(b, 0, r.y, -3.6, 2.6);
     const m2 = mast(b, 0, y, 3.4, 5.2, 0xe8e4d8, 0.12);
     b.beam([0, y + 2.6, 3.4], [0, y + 3.4, 0.4], 0.07, 0xe8e4d8, 5);
-    hatch(b, 0, y, 1.6, 2.4, 2.0); hatch(b, 0, y, -6.6, 1.6, 1.1);
+    holdHatch(b, 0, y, 1.6, 2.4, 2.0); hatch(b, 0, y, -6.6, 1.6, 1.1);
     // line hauler drum on starboard rail
     b.cyl(-1.75, y, 0.3, 0.3, 0.3, 0.7, 0xd9822b, 8); b.cyl(-1.75, y + 0.7, 0.3, 0.42, 0.42, 0.08, 0x3b3f45, 8);
     for (let i = 0; i < 4; i++) b.cyl(1.6, y, 2.2 + i * 0.55 - 0.8, 0.22, 0.25, 0.55, [0x2f7fb8, 0xe8502e, 0xf2c14e, 0x2f7fb8][i], 7); // buoy tubs
@@ -360,7 +384,7 @@ const STRUCT = {
     b.beam([0, y + 3.2, -1.6], [0.2, y + 5.2, -6.6], 0.1, c.stripe, 5);
     b.beam([0, y + 6.3, -1.6], [0.2, y + 5.2, -6.6], 0.03, 0x2a2a2e, 3);
     b.beam([0.2, y + 5.2, -6.6], [0.2, y + 3.9, -6.6], 0.025, 0x2a2a2e, 3); b.box(0.2, y + 3.7, -6.6, 0.22, 0.24, 0.22, 0x3b3f45);
-    hatch(b, 0, y, -4.2, 2.8, 2.4); hatch(b, -1.6, y, -7.6, 1.3, 1.1);
+    holdHatch(b, 0, y, -4.2, 2.8, 2.4); hatch(b, -1.6, y, -7.6, 1.3, 1.1);
     b.with(HULL, () => b.box(-1.9, y, -0.4, 1.0, 0.9, 1.6, 0xe8782e, { top: 0.85 })); // workboat / raft
     crate(b, 2.0, y, -0.2, 0.6); crate(b, 2.05, y, 0.5, 0.5, 0x9a7a4a);
     anchor(b, st, s);
@@ -392,7 +416,7 @@ const STRUCT = {
     const m = mast(b, 0, r.y, 4.2, 3.6, 0xe8e4d8, 0.14);
     const m2 = mast(b, 0, y, -5.2, 6.0, c.roof, 0.18);
     b.beam([0, y + 2.8, -5.2], [0, y + 4.8, -10.4], 0.11, c.roof, 5); b.beam([0, y + 5.9, -5.2], [0, y + 4.8, -10.4], 0.03, 0x2a2a2e, 3);
-    hatch(b, 0, y, -7.6, 3.4, 2.8); hatch(b, 0, y, -3.2, 2.2, 1.6);
+    holdHatch(b, 0, y, -7.6, 3.4, 2.8); hatch(b, 0, y, -3.2, 2.2, 1.6);
     for (let i = 0; i < 3; i++) crate(b, -2.6, y, -3.4 - i * 0.8, 0.7, [0x2f7fb8, 0xb5844c, 0x5a8f4a][i]);
     b.with(METAL, () => { b.cyl(2.6, y, -4.2, 0.5, 0.5, 1.1, 0xd0d6da, 8); b.cyl(2.6, y, -5.4, 0.5, 0.5, 1.1, 0xd0d6da, 8); }, 0.7); // tanks
     anchor(b, st, s);
@@ -423,7 +447,7 @@ const STRUCT = {
     b.sphere(0, y + 1.1, -9.4, 0.95, 0xf2c230, 8, 0.85, 1.7); b.box(0, y, -9.4, 1.4, 0.35, 2.4, 0x3b3f45);
     b.layer('window').sphere(0, y + 1.2, -8.0, 0.5, 0xffffff, 6).layer('main');
     b.cyl(0, y + 1.85, -9.6, 0.25, 0.2, 0.35, 0xf2c230, 6);
-    hatch(b, 0, y, -5.4, 3.6, 2.6);
+    holdHatch(b, 0, y, -5.4, 3.6, 2.6);
     // helipad
     b.cyl(0, r1.y + 0.02, -0.2, 2.3, 2.3, 0.1, 0x3f5560, 12); b.cyl(0, r1.y + 0.13, -0.2, 1.7, 1.7, 0.02, c.roof, 12); b.cyl(0, r1.y + 0.16, -0.2, 1.45, 1.45, 0.02, 0x3f5560, 12);
     b.box(0, r1.y + 0.18, -0.2, 0.25, 0.02, 1.4, 0xf5f5f0); b.box(0, r1.y + 0.19, -0.2, 1.0, 0.02, 0.25, 0xf5f5f0);
@@ -466,7 +490,7 @@ const STRUCT = {
     for (const z of [-6.4]) for (const sg of [1, -1]) { b.with(METAL, () => b.cyl(sg * 3.0, y, z, 0.8, 0.7, 0.6, iron, 8)); b.sphere(sg * 3.0, y + 0.75, z, 0.6, dark, 7); b.beam([sg * 3.0, y + 0.8, z], [sg * 4.6, y + 1.2, z - 0.6], 0.09, gold, 5); }
     const m = mast(b, 0, r.y, 5.4, 4.6, iron, 0.18);
     b.box(0, r.y + 2.2, 5.4, 3.0, 0.1, 0.1, iron);
-    hatch(b, 0, y, -7.6, 4.4, 3.4, 0x2a2a32); hatch(b, 0, y, -12.4, 3.0, 2.2, 0x2a2a32);
+    holdHatch(b, 0, y, -7.6, 4.4, 3.4, 0x2a2a32); hatch(b, 0, y, -12.4, 3.0, 2.2, 0x2a2a32);
     for (const sg of [1, -1]) { b.with(HULL, () => b.box(sg * 3.9, r1.y + 0.2, 5.2, 1.0, 0.8, 3.0, 0x5a1f2a, { top: 0.8 })); }
     // banners
     for (const sg of [1, -1]) { b.beam([sg * 3.75, y, -1.9], [sg * 3.75, y + 3.6, -1.9], 0.07, gold, 4); b.with(SURF.CLOTH, () => b.box(sg * 3.75, y + 2.0, -2.5, 0.05, 1.5, 1.1, 0x8c1f2e)); b.box(sg * 3.75, y + 2.55, -2.5, 0.07, 0.4, 0.4, gold); }
@@ -512,7 +536,9 @@ export function buildBoat(ship, up = {}) {
   const st = hullStations(ship);
   const deckY = ship.free - ship.bulwark;
   buildHull(b, ship, st, deckY);
+  HOLD_HATCH = null;
   const lay = STRUCT[ship.id](b, ship, st, deckY);
+  lay.hatch = HOLD_HATCH;
   const k = Math.pow(ship.L / 8.6, 0.55); // gear scale
   const ctx = { b, ship, st, deckY, lay, k, up, hullPt: (t, sg, v, out) => hullPt(st, t, sg, v, out), stationAt: (t) => stationAt(st, t), parts: { smoke: [], lights: [] } };
   addUpgradeModels(ctx);
@@ -542,6 +568,7 @@ export function buildBoat(ship, up = {}) {
     parts.harpoon.position.set(lay.bow.x, lay.bow.y, lay.bow.z);
     group.add(parts.harpoon);
   }
+  if (lay.hatch) { parts.hatchCover = hatchCover(lay.hatch); group.add(parts.hatchCover); }
   // rod resting in its holder
   parts.rodRest = buildRod(up.rod ?? 0, up.line ?? 0);
   parts.rodRest.position.set(lay.rodPos.x + 0.25 * lay.rodPos.side, deckY + 0.1, lay.rodPos.z - 0.9);

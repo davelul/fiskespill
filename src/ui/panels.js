@@ -78,25 +78,71 @@ export class Panels {
   // ===========================================================================
   // Title
   // ===========================================================================
+  // The start menu: the painting of the harbour at night, the name over the sky,
+  // and the menu on the dark water to the right.
   showTitle() {
-    const g = this.g, save = hasSave();
-    const menu = h('div', { class: 'menu' });
-    if (save) menu.append(this._btn('Continue', () => { this.hideTitle(); g.start(false); }, 'gold'));
-    menu.append(this._btn(save ? 'New Game' : 'Begin', () => {
-      if (save && !this._confirmNew) { this._confirmNew = true; menu.lastChild.previousSibling.textContent = 'Erase the old save? Click again'; return; }
-      this.hideTitle(); g.start(true);
-    }, save ? '' : 'gold'));
-    menu.append(keyGrid());
+    const g = this.g, save = hasSave(), s = G.s;
+    const sub = h('div', { class: 'sub frame hidden' });
+    const openSub = (name, build) => {
+      if (this._sub === name) { closeSub(); return; }
+      this._sub = name; sub.innerHTML = ''; sub.classList.remove('hidden');
+      sub.append(h('div', { class: 'head' }, h('h2', {}, name), this._btn(icon('close'), closeSub, 'small')), ...build());
+      audio.play('open');
+    };
+    const closeSub = () => { if (!this._sub) return; this._sub = null; sub.classList.add('hidden'); audio.play('close'); };
+    const item = (ic, label, note, fn, cls = '') => {
+      const b = this._btn([icon(ic), h('span', { class: 'lab' }, h('b', {}, label), note ? h('small', {}, note) : null)], fn, cls);
+      b.addEventListener('mouseenter', () => focus(items.indexOf(b)));
+      return b;
+    };
+    const begin = (isNew) => { removeEventListener('keydown', onKey, true); this.hideTitle(); g.start(isNew); };
+    const items = [];
+    if (save) {
+      const ship = SHIP_BY_ID[s.ship]?.name;
+      items.push(item('anchor', 'Continue', `Day ${s.day} · ${fmtMoney(s.money)}${s.boat && ship ? ' · ' + ship : ''}`, () => begin(false), 'gold'));
+    }
+    const fresh = item('star', 'New Game', save ? 'Start over from the quay' : 'Step ashore in Saltwhistle', () => {
+      if (save && !this._confirmNew) { this._confirmNew = true; fresh.classList.add('red'); fresh.querySelector('b').textContent = 'Erase the old save?'; fresh.querySelector('small').textContent = 'Press again to start over'; audio.play('error', { volume: 0.4 }); return; }
+      begin(true);
+    }, save ? '' : 'gold');
+    items.push(fresh);
+    items.push(item('gear', 'Settings', 'Sound and picture', () => openSub('Settings', () => this._settingsRows())));
+    items.push(item('book', 'Controls', 'Keys and mouse', () => openSub('Controls', () => [keyGrid()])));
+    // arrow keys and Enter work as well as the mouse
+    let at = 0;
+    const focus = (i) => { at = (i + items.length) % items.length; items.forEach((b, n) => b.classList.toggle('at', n === at)); };
+    const onKey = (e) => {
+      if (!this.titleEl) { removeEventListener('keydown', onKey, true); return; }
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { focus(at + 1); audio.play('hover', { volume: 0.5 }); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { focus(at - 1); audio.play('hover', { volume: 0.5 }); }
+      else if (e.code === 'Enter' || e.code === 'Space') items[at].click();
+      else if (e.code === 'Escape') closeSub();
+      else return;
+      e.preventDefault(); e.stopPropagation();          // the game must not see the key that started it
+    };
+    addEventListener('keydown', onKey, true);
+    this._sub = null;
     this.titleEl = h('div', { id: 'title', class: 'click' },
-      h('h1', {}, 'Saltwhistle'),
-      h('div', { class: 'tagline' }, 'A deep sea fishing adventure'),
-      menu,
+      h('div', { class: 'art' }, h('i', { class: 'lamp' }), h('i', { class: 'lantern' })),
+      h('div', { class: 'veil' }),
+      h('div', { class: 'brand' }, h('h1', {}, 'Saltwhistle'), h('div', { class: 'tagline' }, 'A deep sea fishing adventure')),
+      sub,
+      h('div', { class: 'menu' }, items),
       // which build is running, and how finely it is drawn: handy when a
       // browser keeps showing an old copy
       h('div', { class: 'build' }, `build ${document.querySelector('meta[name=build]')?.content || 'dev'} · ${g.gfx.w}×${g.gfx.h}`));
     this.layer.append(this.titleEl);
+    focus(0);
   }
-  hideTitle() { this.titleEl?.remove(); this.titleEl = null; this._confirmNew = false; audio.play('click'); }
+  hideTitle() {
+    const el = this.titleEl;
+    if (!el) return;
+    this.titleEl = null; this._confirmNew = false; this._sub = null;
+    el.classList.add('out');                      // let it fade while the game comes up behind it
+    setTimeout(() => el.remove(), 600);
+    audio.play('click');
+  }
 
   // ===========================================================================
   // Fade cards (sinking, sleeping)
@@ -424,10 +470,9 @@ export class Panels {
   // ===========================================================================
   // Pause / settings
   // ===========================================================================
-  togglePause() { if (this.pause) this.closePause(); else this.openPause(); }
-  openPause() {
-    if (this.pause) return;
-    const s = G.s, g = this.g, set = s.settings;
+  // Volume, sound set, pixel size and screen shake: the same rows in the pause menu and on the start menu.
+  _settingsRows() {
+    const g = this.g, set = G.s.settings;
     const slider = (label, key) => h('div', { class: 'rowx' }, h('label', {}, label), h('input', { type: 'range', min: 0, max: 100, value: Math.round(set[key] * 100), class: 'click', oninput: (e) => { set[key] = e.target.value / 100; g.applySettings(); } }));
     const scaleBtns = h('div', { class: 'seg' });
     const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
@@ -436,15 +481,23 @@ export class Panels {
     const drawSounds = () => { soundBtns.innerHTML = ''; for (const [v, label] of [[1, 'Recorded'], [0, 'Synth']]) soundBtns.append(this._btn(label, () => { set.sounds = v; g.applySettings(); drawSounds(); audio.play('coin'); }, 'small' + ((set.sounds === 0 ? 0 : 1) === v ? ' gold' : ''))); };
     drawSounds();
     const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; }, 'small');
+    return [
+      slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
+      h('div', { class: 'rowx' }, h('label', {}, 'Sound set'), soundBtns),
+      h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
+      h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
+    ];
+  }
+  togglePause() { if (this.pause) this.closePause(); else this.openPause(); }
+  openPause() {
+    if (this.pause) return;
+    const g = this.g;
     const ta = h('textarea', { class: 'click', placeholder: 'Paste a save code here and press Import…', spellcheck: 'false' });
     const msg = h('div', { class: 'msg' });
     this.shadeP = h('div', { id: 'shade', class: 'click' });
     this.pause = h('div', { id: 'pause', class: 'frame click' },
       h('h2', {}, g.coop.active ? 'Menu' : 'Paused'),
-      slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
-      h('div', { class: 'rowx' }, h('label', {}, 'Sound set'), soundBtns),
-      h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
-      h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
+      this._settingsRows(),
       h('div', { class: 'sec' }, 'SAIL WITH FRIENDS'),
       this._coopBox(),
       h('div', { class: 'sec' }, 'SAVE GAME'),

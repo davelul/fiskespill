@@ -2,7 +2,8 @@
 
 A deep sea fishing adventure for the browser. Real 3D rendered as crisp,
 high-resolution pixel art from a 45° isometric camera. Every model and texture
-is generated in code. The sound effects, the ambience and the music are
+in the game is generated in code; the start menu is a painting of the harbour
+at night (`assets/ui/title.jpg`). The sound effects, the ambience and the music are
 recorded-style clips, with a set synthesised in code to fall back on.
 
 The mail boat leaves you on the quay of Saltwhistle, a harbour town with empty
@@ -99,6 +100,12 @@ host leaves, the crew is dissolved and everybody carries on alone.
   bait balls, flotsam, other boats going about their day, something enormous under the keel far out, seals,
   penguins, bears, cormorants and flamingos on the rocks, bars, floes and islets, and in the harbour ducks, a swan,
   the quay cat, crabs, pigeons, butterflies, fireflies and a child with a kite. All decoration, no rules.
+- **A catch you can see**: fish lie in the bucket, the baskets and the crates,
+  and on the bottom boards of the small boats. On the bigger ships the cover
+  comes off the fish hatch and the hold fills up as you fish, with the species
+  you actually caught on top (`src/models/catchpile.js`).
+- **Start menu** with Continue, New Game, Settings and Controls; arrow keys and
+  `Enter` work as well as the mouse.
 - **Interface**: smooth type, its own line-icon set drawn in code, and a
   minimap and fishing meters that stay sharp on any screen.
 - **A story told in quests** (`src/data/story.js`, `src/game/quests.js`): the
@@ -133,6 +140,7 @@ src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development
 vendor/                   three.js (MIT), PeerJS (MIT)
 assets/fonts/             Nunito and Bree Serif (SIL Open Font License)
+assets/ui/                the start menu painting
 assets/sfx/               the 54 sound effects (see the README there)
 assets/amb/               looping sea, rain, wind, engines, night and deep
 assets/music/             one track per region

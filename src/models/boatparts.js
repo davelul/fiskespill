@@ -292,16 +292,10 @@ function netPile(c, col) {
 }
 
 // ---------------------------------------------------------------------------
-function fishIn(b, x, y, z, n, r) {
-  for (let i = 0; i < n; i++) {
-    const a = i * 2.4;
-    b.sphere(x + Math.cos(a) * r * 0.45, y, z + Math.sin(a) * r * 0.45, r * 0.5, [0xb9c7d1, 0x9fb5c4, 0xd4dde3][i % 3], 4, r * 0.18, r * 0.22);
-  }
-}
 const HOLD = [
   (c) => { const p = c.lay.holdPos; c.b.cyl(p.x, p.y, p.z, 0.16, 0.2, 0.34, 0x8c9aa3, 7, { topColor: 0x3f6f8c }); },
-  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dz] of [[0, 0], [0.1, 0.55]]) { b.cyl(p.x + dx, p.y, p.z + dz, 0.2, 0.26, 0.3, 0xc9a35a, 7, { topColor: 0xa8843f }); fishIn(b, p.x + dx, p.y + 0.31, p.z + dz, 3, 0.22); } },
-  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dy, dz, col] of [[0, 0, 0, 0xb5844c], [0, 0, 0.62, 0x9a7a4a], [0, 0.42, 0.3, 0xc49a5a]]) b.with(SURF.PLANK_H, () => { b.box(p.x + dx, p.y + dy, p.z + dz, 0.55, 0.38, 0.55, col); b.box(p.x + dx, p.y + dy + 0.38, p.z + dz, 0.59, 0.04, 0.59, shade(col, 0.75)); }); fishIn(b, p.x, p.y + 0.86, p.z + 0.3, 3, 0.22); },
+  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dz] of [[0, 0], [0.1, 0.55]]) { b.cyl(p.x + dx, p.y, p.z + dz, 0.2, 0.26, 0.3, 0xc9a35a, 7, { topColor: 0x6e5630 }); } },
+  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dy, dz, col] of [[0, 0, 0, 0xb5844c], [0, 0, 0.62, 0x9a7a4a], [0, 0.42, 0.3, 0xc49a5a]]) b.with(SURF.PLANK_H, () => { b.box(p.x + dx, p.y + dy, p.z + dz, 0.55, 0.38, 0.55, col); b.box(p.x + dx, p.y + dy + 0.38, p.z + dz, 0.59, 0.04, 0.59, shade(col, 0.75)); }); b.box(p.x, p.y + 0.8, p.z + 0.3, 0.47, 0.03, 0.47, 0x2a2018); },   // the top crate stands open
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.7 * k, 0.5 * k, 1.1 * k, 0xf2f6f8); b.box(p.x, p.y + 0.5 * k, p.z, 0.74 * k, 0.12 * k, 1.14 * k, 0x2f7fb8); b.box(p.x, p.y + 0.3 * k, p.z + 0.56 * k, 0.2 * k, 0.07, 0.04, IRON); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.8 * k, 0.9 * k, 1.3 * k, 0xdfe6ea); for (let i = 0; i < 3; i++) b.box(p.x, p.y + 0.2 * k + i * 0.2 * k, p.z - 0.66 * k, 0.6 * k, 0.07 * k, 0.03, 0x5a646c); b.cyl(p.x, p.y + 0.9 * k, p.z + 0.3 * k, 0.24 * k, 0.24 * k, 0.1 * k, 0x5a646c, 8); b.box(p.x, p.y + 0.9 * k, p.z - 0.3 * k, 0.5 * k, 0.08, 0.5 * k, 0x2f7fb8); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.9 * k, 1.1 * k, 1.5 * k, 0xcfe8f2); b.box(p.x, p.y + 1.1 * k, p.z, 0.94 * k, 0.08, 1.54 * k, 0xf4fbff); for (const dz of [-0.4, 0.4]) { b.cyl(p.x, p.y + 1.18 * k, p.z + dz * k, 0.22 * k, 0.22 * k, 0.16 * k, 0x5a646c, 8); } b.beam([p.x + 0.5 * k, p.y, p.z - 0.5 * k], [p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], 0.05 * k, 0x7fb4d6, 5); b.beam([p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], [p.x, p.y + 1.3 * k, p.z - 0.4 * k], 0.05 * k, 0x7fb4d6, 5); },

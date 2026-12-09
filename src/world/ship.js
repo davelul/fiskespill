@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
+import { CatchPile } from '../models/catchpile.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel } from '../game/state.js';
 import { WORLD_EDGE } from '../data/zones.js';
@@ -46,6 +47,8 @@ export class PlayerShip {
     this.stats = boatStats();
     this.model = buildBoat(this.stats.ship, G.s.up);
     this.group.add(this.model.group);
+    this.catch = new CatchPile(this.model, G.s.up.hold ?? 0);   // the fish you can see on board
+    this.catch.update(G.s.hold, this.stats.holdCap);
     const lay = this.model.lay;
     this.L = this.stats.ship.L; this.B = this.stats.ship.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
@@ -242,6 +245,7 @@ export class PlayerShip {
       }
     }
     const parts = this.model.parts;
+    this.catch.update(G.s.hold, this.stats.holdCap);
     this.smokeT -= dt * (0.4 + Math.abs(this.throttle) * 2.5);
     if (this.smokeT <= 0 && parts.smoke.length && !this.frozen) {
       this.smokeT = 0.32;
