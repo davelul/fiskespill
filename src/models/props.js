@@ -3,7 +3,11 @@
 
 import * as THREE from 'three';
 import { Builder, SURF } from '../render/builder.js';
-import { shade, mixHex, TAU } from '../util.js';
+import { shade, mixHex, TAU, makeRng } from '../util.js';
+import { settle, baskingSeal, penguins, polarBear, cormorant, flamingo } from './critters.js';
+
+// The animals get their own dice, seeded from the prop itself, so adding them moves nothing else in the sea.
+const dice = (v) => makeRng(Math.floor(v * 99991) + 7);
 
 // sf: surface type of the stone (ROCK strata by default)
 function rockInto(b, x, y, z, r, h, col, rnd, glow, sf = SURF.ROCK, sfScale = 1) {
@@ -53,15 +57,20 @@ export const PROPS = {
     const b = new Builder();
     const col = zone.id >= 8 ? 0x2a2440 : zone.id === 6 ? 0x4a5258 : zone.id === 4 ? 0x5a6658 : 0x7d8388;
     const n = 2 + Math.floor(rnd() * 3);
-    let R = 0;
+    let R = 0, top = 2;
     for (let i = 0; i < n; i++) {
       const a = rnd() * TAU, d = i === 0 ? 0 : 1.5 + rnd() * 2.5, r = i === 0 ? 1.6 + rnd() * 1.6 : 0.7 + rnd() * 1.2;
-      rockInto(b, Math.cos(a) * d, 0, Math.sin(a) * d, r, r * (0.7 + rnd() * 0.9), col, rnd);
+      const h = r * (0.7 + rnd() * 0.9);
+      if (i === 0) top = h;
+      rockInto(b, Math.cos(a) * d, 0, Math.sin(a) * d, r, h, col, rnd);
       R = Math.max(R, d + r * 0.8);
       if (rnd() < 0.4 && zone.id <= 5) b.box(Math.cos(a) * d, r * 0.4, Math.sin(a) * d + r * 0.6, r * 0.9, 0.12, 0.25, 0x4f8a4a); // moss
     }
-    if (rnd() < 0.3 && zone.id <= 5) { b.box(0.2, 2.0, 0, 0.18, 0.16, 0.34, 0xf5f5f0); b.box(0.2, 2.16, 0.14, 0.12, 0.12, 0.14, 0xf5f5f0); b.box(0.2, 2.18, 0.26, 0.05, 0.04, 0.1, 0xf2a020); } // gull
-    return { group: b.build(), r: R, isle: 0.35 };
+    let gull = false;
+    if (rnd() < 0.3 && zone.id <= 5) { gull = true; b.box(0.2, top, 0, 0.18, 0.16, 0.34, 0xf5f5f0); b.box(0.2, top + 0.16, 0.14, 0.12, 0.12, 0.14, 0xf5f5f0); b.box(0.2, top + 0.18, 0.26, 0.05, 0.04, 0.1, 0xf2a020); } // gull
+    const out = { group: b.build(), r: R, isle: 0.35 }, d6 = dice(R);
+    if (!gull && zone.id <= 6 && d6() < 0.4) { const c = cormorant(d6); c.group.position.set(-0.1, top, 0); settle(out, [c]); }
+    return out;
   },
   islet(rnd, zone) {
     const b = new Builder();
@@ -87,7 +96,13 @@ export const PROPS = {
     }
     for (let i = 0; i < 3; i++) { const a = rnd() * TAU, d = R * (0.6 + rnd() * 0.3); rockInto(b, Math.cos(a) * d, 0.2, Math.sin(a) * d, 0.5 + rnd() * 0.6, 0.6 + rnd() * 0.6, 0x8a8f93, rnd); }
     if (rnd() < 0.3) { b.with(SURF.PLANK_H, () => b.box(R * 0.3, 1.2, R * 0.3, 0.7, 0.5, 0.5, 0x8c5a2e)); b.box(R * 0.3, 1.7, R * 0.3, 0.74, 0.12, 0.54, 0xe8c15a); } // treasure-ish chest
-    return { group: b.build(), r: R * 0.82, isle: 1, isleR: R };
+    const out = { group: b.build(), r: R * 0.82, isle: 1, isleR: R }, d6 = dice(R);
+    if (zone.id <= 3 && d6() < 0.5) {
+      const a0 = d6() * TAU, list = [];
+      for (let i = 0, k = 2 + Math.floor(d6() * 3); i < k; i++) { const f = flamingo(d6), a = a0 + i * 0.16 + d6() * 0.06, rr = R * (0.84 + d6() * 0.05); f.group.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr); f.group.rotation.y = d6() * TAU; list.push(f); }
+      settle(out, list);
+    }
+    return out;
   },
   sandbar(rnd) {
     const b = new Builder();
@@ -96,7 +111,13 @@ export const PROPS = {
     b.with(SURF.SAND, () => b.cyl(0, -0.6, 0, R, R * 0.7, 0.9, 0xe8d49a, 10, { topColor: 0xf2e2b0 }));
     b.pop();
     for (let i = 0; i < 4; i++) b.sphere((rnd() - 0.5) * R, 0.32, (rnd() - 0.5) * R * 0.6, 0.16, [0xf5c8c0, 0xffffff, 0xd9a070][i % 3], 4, 0.07);
-    return { group: b.build(), r: R * 0.75, isle: 1, isleR: R * 1.2 };
+    const out = { group: b.build(), r: R * 0.75, isle: 1, isleR: R * 1.2 }, d6 = dice(R);
+    if (d6() < 0.65) {
+      const list = [];
+      for (let i = 0, k = 1 + Math.floor(d6() * 3); i < k; i++) { const sl = baskingSeal(d6), a = d6() * TAU, rr = R * 0.34 * Math.sqrt(d6()); sl.group.position.set(Math.cos(a) * rr + i * 0.3, 0.3, Math.sin(a) * rr); sl.group.rotation.y = d6() * TAU; list.push(sl); }
+      settle(out, list);
+    }
+    return out;
   },
   buoy(rnd) {
     const b = new Builder();
@@ -194,8 +215,13 @@ export const PROPS = {
     const pts = Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; const rr = R * (0.7 + rnd() * 0.5); return [Math.cos(a) * rr, 0.28, Math.sin(a) * rr]; });
     b.with(SURF.SNOW, () => b.poly(pts, 0xf4fbff));
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; b.quad(pts[i], pts[j], [pts[j][0], -0.4, pts[j][2]], [pts[i][0], -0.4, pts[i][2]], 0x9fd6ea); }
-    if (rnd() < 0.3) b.with(SURF.SNOW, () => b.box(0, 0.28, 0, R * 0.5, 0.3, R * 0.4, 0xeaf6fb, { top: 0.6 }));
-    return { group: b.build(), r: R * 0.7, isle: null, float: 0.6, soft: true, ice: true };
+    const hump = rnd() < 0.3;
+    if (hump) b.with(SURF.SNOW, () => b.box(0, 0.28, 0, R * 0.5, 0.3, R * 0.4, 0xeaf6fb, { top: 0.6 }));
+    const out = { group: b.build(), r: R * 0.7, isle: null, float: 0.6, soft: true, ice: true }, d6 = dice(R), roll = d6();
+    if (roll < 0.45) settle(out, [penguins(d6, R, 0.28)]);
+    else if (roll < 0.57 && !hump && R > 3.2) { const pb = polarBear(d6); pb.group.position.y = 0.28; pb.group.rotation.y = d6() * TAU; settle(out, [pb]); }
+    else if (roll < 0.72) { const sl = baskingSeal(d6, true); sl.group.position.set(hump ? R * 0.42 : 0, 0.28, 0); sl.group.rotation.y = d6() * TAU; settle(out, [sl]); }
+    return out;
   },
   vent(rnd, zone) {
     const b = new Builder();

@@ -23,6 +23,8 @@ export class World {
     this.hotspots = [];
     this.floaters = [];
     this.shadows = [];
+    this.extra = null;   // colliders owned by someone else (passing boats), re-read every frame
+    this.clock = 0;
     this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
     this.day = 0;
     this.tick = 0;
@@ -109,7 +111,7 @@ export class World {
           if (p.r > 0) col.push(p);
           if (p.isle != null) isl.push({ x: p.x, z: p.z, r: p.isleR ?? p.r * 1.15, beach: p.isle, d: Math.hypot(p.x - bx, p.z - bz) - p.r });
           if (p.light) lights.push({ x: p.x, y: p.light.y, z: p.z, color: p.light.color, range: p.light.range });
-          if (p.float || p.bubbles) fl.push(p);
+          if (p.float || p.bubbles || p.anim) fl.push(p);
         }
         for (const h of ch.hotspots) hs.push(h);
       }
@@ -120,8 +122,10 @@ export class World {
       this.hotspots = hs;
       this.floaters = fl;
     }
-    // bobbing props
+    // bobbing props, and the creatures that sit on some of them
+    this.clock += dt;
     for (const p of this.floaters) {
+      if (p.anim) p.anim(this.clock + p.ph);
       if (p.float) {
         const s = this.sea.sample(p.x, p.z, _smp);
         p.group.position.y = s.h * p.float;
@@ -215,9 +219,12 @@ export class World {
   // Circle vs world. Returns the deepest penetration or null.
   collide(x, z, r) {
     let best = null;
-    for (const c of this.colliders) {
-      const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), pen = c.r + r - d;
-      if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: dx / (d || 1), nz: dz / (d || 1), c };
+    for (const list of [this.colliders, this.extra]) {
+      if (!list) continue;
+      for (const c of list) {
+        const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), pen = c.r + r - d;
+        if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: dx / (d || 1), nz: dz / (d || 1), c };
+      }
     }
     return best;
   }

@@ -90,6 +90,11 @@ host leaves, the crew is dissolved and everybody carries on alone.
   grass ...), lanterns throw dithered pools of light with long reflections on
   wet stone and water, windows glow and bloom at night, and the sea has
   rolling waves lit by the sun, foam and wakes around every hull, and rain rings.
+- **A living world** (`src/world/life.js`, `src/models/critters.js`): gulls that trail the boat and perch on the
+  stern, geese overhead, dolphins on the bow wave, whales, turtles, seals, otters, flying fish, glowing jellyfish,
+  bait balls, flotsam, other boats going about their day, something enormous under the keel far out, seals,
+  penguins, bears, cormorants and flamingos on the rocks, bars, floes and islets, and in the harbour ducks, a swan,
+  the quay cat, crabs, pigeons, butterflies, fireflies and a child with a kite. All decoration, no rules.
 - **Interface**: smooth type, its own line-icon set drawn in code, and a
   minimap and fishing meters that stay sharp on any screen.
 - **Harbour town** with a fish market, shipyard, tackle shop, tavern and

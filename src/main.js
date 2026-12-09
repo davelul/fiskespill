@@ -9,6 +9,7 @@ import { Fx } from './render/fx.js';
 import { Weather } from './world/weather.js';
 import { World } from './world/world.js';
 import { PlayerShip } from './world/ship.js';
+import { Life } from './world/life.js';
 import { buildHarbor } from './models/harbor.js';
 import { Fishing } from './game/fishing.js';
 import { Hunt } from './game/hunt.js';
@@ -44,6 +45,8 @@ class Game {
     this.world = new World(this.scene, this.sea, this.fx, this.harbor);
     loadGame(); // so the title screen shows your own boat at the quay
     this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
+    this.life = new Life(this);
+    this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
     this.hunt = new Hunt(this);
     this.nets = new Nets(this);
@@ -420,6 +423,7 @@ class Game {
         if (ship.shake) { if (s.settings.shake) this.gfx.addShake(ship.shake); ship.shake = 0; }
       }
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind });
+      this.life.update(dt, this.time);
     }
     coop.update(dtReal);
     this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather);
@@ -513,7 +517,7 @@ class Game {
     const reach = this.gfx.viewH * 1.5 + 12;
     if (night > 0.05) {
       for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, d: 0 }); }
-      for (const list of [this.harbor.lights, this.world.lights, this.extraLights]) {
+      for (const list of [this.harbor.lights, this.world.lights, this.extraLights, this.life.lights]) {
         if (!list) continue;
         for (const l of list) { const d = Math.hypot(l.x - tx, l.z - tz); if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, d }); }
       }
