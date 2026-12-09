@@ -76,3 +76,13 @@ export function icon(name, cls = '') {
 }
 
 export const ICON_NAMES = Object.keys(P);
+
+// As a Path2D (24x24 grid), for drawing on a canvas such as the minimap. Stroke it; filled parts are not kept.
+const _paths = {};
+export function iconPath(name) {
+  if (_paths[name]) return _paths[name];
+  const p = new Path2D(), src = P[name] ?? P.question;
+  for (const m of src.matchAll(/<path[^>]*\sd="([^"]+)"/g)) p.addPath(new Path2D(m[1]));
+  for (const m of src.matchAll(/<circle[^>]*cx="([\d.]+)"[^>]*cy="([\d.]+)"[^>]*r="([\d.]+)"/g)) { const [x, y, r] = [+m[1], +m[2], +m[3]]; p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2); }
+  return (_paths[name] = p);
+}
