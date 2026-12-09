@@ -281,7 +281,7 @@ void main() {
     // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(pw.x * 0.3, pw.y * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
-    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y;
+    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y + 0.07 * sMid * (1.0 - storm);   // look 5: far fewer patches in fair weather (owner: too busy)
     // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-5 let each patch breathe slowly
     float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
     float capA = step(th, cn + lift);

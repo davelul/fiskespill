@@ -271,7 +271,7 @@ export class Life {
     const gkit = birdKit(0x6a5a4a, 0x7a6a58, 0x2a2622, 0xe08a2a);
     this.flock = { birds: Array.from({ length: 9 }, () => { const b = makeBird(gkit, 1.9); this.scene.add(b.g); return b; }), on: false, t: rand(15, 35), x: 0, z: 0, dx: 0, dz: 0, n: 7, d: 0 };
     // --- dolphins ---
-    this.pod = { list: Array.from({ length: 3 }, (_, i) => { const m = dolphinMesh(); m.visible = false; m.scale.setScalar(1.5 + (i === 0 ? 0.25 : 0)); m.rotation.order = 'YXZ'; this.scene.add(m); return { m, x: 0, z: 0, ph: i * 0.37, was: false }; }), on: false, t: 0, cd: rand(12, 30), fast: 0, side: 1 };
+    this.pod = { list: Array.from({ length: 3 }, (_, i) => { const m = dolphinMesh(); m.visible = false; m.scale.setScalar(1.5 + (i === 0 ? 0.25 : 0)); m.rotation.order = 'YXZ'; this.scene.add(m); return { m, x: 0, z: 0, ph: i * 0.37, was: false }; }), on: false, t: 0, cd: rand(150, 300), fast: 0, side: 1, n: 2 };
     // --- the whale ---
     this.whale = { on: false, cd: rand(25, 50), t: 0, x: 0, z: 0, h: 0, pale: null, back: null, fluke: null, done: {} };
     // --- turtle, seal ---
@@ -416,15 +416,25 @@ export class Life {
   }
 
   // --- dolphins riding along ------------------------------------------------
+  // A rare sight: now and then, when you have been making way for a while, one to three dolphins come in from
+  // the side and ride along. Each swims for itself (its own heading, turning no faster than a dolphin can, its
+  // own speed), so when you turn they swing wide and catch up instead of turning with the boat.
   _dolphins(dt, t, c) {
     const D = this.pod, ship = c.ship, z = c.zone.id;
     const ok = c.sea && z >= 2 && z <= 5 && !c.storm && c.night < 0.8 && this.sea.amp < 1.2;
     D.fast = c.speed > 2.4 && ok ? D.fast + dt : 0;
     if (!D.on) {
       D.cd -= dt;
-      if (D.cd <= 0 && D.fast > 3) {
-        D.on = true; D.t = rand(14, 24); D.side = Math.random() < 0.5 ? 1 : -1; D.cd = rand(45, 110);
-        for (let i = 0; i < D.list.length; i++) { const d = D.list[i]; d.x = ship.x - c.fx * 14 + c.fz * D.side * (6 + i * 3); d.z = ship.z - c.fz * 14 - c.fx * D.side * (6 + i * 3); d.was = false; }
+      if (D.cd <= 0 && D.fast > 10) {
+        D.on = true; D.t = rand(14, 22); D.side = Math.random() < 0.5 ? 1 : -1; D.cd = rand(300, 600);
+        D.n = [1, 2, 2, 3][Math.floor(Math.random() * 4)];
+        for (let i = 0; i < D.list.length; i++) {
+          const d = D.list[i];
+          const a = ship.heading + D.side * rand(0.9, 1.5), r = rand(26, 34) + i * 3;   // out to one side, a little ahead
+          d.x = ship.x + Math.sin(a) * r; d.z = ship.z + Math.cos(a) * r;
+          d.h = Math.atan2(ship.x - d.x, ship.z - d.z) - D.side * 0.6; d.sp = c.speed;
+          d.was = false; d.gone = i >= D.n;
+        }
       }
       return;
     }
@@ -433,9 +443,21 @@ export class Life {
     let any = false;
     for (let i = 0; i < D.list.length; i++) {
       const d = D.list[i];
+      if (i >= D.n) { d.m.visible = false; continue; }
+      // where she would like to be: a place by the bow; when leaving, straight on and away
       const lat = D.side * (ship.B / 2 + 2.6 + i * 1.7), along = ship.L * 0.25 - i * 2.4;
       const tx = ship.x + c.fx * along + c.fz * lat, tz = ship.z + c.fz * along - c.fx * lat;
-      d.x = damp(d.x, tx, 2.2, dt); d.z = damp(d.z, tz, 2.2, dt);
+      const dist = Math.hypot(tx - d.x, tz - d.z);
+      let err = 0;
+      if (!leaving && dist > 1.2) {
+        err = angDiff(d.h, Math.atan2(tx - d.x, tz - d.z));
+        if (dist < 4) err = angDiff(d.h, ship.heading) * 0.6 + err * 0.4;   // alongside: swim the way she goes
+        d.h += clamp(err, -1.5 * dt, 1.5 * dt);
+      } else if (leaving) d.h += D.side * 0.25 * dt;           // peel off in a slow curve
+      // ease off while the place is off to the side, so she turns in tight instead of circling it
+      const spT = leaving ? c.speed + 2 : clamp(c.speed * 0.95 + dist * 0.45, 1.5, c.speed + 3) * (0.35 + 0.65 * Math.max(0, Math.cos(err)));
+      d.sp = damp(d.sp, spT, 1.2, dt);
+      d.x += Math.sin(d.h) * d.sp * dt; d.z += Math.cos(d.h) * d.sp * dt;
       const u = (t / 2.7 + d.ph) % 1, up = u < 0.4;
       if (up && !d.was && leaving) { d.gone = true; }
       if (!up) d.gone = d.gone && leaving;
@@ -447,7 +469,7 @@ export class Life {
         any = true;
         const v = u / 0.4;
         d.m.position.set(d.x, h0 - 0.35 + Math.sin(v * PI) * 1.5, d.z);
-        d.m.rotation.set(Math.cos(v * PI) * -0.85, ship.heading, 0);
+        d.m.rotation.set(Math.cos(v * PI) * -0.85, d.h, 0);
       } else if (!d.gone) any = true;
     }
     if (leaving && !any) { D.on = false; for (const d of D.list) { d.m.visible = false; d.gone = false; d.was = false; } }
