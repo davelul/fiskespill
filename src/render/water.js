@@ -358,17 +358,21 @@ void main() {
     }
   }
   // --- quay walls and piers: water darkens and laps along the stone ---
+  // Overlapping boxes (the pier and its wider head) count as one shape: take the nearest edge of them all first,
+  // so one box's froth never runs on into the water under another and stops there in a straight line.
+  float dQ = 1e3;
   for (int i = 0; i < ${NQ}; i++) {
     vec4 qb = uQuay[i];
     if (qb.z <= 0.0) continue;
     vec2 dq = abs(p - qb.xy) - qb.zw;
-    float d = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0);
-    if (d > 4.0) continue;
+    dQ = min(dQ, length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0));
+  }
+  if (dQ < 4.0) {
     float wob = (sN(p * 1.1 + uTime * 0.4) - 0.5) * 0.7;
     float lap = 0.35 + 0.25 * sin(uTime * 1.1 + p.x * 0.4 + p.y * 0.3) + uAmp * 0.25;
-    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.2, d)) * 0.8);
-    rim = max(rim, step(d + wob, lap + 0.5) * step(0.0, d));
-    foam = max(foam, step(d + wob, lap) * step(0.0, d) * lace(p * 1.4, uTime * 1.2));
+    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.2, dQ)) * 0.8);
+    rim = max(rim, step(dQ + wob, lap + 0.5) * step(0.0, dQ));
+    foam = max(foam, step(dQ + wob, lap) * step(0.0, dQ) * lace(p * 1.4, uTime * 1.2));
   }
   col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
   col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.5 * (1.0 - foam));
