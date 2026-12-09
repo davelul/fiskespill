@@ -372,9 +372,9 @@ void main() {
     float lap = 0.35 + 0.25 * sin(uTime * 1.1 + p.x * 0.4 + p.y * 0.3) + uAmp * 0.25;
     hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.2, dQ)) * 0.8);
     // piers stand on posts: the froth runs on in under the deck and thins out there, with no hard edge at the planking
-    float under = sN(p * 0.7 + vec2(uTime * 0.15, -uTime * 0.1)) * 1.6 + 0.6;   // how far in under the deck it reaches
+    float under = sN(p * 0.7 + vec2(uTime * 0.15, -uTime * 0.1)) * 1.1 + 0.4;   // how far in under the deck it reaches
     rim = max(rim, step(dQ + wob, lap + 0.5) * step(-under - 0.6, dQ + wob));
-    float thin = mix(1.0, step(0.45, sN(p * 0.9 + vec2(-uTime * 0.12, uTime * 0.08))), step(dQ, 0.0));   // looser froth in the shade
+    float thin = mix(1.0, step(0.6, sN(p * 0.9 + vec2(-uTime * 0.12, uTime * 0.08))), step(dQ, 0.0));   // looser froth in the shade
     foam = max(foam, step(dQ + wob, lap) * step(-under, dQ + wob) * lace(p * 1.4, uTime * 1.2) * thin);
   }
   col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
