@@ -1,8 +1,9 @@
 // The sea: a mesh moved by Gerstner waves that all run with the wind, so crests
 // pinch, rise and roll across the screen. The look the owner chose (December 2026,
-// uStyle 2): smooth bright colour from the zone palette with broad lighter and darker
-// fields, fine ripples riding on the swell, sun glitter, and scattered whitecaps
-// fixed in the sea, so that you can see yourself move over it. One wave model is
+// uStyle 5, "mellomting"): the crisp lit and shaded bands of the original look over
+// broad brighter and darker fields, slow sun glints that swell and fade in place, and
+// scattered whitecaps fixed in the sea that grow and shrink slowly, so that you can
+// see yourself move over it without anything flickering. One wave model is
 // evaluated three times: on the GPU to shape the mesh, on the GPU again per pixel to
 // light it, and in JS (Sea.height / Sea.sample / Sea.drift) so that boats, buoys,
 // foam and fish ride the swell the player sees. ?water=0|1|3 and ?tune=glitter,
@@ -139,7 +140,7 @@ uniform float uSparkle;
 uniform float uIce;
 uniform float uPix;
 uniform vec4 uTune;        // trial knobs: x more glitter, y more whitecaps, z deeper blue, w stronger ripples
-uniform float uStyle;      // 2 = the chosen look (bright, glitter, whitecaps). Older trials kept for ?water=: 0 bands, 1 open ocean, 3 bands + whitecaps
+uniform float uStyle;      // 5 = the chosen look (crisp bands on bright fields, slow glitter and whitecaps). Trials kept for ?water=: 0 old bands, 1 open ocean, 2 bright glitter, 3 bands + whitecaps, 4 old bands + calm glitter
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
@@ -481,7 +482,7 @@ export class Sea {
         uRain: { value: 0 }, uCloud: { value: 0 }, uGlow: { value: 0 },
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
         uTune: { value: new THREE.Vector4(...((new URLSearchParams(globalThis.location?.search ?? '').get('tune') ?? '0.5,0.5,0,0').split(',').map(Number).concat([0, 0, 0, 0]).slice(0, 4).map((v) => v || 0))) },
-        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 2) },
+        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 5) },
       },
     ]);
     // lantern uniforms are shared with every lit material
