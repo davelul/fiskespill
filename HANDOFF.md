@@ -25,9 +25,10 @@ away. The story ends with a choice: kill it or let it sleep.
 - **Tone.** Cosy near the harbour, darker and more dangerous further out. Wrecks are mild: towed home, lose
   half the catch on board, pay repairs; progress is never lost.
 - **Keep it original.** Never recreate an existing game's name, characters, art, music or levels.
-- **The water look is settled.** Do not change it. That means a Gerstner wave mesh, one calm colour, shading
-  only from the true wave normal, and white only on the sharpest sunlit crests. Five other looks were
-  rejected: dashes, banded per-pixel shading, flat facets, smooth gradients and noise patches.
+- **The water look** was redone on 9 December 2026 at the owner's request (`uStyle` 2 in
+  `src/render/water.js`: bright, sun glitter, whitecaps, fine ripples; tune 0.5,0.5,0,0). The owner chose it
+  from trials; ask before changing it. Small weed and sticks drift on open water (`src/world/drift.js`) so
+  speed reads at sea; keep them sparse.
 - **Saves may be wiped** whenever a change needs it (only the owner and a friend play).
 - **Sound** is recorded audio made with the owner's Higgsfield subscription (`assets/sfx`, `assets/amb`,
   `assets/music`; the synthesised set stays as "Synth" and fallback). **Never generate anything with

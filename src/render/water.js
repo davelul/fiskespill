@@ -1,11 +1,12 @@
 // The sea: a mesh moved by Gerstner waves that all run with the wind, so crests
-// pinch, rise and roll across the screen. It is one calm colour, and the only
-// thing painted on it is light: each wave is a shade brighter on the slope that
-// faces the sun and a shade darker on the slope behind, with a thin highlight
-// where the sunlit side is steepest. One wave model is evaluated three times:
-// on the GPU to shape the mesh, on the GPU again per pixel to light it, and in
-// JS (Sea.height / Sea.sample / Sea.drift) so that boats, buoys, foam and fish
-// ride the swell the player sees.
+// pinch, rise and roll across the screen. The look the owner chose (December 2026,
+// uStyle 2): smooth bright colour from the zone palette with broad lighter and darker
+// fields, fine ripples riding on the swell, sun glitter, and scattered whitecaps
+// fixed in the sea, so that you can see yourself move over it. One wave model is
+// evaluated three times: on the GPU to shape the mesh, on the GPU again per pixel to
+// light it, and in JS (Sea.height / Sea.sample / Sea.drift) so that boats, buoys,
+// foam and fish ride the swell the player sees. ?water=0|1|3 and ?tune=glitter,
+// whitecaps,deep blue,ripples (default 0.5,0.5,0,0) bring back the trials.
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff } from '../util.js';
@@ -138,7 +139,7 @@ uniform float uSparkle;
 uniform float uIce;
 uniform float uPix;
 uniform vec4 uTune;        // trial knobs: x more glitter, y more whitecaps, z deeper blue, w stronger ripples
-uniform float uStyle;      // 0 = the banded look; 1 = open ocean; 2 = bright glitter; 3 = bands with ripples, glitter and whitecaps
+uniform float uStyle;      // 2 = the chosen look (bright, glitter, whitecaps). Older trials kept for ?water=: 0 bands, 1 open ocean, 3 bands + whitecaps
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
@@ -226,8 +227,8 @@ void main() {
     // glitter: tiny facets tipped hard toward the light flash white
     float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
     vec2 gc = floor(p / max(uPix * 1.5, 0.05));
-    float gate = step(mix(0.94, 0.9, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.07 * uTune.x, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
-    spark = edge(mix(2.4, 2.0, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.4 * uTune.x, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
+    float gate = step(mix(0.94, 0.9, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.07 * uTune.x + 0.12 * storm, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
+    spark = edge(mix(2.4, 2.0, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
     // whitecaps: patches of broken white on the higher water, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * 0.07, 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
@@ -459,8 +460,8 @@ export class Sea {
         uWind: { value: new THREE.Vector2(1, 0) },
         uRain: { value: 0 }, uCloud: { value: 0 }, uGlow: { value: 0 },
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
-        uTune: { value: new THREE.Vector4(...((new URLSearchParams(globalThis.location?.search ?? '').get('tune') ?? '0,0,0,0').split(',').map(Number).concat([0, 0, 0, 0]).slice(0, 4).map((v) => v || 0))) },
-        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 0) || 0 },
+        uTune: { value: new THREE.Vector4(...((new URLSearchParams(globalThis.location?.search ?? '').get('tune') ?? '0.5,0.5,0,0').split(',').map(Number).concat([0, 0, 0, 0]).slice(0, 4).map((v) => v || 0))) },
+        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 2) },
       },
     ]);
     // lantern uniforms are shared with every lit material
