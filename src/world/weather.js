@@ -137,7 +137,7 @@ export class Weather {
     _c1.setHex(0xcdd8de).lerp(_c2.setHex(0x55626c), clamp(p.rain * 0.8, 0, 1)).lerp(_c2.setHex(0x101a2c), this.night * 0.85);
     u.uFogCol.value.copy(_c1);
     u.uFlash.value = this.flash * 0.55;
-    u.uRays.value = p.rays * (1 - this.night) * 0.2;
+    u.uRays.value = p.rays * (1 - this.night) ** 2 * 0.2;
     u.uRayCol.value.copy(this.sunCol);
     u.uVig.value = 0.3 + (1 - dim) * 0.35 + this.night * 0.18;
     gfx.scene.background.copy(_c1.setHex(0x0b2233));

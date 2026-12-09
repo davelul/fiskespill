@@ -84,6 +84,10 @@ function loadPeerJs() {
   }));
 }
 
+// Extra PeerJS options, e.g. a self-hosted broker: set window.SALTWHISTLE_PEER
+// = { host, port, path, secure } before hosting or joining.
+const peerOpts = () => ({ debug: 0, ...(window.SALTWHISTLE_PEER || {}) });
+
 class PeerTransport extends Base {
   constructor() { super(); this.conns = new Map(); }
 
@@ -91,7 +95,7 @@ class PeerTransport extends Base {
     await loadPeerJs();
     this.isHost = true; this.id = 'host';
     await new Promise((resolve, reject) => {
-      const peer = this.peer = new window.Peer(PREFIX + code, { debug: 0 });
+      const peer = this.peer = new window.Peer(PREFIX + code, peerOpts());
       let opened = false;
       peer.on('open', () => { opened = true; resolve(); });
       peer.on('connection', (c) => this._wire(c, c.peer));
@@ -105,7 +109,7 @@ class PeerTransport extends Base {
   async join(code) {
     await loadPeerJs();
     await new Promise((resolve, reject) => {
-      const peer = this.peer = new window.Peer({ debug: 0 });
+      const peer = this.peer = new window.Peer(peerOpts());
       let done = false;
       const fail = (msg) => { if (!done) { done = true; this.close(); reject(new Error(msg)); } };
       const to = setTimeout(() => fail('Could not connect. The code may be wrong, or one of you is behind a strict firewall.'), 15000);

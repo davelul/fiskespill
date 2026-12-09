@@ -252,7 +252,7 @@ vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
     m = 0.9 + 0.2 * floor(lay * 3.0) / 2.0;
     m *= 1.0 - 0.22 * step(fract(s), 0.13) * vis;
     m *= 1.0 + 0.06 * (step(0.9, sH(floor(uv / 0.08))) - step(sH(floor(uv / 0.08) + 9.0), 0.1));
-  } else if (id == 12) { // METAL: riveted plates with rust weeping from the seams
+  } else if (id == 12 || id == 23) { // METAL: riveted plates with rust weeping from the seams; PLATE: the same, kept clean
     const vec2 cs = vec2(1.3, 0.78);
     float row = floor(uv.y / cs.y);
     float ux = uv.x / cs.x + 0.5 * mod(row, 2.0);
@@ -262,8 +262,10 @@ vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
     m = 0.95 + 0.1 * sH(vec2(floor(ux), row));
     float rv = step(abs(f.y * cs.y - 0.1), max(0.028, sTx * 0.55)) * step(abs(fract(uv.x / 0.2) - 0.5) * 0.2, max(0.028, sTx * 0.55));
     m *= (1.0 - 0.22 * seam * vis) * (1.0 + 0.16 * rv * vis * (1.0 - seam));
-    float rust = step(0.74, sN(vec2(uv.x * 2.4, uv.y * 0.4))) * step(0.35, sN(uv * 3.0));
-    c = mix(c, c * vec3(1.1, 0.78, 0.55), rust * 0.45);
+    if (id == 12) {
+      float rust = step(0.74, sN(vec2(uv.x * 2.4, uv.y * 0.4))) * step(0.35, sN(uv * 3.0));
+      c = mix(c, c * vec3(1.1, 0.78, 0.55), rust * 0.45);
+    }
   } else if (id == 15) { // CLOTH
     m = 1.0 + 0.05 * (step(0.5, fract(uv.y / 0.17)) - 0.5) + 0.04 * (step(0.6, sN(uv * 1.4)) - 0.5);
   } else if (id == 16) { // LEAF: dabs of light and dark
@@ -305,7 +307,20 @@ vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
     float row = floor(uv.y / th);
     float ux = uv.x / tw + 0.5 * mod(row, 2.0);
     vec2 f = vec2(fract(ux) - 0.5, fract(uv.y / th));
-    m = 1.0 + (0.1 * step(length(f * vec2(1.0, 0.9)), 0.34) - 0.05) * sVis(th);
+    float d = length(f * vec2(1.0, 0.9));
+    float vis = sVis(th);
+    // each scale: a lit dome, a dark scalloped rim, a few pale ones
+    m = 1.0 + (0.16 * step(d, 0.3) - 0.2 * step(0.44, d) - 0.04) * vis;
+    m *= 1.0 + 0.14 * step(0.86, sH(vec2(floor(ux), row))) * vis;
+  } else if (id == 24) { // ICE: faint blue banding and long cracks
+    float s = uv.y * 1.5 + sN(uv * vec2(0.35, 0.9)) * 1.6 + uv.x * 0.12;
+    float lay = sH(vec2(floor(s), 5.0));
+    float vis = sVis(0.3);
+    m = 0.95 + 0.08 * floor(lay * 3.0) / 2.0;
+    c = mix(c, c * vec3(0.8, 0.93, 1.06), step(0.6, lay) * 0.6);
+    float cr = sVoro(uv * vec2(0.5, 0.28)).x;
+    m *= 1.0 - 0.16 * step(cr, 0.035) * vis;
+    m *= 1.0 + 0.07 * step(0.93, sH(floor(uv / 0.08)));
   }
   return c * m;
 }
@@ -322,6 +337,15 @@ export function extendToon(mat) {
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         vec3 wN = inverseTransformDirection(normal, viewMatrix);
+        {
+          // soft ground (grass, sand, snow) is lit as if it were smoother than
+          // its triangles, so hills shade in broad sweeps and not facet by facet
+          int gid = int(vSurf.z + 0.5);
+          if ((gid == 9 || gid == 10 || gid == 21) && wN.y > 0.35) {
+            wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), 0.62));
+            normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
+          }
+        }
         diffuseColor.rgb = surfColor(diffuseColor.rgb, vSurf, vWPos);
         float sWet = uWet * smoothstep(0.5, 0.9, wN.y);
         float sPud = 0.0;
@@ -344,7 +368,7 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-2';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-4';
   return mat;
 }
 

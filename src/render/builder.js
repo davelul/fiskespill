@@ -39,6 +39,8 @@ export const SURF = {
   THATCH: 20,
   SNOW: 21,     // (ground)
   SCALE: 22,    // fish scales
+  PLATE: 23,    // clean riveted plates (no rust)
+  ICE: 24,      // banded ice with cracks
 };
 // Ground types are mapped straight from world X/Z so they tile across faces.
 const PLANAR = new Set([SURF.COBBLE, SURF.GRASS, SURF.SAND, SURF.DIRT, SURF.FLAG, SURF.SNOW]);

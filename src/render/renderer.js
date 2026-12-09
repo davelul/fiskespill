@@ -130,8 +130,10 @@ void main() {
     vec2 w = vUv * vec2(uRes.x / uRes.y, 1.0) + uScroll * 0.6;
     float band = vnoise(vec2((w.x + w.y * 0.55) * 3.2, uTime * 0.03));
     band = smoothstep(0.5, 0.82, band) * (0.65 + 0.35 * vnoise(w * 1.5 + uTime * 0.05));
-    band = floor(band * 4.0) / 4.0;
-    col += uRayCol * band * uRays * (0.35 + 0.65 * vUv.y);
+    // dithered steps, so the shafts have soft edges, and they brighten what
+    // they fall on instead of laying a pale slab over dark water
+    band = floor(band * 7.0 + bayer4(gl_FragCoord.xy)) / 7.0;
+    col += uRayCol * band * uRays * (0.35 + 0.65 * vUv.y) * (0.25 + 1.5 * clamp(l, 0.0, 1.0));
   }
 
   // Fog: thicker toward the screen edges, with slow rolling banks.
@@ -324,6 +326,9 @@ export class Gfx {
       sc.updateProjectionMatrix();
     }
     const st = (span * 2) / this.sun.shadow.mapSize.x;
+    // push the lookup out by a good texel, or faces that graze the sun (hull
+    // flanks, cliffs) shadow themselves in comb stripes
+    this.sun.shadow.normalBias = st * 2.0;
     const sx = Math.round(this.target.x / st) * st, sz = Math.round(this.target.z / st) * st;
     this.sun.target.position.set(sx, 0, sz);
     this.sun.position.set(sx, 0, sz).addScaledVector(this.sunDir, 180);

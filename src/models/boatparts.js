@@ -2,22 +2,28 @@
 // onto whatever ship you own via the mount points in its layout.
 
 import * as THREE from 'three';
-import { Builder } from '../render/builder.js';
+import { Builder, SURF } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { shade, lerp } from '../util.js';
 
 const IRON = 0x3b3f45, STEEL = 0x8f9aa3, BRASS = 0xe8c15a, WOOD = 0x8c6a3c, RUBBER = 0x2a2a2e;
 
+// Hull cladding. Takes whatever surface type is current (see armour() below);
+// glow seams are never patterned.
 function plates(ctx, t0, t1, v0, v1, n, colFn, out = 0.035, gap = 0.004, layer = 'main') {
   const { b, hullPt } = ctx;
   b.layer(layer);
-  for (const sg of [1, -1]) for (let i = 0; i < n; i++) {
-    const a = lerp(t0, t1, i / n) + gap, c = lerp(t0, t1, (i + 1) / n) - gap;
-    b.quad(hullPt(a, sg, v0, out), hullPt(c, sg, v0, out), hullPt(c, sg, v1, out), hullPt(a, sg, v1, out), colFn(i, sg));
-  }
+  b.with(layer === 'main' ? b.sid : 0, () => {
+    for (const sg of [1, -1]) for (let i = 0; i < n; i++) {
+      const a = lerp(t0, t1, i / n) + gap, c = lerp(t0, t1, (i + 1) / n) - gap;
+      b.quad(hullPt(a, sg, v0, out), hullPt(c, sg, v0, out), hullPt(c, sg, v1, out), hullPt(a, sg, v1, out), colFn(i, sg));
+    }
+  }, b.sscale);
   b.layer('main');
 }
+// Run an armour tier's plates() calls with a surface type.
+const clad = (c, id, scale, fn) => c.b.with(id, fn, scale);
 function rivets(ctx, t0, t1, v, n, col = 0x5a626a, out = 0.05) {
   const { b, hullPt } = ctx;
   for (const sg of [1, -1]) for (let i = 0; i <= n; i++) {
@@ -30,42 +36,50 @@ function rivets(ctx, t0, t1, v, n, col = 0x5a626a, out = 0.05) {
 const ARMOR = [
   null,
   (c) => { // Tarred planks
-    plates(c, 0.02, 0.97, 0.0, 0.3, 12, (i) => (i % 2 ? 0x2b2420 : 0x1f1a17));
-    plates(c, 0.1, 0.9, 0.3, 0.42, 9, (i) => (i % 3 === 0 ? 0x2b2420 : 0x1f1a17), 0.035, 0.03);
+    clad(c, SURF.PLANK_H, 1, () => {
+      plates(c, 0.02, 0.97, 0.0, 0.3, 12, (i) => (i % 2 ? 0x2b2420 : 0x1f1a17));
+      plates(c, 0.1, 0.9, 0.3, 0.42, 9, (i) => (i % 3 === 0 ? 0x2b2420 : 0x1f1a17), 0.035, 0.03);
+    });
   },
   (c) => { // Copper sheathing
-    plates(c, 0.02, 0.98, 0.0, 0.5, 14, (i, sg) => [0xb87333, 0xc98545, 0xa8642c, 0x5fa38c][(i * 7 + (sg > 0 ? 1 : 3)) % 4]);
+    clad(c, SURF.METAL, 0.6, () => plates(c, 0.02, 0.98, 0.0, 0.5, 14, (i, sg) => [0xb87333, 0xc98545, 0xa8642c, 0x5fa38c][(i * 7 + (sg > 0 ? 1 : 3)) % 4]));
     rivets(c, 0.05, 0.95, 0.5, 14, 0x7a4a22);
   },
   (c) => { // Iron banding
-    plates(c, 0.02, 0.98, 0.42, 0.58, 1, () => IRON);
-    for (let i = 0; i < 9; i++) plates(c, 0.08 + i * 0.105, 0.105 + i * 0.105, 0.0, 1.0, 1, () => IRON, 0.05);
+    clad(c, SURF.METAL, 0.7, () => {
+      plates(c, 0.02, 0.98, 0.42, 0.58, 1, () => IRON);
+      for (let i = 0; i < 9; i++) plates(c, 0.08 + i * 0.105, 0.105 + i * 0.105, 0.0, 1.0, 1, () => IRON, 0.05);
+    });
     rivets(c, 0.05, 0.95, 0.5, 18, 0x6a727a, 0.07);
   },
   (c) => { // Steel plates
-    plates(c, 0.1, 0.9, 0.08, 0.8, 9, (i) => (i % 2 ? STEEL : 0x7d8891), 0.045);
+    clad(c, SURF.METAL, 1, () => plates(c, 0.1, 0.9, 0.08, 0.8, 9, (i) => (i % 2 ? STEEL : 0x7d8891), 0.045));
     rivets(c, 0.1, 0.9, 0.8, 18); rivets(c, 0.1, 0.9, 0.12, 18);
   },
   (c) => { // Reinforced bow
-    plates(c, 0.08, 0.8, 0.08, 0.8, 8, (i) => (i % 2 ? STEEL : 0x7d8891), 0.045);
-    plates(c, 0.8, 0.995, 0.0, 1.0, 3, (i) => (i % 2 ? 0x5a646c : 0x4a545c), 0.07);
+    clad(c, SURF.METAL, 1, () => {
+      plates(c, 0.08, 0.8, 0.08, 0.8, 8, (i) => (i % 2 ? STEEL : 0x7d8891), 0.045);
+      plates(c, 0.8, 0.995, 0.0, 1.0, 3, (i) => (i % 2 ? 0x5a646c : 0x4a545c), 0.07);
+    });
     plates(c, 0.05, 0.8, 0.84, 0.94, 1, () => 0xd9822b, 0.07);
     rivets(c, 0.1, 0.98, 0.82, 22); rivets(c, 0.8, 0.98, 0.3, 6, 0x9aa4ac, 0.09);
     const p = c.hullPt(1, 1, 0.4, 0);
     c.b.push().move(0, p[1], p[2] - 0.1).rotX(Math.PI / 2); c.b.cyl(0, 0, 0, 0.22 * c.k, 0.05, 0.7 * c.k, 0x4a545c, 5); c.b.pop();
   },
   (c) => { // Titanium shell
-    plates(c, 0.01, 0.99, 0.03, 0.92, 12, (i) => (i % 2 ? 0xcfdde6 : 0xb5c9d6), 0.05);
+    clad(c, SURF.PLATE, 1, () => plates(c, 0.01, 0.99, 0.03, 0.92, 12, (i) => (i % 2 ? 0xcfdde6 : 0xb5c9d6), 0.05));
     plates(c, 0.01, 0.99, 0.92, 0.98, 1, () => 0xf4fbff, 0.06);
     plates(c, 0.01, 0.99, 0.44, 0.48, 12, () => 0x7fb4d6, 0.06, 0.012);
   },
   (c) => { // Abyssal alloy with glowing seams
-    plates(c, 0.01, 0.99, 0.02, 0.96, 11, (i) => (i % 2 ? 0x2c2440 : 0x3a2f55), 0.055, 0.008);
+    clad(c, SURF.METAL, 1.2, () => plates(c, 0.01, 0.99, 0.02, 0.96, 11, (i) => (i % 2 ? 0x2c2440 : 0x3a2f55), 0.055, 0.008));
     plates(c, 0.01, 0.99, 0.02, 0.96, 11, () => 0x4dfff0, 0.045, -0.002, 'glow');
     plates(c, 0.03, 0.97, 0.47, 0.51, 1, () => 0x4dfff0, 0.062, 0, 'glow');
   },
   (c) => { // Leviathan scale
-    for (let r = 0; r < 4; r++) plates(c, 0.01 + (r % 2) * 0.025, 0.99, r * 0.24, r * 0.24 + 0.3, 16, (i) => ((i + r) % 3 === 0 ? 0xd9b84a : (i + r) % 2 ? 0x2f8f6b : 0x257a5a), 0.04 + (3 - r) * 0.02, 0.003);
+    clad(c, SURF.SCALE, 4, () => { // fish scales, blown up to hand-sized plates
+      for (let r = 0; r < 4; r++) plates(c, 0.01 + (r % 2) * 0.025, 0.99, r * 0.24, r * 0.24 + 0.3, 16, (i) => ((i + r) % 3 === 0 ? 0xd9b84a : (i + r) % 2 ? 0x2f8f6b : 0x257a5a), 0.04 + (3 - r) * 0.02, 0.003);
+    });
     for (let i = 0; i < 8; i++) for (const sg of [1, -1]) {
       const p = c.hullPt(0.6 + i * 0.05, sg, 1.0, 0);
       c.b.push().move(p[0], p[1], p[2]).rotZ(-sg * 0.9); c.b.cyl(0, 0, 0, 0.1 * c.k, 0, 0.5 * c.k, 0xf0e6c8, 4); c.b.pop();
@@ -113,7 +127,7 @@ const KEEL = [
       for (const t of [0.34, 0.62]) { const p = hullPt(t, sg, 1.0, -0.05); b.beam(p, [x, 0.42, p[2]], 0.06 * k, 0xe8e4d8, 5); }
       const z0 = -ship.L * 0.2, z1 = ship.L * 0.18;
       b.push().move(x, 0, (z0 + z1) / 2);
-      b.box(0, -0.12, 0, 0.5 * k, 0.5, z1 - z0, 0xf2efe4, { top: 0.8 });
+      b.with(SURF.HULL, () => b.box(0, -0.12, 0, 0.5 * k, 0.5, z1 - z0, 0xf2efe4, { top: 0.8 }));
       b.box(0, 0.38, 0, 0.42 * k, 0.07, (z1 - z0) * 0.95, ship.col.stripe);
       b.push().move(0, 0.13, (z1 - z0) / 2).rotX(Math.PI / 2); b.cyl(0, 0, 0, 0.3 * k, 0, 0.7 * k, 0xf2efe4, 4); b.pop();
       b.pop();
@@ -153,7 +167,7 @@ function outboard(c, x, col) {
 }
 function stack(c, p, r, h, col, band, opts = {}) {
   const { b } = c;
-  b.cyl(p.x, p.y, p.z, r * 1.1, r, h, col, 8);
+  b.with(opts.surf ?? 0, () => b.cyl(p.x, p.y, p.z, r * 1.1, r, h, col, 8), 0.8);
   if (band) b.cyl(p.x, p.y + h * 0.66, p.z, r * 1.06, r * 1.04, h * 0.16, band, 8);
   b.cyl(p.x, p.y + h, p.z, r * 1.12, r * 1.12, 0.07, RUBBER, 8);
   if (opts.cap) { b.beam([p.x, p.y + h, p.z], [p.x, p.y + h + 0.22, p.z], 0.03, IRON, 4); b.cyl(p.x, p.y + h + 0.22, p.z, r * 1.3, r * 0.2, 0.12, IRON, 8); }
@@ -167,17 +181,17 @@ const ENGINE = [
   null, // oars are animated parts (boat.js)
   (c) => outboard(c, 0, 0xc0392b),
   (c) => { outboard(c, -0.36 * c.k, 0x2471a3); outboard(c, 0.36 * c.k, 0x2471a3); },
-  (c) => { const p = stackBase(c); stack(c, p, 0.11 * c.k, 1.1 * c.k, RUBBER, null); c.b.box(c.lay.stern.x, c.deckY, c.lay.stern.z + 0.9 * c.k, 0.9 * c.k, 0.3, 0.7 * c.k, 0x5a646c); },
+  (c) => { const p = stackBase(c); stack(c, p, 0.11 * c.k, 1.1 * c.k, RUBBER, null); c.b.with(SURF.METAL, () => c.b.box(c.lay.stern.x, c.deckY, c.lay.stern.z + 0.9 * c.k, 0.9 * c.k, 0.3, 0.7 * c.k, 0x5a646c), 0.6); },
   (c) => {
-    const p = stackBase(c); stack(c, p, 0.16 * c.k, 1.4 * c.k, 0xd0d6da, 0xc0392b, { cap: true });
+    const p = stackBase(c); stack(c, p, 0.16 * c.k, 1.4 * c.k, 0xd0d6da, 0xc0392b, { cap: true, surf: SURF.METAL });
     const q = { x: p.x + 0.5 * c.k, y: p.y, z: p.z };
     c.b.cyl(q.x, q.y, q.z, 0.12 * c.k, 0.12 * c.k, 0.5 * c.k, 0xe8e4d8, 6); c.b.box(q.x, q.y + 0.5 * c.k, q.z + 0.1 * c.k, 0.3 * c.k, 0.3 * c.k, 0.34 * c.k, 0xe8e4d8); c.b.box(q.x, q.y + 0.54 * c.k, q.z + 0.28 * c.k, 0.22 * c.k, 0.22 * c.k, 0.02, 0xc0392b);
   },
-  (c) => { if (c.lay.noStack) return twinSmoke(c); const p = stackBase(c); for (const dx of [-0.3, 0.3]) stack(c, { x: p.x + dx * c.k, y: p.y, z: p.z }, 0.17 * c.k, 1.55 * c.k, 0x2c3e50, 0xf2c14e, { cap: true }); },
+  (c) => { if (c.lay.noStack) return twinSmoke(c); const p = stackBase(c); for (const dx of [-0.3, 0.3]) stack(c, { x: p.x + dx * c.k, y: p.y, z: p.z }, 0.17 * c.k, 1.55 * c.k, 0x2c3e50, 0xf2c14e, { cap: true, surf: SURF.METAL }); },
   (c) => { // Gas turbine: wide funnel with grille + scoops
     if (c.lay.noStack) return twinSmoke(c);
     const p = stackBase(c), k = c.k, b = c.b;
-    b.box(p.x, p.y, p.z, 1.0 * k, 1.3 * k, 1.3 * k, 0xd0d6da, { top: 0.8 });
+    b.with(SURF.METAL, () => b.box(p.x, p.y, p.z, 1.0 * k, 1.3 * k, 1.3 * k, 0xd0d6da, { top: 0.8 }));
     for (let i = 0; i < 4; i++) b.box(p.x, p.y + 0.3 * k + i * 0.2 * k, p.z - 0.62 * k, 0.7 * k, 0.07 * k, 0.05, IRON);
     b.box(p.x, p.y + 1.3 * k, p.z, 0.84 * k, 0.1, 1.08 * k, RUBBER);
     for (const sg of [1, -1]) { b.box(p.x + sg * 0.75 * k, p.y, p.z + 0.2 * k, 0.4 * k, 0.6 * k, 0.6 * k, 0xe8e4d8, { top: 0.7 }); b.box(p.x + sg * 0.75 * k, p.y + 0.3 * k, p.z + 0.5 * k, 0.28 * k, 0.24 * k, 0.03, 0xe8782e); }
@@ -219,7 +233,7 @@ const NETGEAR = [
   null,
   (c) => { // Hand trawl: bundle of net with floats + two poles
     const { b, lay, deckY: y, k } = c, s = lay.stern;
-    b.sphere(s.x + 0.25, y + 0.14, s.z + 0.55, 0.3, 0x6f8f7a, 6, 0.16, 0.36);
+    b.with(SURF.CLOTH, () => b.sphere(s.x + 0.25, y + 0.14, s.z + 0.55, 0.3, 0x6f8f7a, 6, 0.16, 0.36));
     for (let i = 0; i < 4; i++) b.sphere(s.x + 0.1 + i * 0.1, y + 0.3, s.z + 0.45 + (i % 2) * 0.15, 0.07, 0xe8782e, 4);
     b.beam([s.x - 0.3, y + 0.05, s.z + 0.3], [s.x - 0.25, y + 0.1, s.z + 1.5], 0.03, WOOD, 4);
   },
@@ -238,7 +252,7 @@ function drum(c, size, netCol, frameCol, double = false) {
   const z = s.z + 0.8 * k + 0.3;
   for (const dz of double ? [0, 0.85 * k] : [0]) {
     b.push().move(s.x - w / 2, y + 0.45 * k, z + dz).rotZ(-Math.PI / 2);
-    b.cyl(0, 0, 0, 0.34 * k, 0.34 * k, w, netCol, 8);
+    b.with(SURF.CLOTH, () => b.cyl(0, 0, 0, 0.34 * k, 0.34 * k, w, netCol, 8));
     b.cyl(0, -0.03, 0, 0.44 * k, 0.44 * k, 0.06, frameCol, 8); b.cyl(0, w - 0.03, 0, 0.44 * k, 0.44 * k, 0.06, frameCol, 8);
     b.pop();
     for (const sg of [1, -1]) b.box(s.x + sg * (w / 2 + 0.06), y, z + dz, 0.1, 0.6 * k, 0.3 * k, frameCol);
@@ -269,11 +283,11 @@ function booms(c, col) {
 function otterBoards(c) {
   const { b, lay, deckY: y, k } = c, s = lay.stern;
   const hw = c.stationAt(0.03).hb - 0.2;
-  for (const sg of [1, -1]) b.box(sg * hw, y + 0.5 * k, s.z + 0.15, 0.08, 0.8 * k, 1.0 * k, 0x7a5a3a, { top: 0.85 });
+  b.with(SURF.PLANK_H, () => { for (const sg of [1, -1]) b.box(sg * hw, y + 0.5 * k, s.z + 0.15, 0.08, 0.8 * k, 1.0 * k, 0x7a5a3a, { top: 0.85 }); });
 }
 function netPile(c, col) {
   const { b, lay, deckY: y, k } = c, s = lay.stern;
-  b.sphere(s.x + 1.0 * k, y + 0.2, s.z + 2.3 * k, 0.6 * k, col, 6, 0.3 * k, 0.8 * k);
+  b.with(SURF.CLOTH, () => b.sphere(s.x + 1.0 * k, y + 0.2, s.z + 2.3 * k, 0.6 * k, col, 6, 0.3 * k, 0.8 * k));
   for (let i = 0; i < 6; i++) b.sphere(s.x + 0.7 * k + (i % 3) * 0.25 * k, y + 0.45 * k, s.z + 2.0 * k + (i % 2) * 0.4 * k, 0.09 * k, 0xf2c14e, 4);
 }
 
@@ -287,7 +301,7 @@ function fishIn(b, x, y, z, n, r) {
 const HOLD = [
   (c) => { const p = c.lay.holdPos; c.b.cyl(p.x, p.y, p.z, 0.16, 0.2, 0.34, 0x8c9aa3, 7, { topColor: 0x3f6f8c }); },
   (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dz] of [[0, 0], [0.1, 0.55]]) { b.cyl(p.x + dx, p.y, p.z + dz, 0.2, 0.26, 0.3, 0xc9a35a, 7, { topColor: 0xa8843f }); fishIn(b, p.x + dx, p.y + 0.31, p.z + dz, 3, 0.22); } },
-  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dy, dz, col] of [[0, 0, 0, 0xb5844c], [0, 0, 0.62, 0x9a7a4a], [0, 0.42, 0.3, 0xc49a5a]]) { b.box(p.x + dx, p.y + dy, p.z + dz, 0.55, 0.38, 0.55, col); b.box(p.x + dx, p.y + dy + 0.38, p.z + dz, 0.59, 0.04, 0.59, shade(col, 0.75)); } fishIn(b, p.x, p.y + 0.86, p.z + 0.3, 3, 0.22); },
+  (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dy, dz, col] of [[0, 0, 0, 0xb5844c], [0, 0, 0.62, 0x9a7a4a], [0, 0.42, 0.3, 0xc49a5a]]) b.with(SURF.PLANK_H, () => { b.box(p.x + dx, p.y + dy, p.z + dz, 0.55, 0.38, 0.55, col); b.box(p.x + dx, p.y + dy + 0.38, p.z + dz, 0.59, 0.04, 0.59, shade(col, 0.75)); }); fishIn(b, p.x, p.y + 0.86, p.z + 0.3, 3, 0.22); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.7 * k, 0.5 * k, 1.1 * k, 0xf2f6f8); b.box(p.x, p.y + 0.5 * k, p.z, 0.74 * k, 0.12 * k, 1.14 * k, 0x2f7fb8); b.box(p.x, p.y + 0.3 * k, p.z + 0.56 * k, 0.2 * k, 0.07, 0.04, IRON); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.8 * k, 0.9 * k, 1.3 * k, 0xdfe6ea); for (let i = 0; i < 3; i++) b.box(p.x, p.y + 0.2 * k + i * 0.2 * k, p.z - 0.66 * k, 0.6 * k, 0.07 * k, 0.03, 0x5a646c); b.cyl(p.x, p.y + 0.9 * k, p.z + 0.3 * k, 0.24 * k, 0.24 * k, 0.1 * k, 0x5a646c, 8); b.box(p.x, p.y + 0.9 * k, p.z - 0.3 * k, 0.5 * k, 0.08, 0.5 * k, 0x2f7fb8); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.9 * k, 1.1 * k, 1.5 * k, 0xcfe8f2); b.box(p.x, p.y + 1.1 * k, p.z, 0.94 * k, 0.08, 1.54 * k, 0xf4fbff); for (const dz of [-0.4, 0.4]) { b.cyl(p.x, p.y + 1.18 * k, p.z + dz * k, 0.22 * k, 0.22 * k, 0.16 * k, 0x5a646c, 8); } b.beam([p.x + 0.5 * k, p.y, p.z - 0.5 * k], [p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], 0.05 * k, 0x7fb4d6, 5); b.beam([p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], [p.x, p.y + 1.3 * k, p.z - 0.4 * k], 0.05 * k, 0x7fb4d6, 5); },
@@ -418,12 +432,14 @@ export function buildHarpoonGun(tier, k = 1) {
   let muzzle = 1.6, h = 0.9;
   if (tier === 1) { // spear in a rack
     h = 0.55;
-    for (const z of [-0.3, 0.5]) { b.box(0, 0, z, 0.08, 0.5, 0.08, WOOD); b.box(0, 0.5, z, 0.3, 0.06, 0.06, WOOD); }
+    b.with(SURF.WOOD, () => { for (const z of [-0.3, 0.5]) { b.box(0, 0, z, 0.08, 0.5, 0.08, WOOD); b.box(0, 0.5, z, 0.3, 0.06, 0.06, WOOD); } });
     bolt(0, 0.6, WOOD, 0xb0b8c0, 1.8);
     b.cyl(-0.3, 0, -0.1, 0.2, 0.2, 0.08, 0xd9c79a, 8);
   } else if (tier === 2) { // crossbow
-    b.cyl(0, 0, 0, 0.1, 0.07, 0.8, WOOD, 6);
-    b.box(0, 0.8, 0.1, 0.14, 0.12, 1.1, 0x6e4a2e);
+    b.with(SURF.WOOD, () => {
+      b.cyl(0, 0, 0, 0.1, 0.07, 0.8, WOOD, 6);
+      b.box(0, 0.8, 0.1, 0.14, 0.12, 1.1, 0x6e4a2e);
+    });
     b.beam([-0.6, 0.88, 0.45], [0.6, 0.88, 0.45], 0.035, 0x8c6a3c, 4);
     b.beam([-0.6, 0.88, 0.45], [0, 0.9, -0.2], 0.012, 0xe8e2cf, 3); b.beam([0.6, 0.88, 0.45], [0, 0.9, -0.2], 0.012, 0xe8e2cf, 3);
     bolt(0, 0.95);
