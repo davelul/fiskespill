@@ -206,18 +206,24 @@ void main() {
   float glint = edge(1.05, fS) * edge(mix(0.33, 0.24, storm), fold);   // pinched hard, and leaning to the light: the lit lip of a crest
   col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
 
-  // --- trial looks (uStyle 1..3): fine ripples riding on the swell, sun glitter, whitecaps out on open water ---
+  // --- the newer looks (uStyle 1..5): ripples riding on the swell, sun glitter, whitecaps out on open water.
+  // 4 and 5 are the calm middle ground: everything moves slowly, glints and whitecaps grow and fade in place
+  // instead of popping, and the colour keeps the crisp bands of the original look (4 on the old colour,
+  // 5 on the bright fields of look 2). ---
   float sOcean = step(0.5, uStyle) * step(uStyle, 2.5);   // 1, 2: smooth shading
   float sAny = step(0.5, uStyle);
+  float sMid = step(3.5, uStyle);                          // 4, 5
+  float sLook2 = step(1.5, uStyle) * step(uStyle, 2.5) + sMid;   // looks built on 2's glitter and foam counts
   vec2 wd = normalize(uWind + vec2(1e-4));
   vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
   if (sAny > 0.5) {
-    vec2 rp = p + wd * uTime * 0.7;
+    float rs = mix(1.0, 0.3, sMid);                        // ripple speed
+    vec2 rp = p + wd * uTime * 0.7 * rs;
     vec2 ra = vec2(dot(rp, wd) * 0.7, dot(rp, vec2(-wd.y, wd.x)) * 1.2);     // ripples run across the wind
     float e = 0.18;
     float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
     vec2 g1 = vec2(rx - r0, rz - r0) / e;
-    vec2 rb = rp * 2.3 - wd * uTime * 0.9 + 11.0;
+    vec2 rb = rp * 2.3 - wd * uTime * 0.9 * rs + 11.0;
     float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
     vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
     vec2 gl = vec2(g1.x * wd.x - g1.y * wd.y, g1.x * wd.y + g1.y * wd.x);      // back to world axes (roughly)
@@ -227,16 +233,24 @@ void main() {
     // glitter: tiny facets tipped hard toward the light flash white
     float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
     vec2 gc = floor(p / max(uPix * 1.5, 0.05));
-    float gate = step(mix(0.94, 0.9, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.07 * uTune.x + 0.12 * storm, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
-    spark = edge(mix(2.4, 2.0, step(1.5, uStyle) * step(uStyle, 2.5)) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
-    // whitecaps: patches of broken white on the higher water, stretched downwind, fixed in the sea and slowly drifting
-    vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * 0.07, 0.0);
+    float gate;
+    if (sMid > 0.5) {   // each glint sits still and swells and fades over about a second
+      float ph = sH(gc + 7.1);
+      float pulse = sin(uTime * (1.6 + ph * 1.4) + ph * 40.0);
+      gate = step(0.93 - 0.05 * uTune.x + 0.04 * storm, sH(gc)) * step(0.35, pulse);
+    } else {
+      gate = step(mix(0.94, 0.9, sLook2) - 0.07 * uTune.x + 0.12 * storm, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
+    }
+    spark = edge(mix(2.4, 2.0, sLook2) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
+    // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
+    vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
-    float few = step(1.5, uStyle) * step(uStyle, 2.5);                       // the glitter look keeps them rare
-    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), few) - 0.08 * uTune.y;
-    float capA = step(th, cn + smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25);
-    float capB = step(th + 0.035, cn + smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25);
-    cap = capA * mix(0.55, 1.0, capB) * lace(p * 1.4 + wd * uTime * 0.2, uTime * 0.5);
+    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y;
+    // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-5 let each patch breathe slowly
+    float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
+    float capA = step(th, cn + lift);
+    float capB = step(th + 0.035, cn + lift);
+    cap = capA * mix(0.55, 1.0, capB) * lace(p * 1.4 + wd * uTime * mix(0.2, 0.06, sMid), uTime * mix(0.5, 0.12, sMid));
   }
   if (sOcean > 0.5) {
     vec3 V = normalize(cameraPosition - vWorld);
@@ -248,6 +262,12 @@ void main() {
     base *= mix(vec3(0.78, 0.9, 1.08), vec3(0.95, 1.0, 1.04), bright);       // a deeper, bluer open sea
     base *= mix(vec3(1.0), vec3(0.62, 0.8, 1.12), uTune.z);
     col = base * (1.0 + 0.11 * dif) + mix(vec3(0.35, 0.5, 0.65), vec3(0.6, 0.78, 0.95), bright) * fres * 0.55 * (1.0 - 0.6 * uTune.z);
+  } else if (uStyle > 4.5) {
+    // the old crisp bands, painted over the bright fields of look 2
+    float pq = floor(patchy * 4.0 + dth) / 4.0;
+    vec3 base = mix(uDeep, uMid, 0.4 + 0.45 * pq) * vec3(0.95, 1.0, 1.04);
+    col = mix(mix(base, uLight, 0.36 * lit), uDeep * 0.95, 0.38 * shade);
+    col = mix(col, mix(uLight, uFoam, 0.5), glint);
   } else if (sAny > 0.5) {
     col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;                     // broad darker and lighter fields
   }
