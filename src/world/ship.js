@@ -8,6 +8,7 @@ import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel } from '../game/state.js';
 import { WORLD_EDGE } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
+import { WATER } from '../render/water.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
 
@@ -132,7 +133,7 @@ export class PlayerShip {
     }
     const c = sea.sample(this.x, this.z, _s);
     const tgtY = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
-    const stiff = 26 / (0.6 + this.mass * 0.25), dampK = 5.5;
+    const stiff = WATER.buoyancyStiffness / (0.6 + this.mass * 0.25), dampK = WATER.buoyancyDamping;
     this.vy += ((tgtY - this.y) * stiff - this.vy * dampK) * dt; this.y += this.vy * dt;
     const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
     const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
