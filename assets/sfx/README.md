@@ -1,0 +1,11 @@
+# Sound effects
+
+One MP3 per one-shot in `src/audio/audio.js`; the file name is the sound's name there.
+
+The clips were generated with Higgsfield's sound-effect model (Mirelo SFX) from text
+prompts, then cut to the useful part, faded, peak-normalised and encoded as mono MP3.
+Their playback gains (the `REC` table in `audio.js`) were set by rendering each clip
+and the synthesised voice it replaces offline and matching their loudness.
+
+The game loads them after the first click and uses the synthesised voice for any that
+is missing or still loading. "Sound set" in the pause menu switches between the two.

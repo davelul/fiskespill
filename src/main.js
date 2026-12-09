@@ -285,6 +285,7 @@ class Game {
   applySettings() {
     const set = G.s.settings;
     audio.setVolumes(set);
+    audio.setSoundSet(set.sounds === 0 ? 'synth' : 'recorded');
     const sc = set.scale > 0 ? set.scale : 0; // 0 (and the old -1): sharpest
     if ((this.gfx.forceScale || 0) !== sc) { this.gfx.forceScale = sc; this.gfx.resize(); }
   }

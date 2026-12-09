@@ -435,6 +435,9 @@ export class Panels {
     const scaleBtns = h('div', { class: 'seg' });
     const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
     drawScale();
+    const soundBtns = h('div', { class: 'seg' });
+    const drawSounds = () => { soundBtns.innerHTML = ''; for (const [v, label] of [[1, 'Recorded'], [0, 'Synth']]) soundBtns.append(this._btn(label, () => { set.sounds = v; g.applySettings(); drawSounds(); audio.play('coin'); }, 'small' + ((set.sounds === 0 ? 0 : 1) === v ? ' gold' : ''))); };
+    drawSounds();
     const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; }, 'small');
     const ta = h('textarea', { class: 'click', placeholder: 'Paste a save code here and press Import…', spellcheck: 'false' });
     const msg = h('div', { class: 'msg' });
@@ -442,6 +445,7 @@ export class Panels {
     this.pause = h('div', { id: 'pause', class: 'frame click' },
       h('h2', {}, g.coop.active ? 'Menu' : 'Paused'),
       slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
+      h('div', { class: 'rowx' }, h('label', {}, 'Sound set'), soundBtns),
       h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
       h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
       h('div', { class: 'sec' }, 'SAIL WITH FRIENDS'),

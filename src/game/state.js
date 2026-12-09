@@ -28,7 +28,7 @@ export function newState() {
     contractSeed: 1,
     stats: { caught: 0, sold: 0, earned: 0, trips: 0, sunk: 0, snapped: 0, monsters: 0, distance: 0, playTime: 0, bestCatch: null },
     flags: {}, // tutorial hints seen etc.
-    settings: { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.8, scale: 0, shake: 1 },
+    settings: { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.8, scale: 0, shake: 1, sounds: 1 },   // sounds: 1 recorded, 0 synth
     pos: null, // last position at sea {x,z,h}; null => in harbour
   };
 }

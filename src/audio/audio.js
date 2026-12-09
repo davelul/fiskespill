@@ -1,11 +1,12 @@
-// Fiskespill – fully procedural WebAudio sound engine.
-// No imports, no samples: oscillators, noise buffers, filters, envelopes, a generated-impulse
-// convolver reverb and a compressor + soft clipper on the master.
+// Fiskespill – WebAudio sound engine.
+// Ambience, music and a full set of one-shots are procedural: oscillators, noise buffers, filters, envelopes,
+// a generated-impulse convolver reverb and a compressor + soft clipper on the master. The one-shots also have
+// recorded-style takes in assets/sfx, which replace the synth voices as they load (see "recorded one-shots").
 //
 //   voice -> per-sound gain -> bus (sfx | music | ambience) -> master -> compressor -> soft clip -> out
 //                           -> wet send (mirrors bus volume) -> reverb ----^
 //
-// Public API: audio.init / setVolumes / play / setAmbience / setMood / update / suspend / resume.
+// Public API: audio.init / setVolumes / setSoundSet / play / setAmbience / setMood / update / suspend / resume.
 
 const AC = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
 const MAX_SOUNDS = 24;      // simultaneous one-shots before new ones are dropped
@@ -442,6 +443,46 @@ def('_clink', 0.4, 0.3, (S) => {
 def('_ping', 0.6, 0.8, (S) => { tone(S, { f: [1180, 1160], d: 1.6, v: 0.06, a: 0.01 }); tone(S, { f: 2360, d: 0.4, v: 0.008 }); }, { pan: 0.5 });
 def('_buoy', 0.5, 0.6, (S) => { const f = rand(300, 340); tone(S, { f, d: 2.2, v: 0.08 }); tone(S, { f: f * 2.4, d: 1.0, v: 0.025 }); tone(S, { f: f * 3.9, d: 0.5, v: 0.012 }); }, { pan: 0.6 });
 
+// ───────────────────────────── recorded one-shots ─────────────────────────────
+// assets/sfx/<name>.mp3 holds a recorded-style take of every one-shot above (made with Higgsfield's sound-effect
+// model, then trimmed and levelled). Once a file has loaded it replaces the synth voice of the same name; until
+// then, or with the "Synth" sound set chosen, the synth plays. Each number is the playback gain that puts the
+// take at the loudness of the synth voice it replaces.
+const REC = {
+  click: 0.55, hover: 0.1, open: 0.18, close: 0.17, buy: 0.42, coin: 0.32, sell: 0.3, error: 0.24, equip: 0.14,
+  quest: 0.12, levelup: 0.24, unlock: 0.24, cast: 0.14, plop: 0.13, nibble: 0.09, bite: 0.34, hook: 0.22, reel: 0.06,
+  strain: 0.15, snap: 0.54, escape: 0.61, splash: 0.22, bigsplash: 0.25, qte_ok: 0.12, qte_fail: 0.62, winch: 0.11, net: 0.17,
+  catch0: 0.32, catch1: 0.13, catch2: 0.35, catch3: 0.36, catch4: 0.48, catch5: 0.82, newspecies: 0.1, record: 0.15, thud: 0.42,
+  crunch: 0.22, creak: 0.07, spray: 0.16, horn: 0.31, bell: 0.3, gull: 0.23, thunder: 0.47, harpoon: 0.24, hit: 0.2,
+  roar: 0.61, warning: 0.4, repair: 0.13, sink: 0.24, step: 0.06, dock: 0.24, _clink: 0.08, _ping: 0.06, _buoy: 0.17,
+};
+const bank = {};            // name -> AudioBuffer
+let recOn = true, recAsked = null;
+function loadBank() {
+  if (recAsked) return recAsked;
+  if (!ctx || typeof fetch !== 'function' || typeof document === 'undefined') return Promise.resolve();
+  const c = ctx, names = Object.keys(REC), base = new URL('assets/sfx/', document.baseURI);   // not in the versioned folder
+  const meta = document.querySelector('meta[name="build"]'), v = meta && meta.content ? '?v=' + meta.content : '';
+  let i = 0;
+  const one = () => {
+    if (i >= names.length) return Promise.resolve();
+    const n = names[i++];
+    return fetch(new URL(n + '.mp3' + v, base))
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('sfx ' + r.status))))
+      .then((b) => new Promise((ok, no) => { c.decodeAudioData(b, ok, no); }))
+      .then((buf) => { bank[n] = buf; }, () => { /* keep the synth voice for this one */ })
+      .then(one);
+  };
+  return (recAsked = Promise.all([one(), one(), one(), one(), one(), one()]));
+}
+function recorded(S, buf) {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = S.p * rand(0.97, 1.03);      // a little variation keeps repeated ticks from sounding stamped
+  src.connect(S.out);
+  finish(S, src, [src], S.t, buf.duration / src.playbackRate.value);
+}
+
 function play(name, opts, bus, send) {
   if (!ctx) return;
   const d = Object.prototype.hasOwnProperty.call(SFX, name) ? SFX[name] : null;
@@ -454,7 +495,8 @@ function play(name, opts, bus, send) {
   active.length = k;
   if (k >= MAX_SOUNDS && !d.prio) return;                                              // voice cap
   lastT[name] = t;
-  const out = G(clamp(num(o.volume, 1), 0, 2) * d.v), nodes = [out];
+  const buf = recOn ? bank[name] : undefined;        // recorded take if it has loaded, else the synth voice
+  const out = G(clamp(num(o.volume, 1), 0, 2) * (buf ? REC[name] : d.v)), nodes = [out];
   let tail = out;
   if (d.pan && ctx.createStereoPanner) {
     const pn = ctx.createStereoPanner();
@@ -464,7 +506,7 @@ function play(name, opts, bus, send) {
   if (d.wet > 0) { const w = G(d.wet); chain(tail, w, send || sfxSend); nodes.push(w); }
   const S = { t, p: clamp(num(o.pitch, 1), 0.25, 4), out, n: 0, end: t,
     done: () => { for (const n of nodes) n.disconnect(); } };
-  d.fn(S);
+  if (buf) recorded(S, buf); else d.fn(S);
   if (S.n === 0) S.done(); else active.push(S.end);
 }
 const fire = (name, volume, pitch = 1) => play(name, { volume, pitch }, ambBus, ambSend);
@@ -732,6 +774,7 @@ export const audio = {
         if (!c) return;
         ctx = c;
         try { build(); } catch (e) { ctx = null; throw e; }
+        if (!injected) quiet(loadBank());
       }
       if (!injected && ctx.state !== 'running' && ctx.state !== 'closed') quiet(ctx.resume());
     } catch (e) { fail(e); }
@@ -746,6 +789,9 @@ export const audio = {
     set(musBus, vol.music); set(musSend, vol.music);
     set(ambBus, vol.ambience); set(ambSend, vol.ambience);
   },
+  // 'recorded' (default): the takes in assets/sfx. 'synth': the original synthesised voices.
+  setSoundSet(name) { recOn = name !== 'synth'; },
+  loadSamples() { try { return loadBank(); } catch (e) { fail(e); return Promise.resolve(); } },
   play(name, opts) { try { play(name, opts); } catch (e) { fail(e); } },
   setAmbience(p) {
     if (!p) return;

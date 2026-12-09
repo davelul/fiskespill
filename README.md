@@ -1,8 +1,9 @@
 # Saltwhistle
 
 A deep sea fishing adventure for the browser. Real 3D rendered as crisp,
-high-resolution pixel art from a 45° isometric camera. Every model, texture and
-sound is generated in code; there are no image or audio files.
+high-resolution pixel art from a 45° isometric camera. Every model and texture
+is generated in code, and so are the music and the ambience; the sound effects
+are short recorded-style clips with a synthesised set to fall back on.
 
 You start with a leaky dinghy and a bamboo pole in Saltwhistle Harbour. Catch
 fish, sell them, and work your way out through nine seas to the Abyssal Maw.
@@ -110,9 +111,10 @@ src/world/                zones and props, weather, the player's ship and physic
 src/game/                 state and economy, rod fishing, harpoon and monsters, nets
 src/ui/                   HUD, minigames, harbour menus, journal, icon set
 src/data/                 fish, ships, upgrades, crew, zones
-src/audio/                synthesised sound effects, ambience and music
+src/audio/                sound engine: sample playback, synthesised effects, ambience, music
 src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development
 vendor/                   three.js (MIT), PeerJS (MIT)
 assets/fonts/             Nunito and Bree Serif (SIL Open Font License)
+assets/sfx/               the 54 sound effects (see the README there)
 ```
