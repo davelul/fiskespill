@@ -174,7 +174,7 @@ export class Fx {
     const w = weather.wind;
     const wx = Math.sin(weather.windDir), wz = Math.cos(weather.windDir);
     this.streakTimer -= dt * (0.4 + w * 6);
-    if (this.streakTimer <= 0 && w > 0.2) {
+    if (this.streakTimer <= 0 && w > 0.6) {
       this.streakTimer = rand(0.4, 1.2);
       this.streaks.add({ x: cam.x + rand(-45, 45), z: cam.z + rand(-45, 45), len: rand(4, 9) * (0.6 + w), life: rand(0.9, 1.6), sp: 14 + w * 22 });
     }

@@ -89,7 +89,7 @@ host leaves, the crew is dissolved and everybody carries on alone.
   Surfaces are painted in the shader (roof tiles, cobbles, planks, brick,
   grass ...), lanterns throw dithered pools of light with long reflections on
   wet stone and water, windows glow and bloom at night, and the sea has
-  caustics, lacy foam, wakes around every hull and rain rings.
+  rolling waves lit by the sun, foam and wakes around every hull, and rain rings.
 - **Interface**: smooth type, its own line-icon set drawn in code, and a
   minimap and fishing meters that stay sharp on any screen.
 - **Harbour town** with a fish market, shipyard, tackle shop, tavern and

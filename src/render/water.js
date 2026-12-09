@@ -1,9 +1,11 @@
-// The sea: a mesh moved by Gerstner waves, so crests pinch and rise and troughs
-// widen, and painted like a cel: a few flat bands of colour with hard edges,
-// thin lines of froth on the sharpest crests, small glints on the sunlit faces.
-// One wave model is evaluated three times: on the GPU to shape the mesh, on the
-// GPU again per pixel to shade it, and in JS (Sea.height / Sea.sample /
-// Sea.drift) so that boats, buoys, foam and fish ride the swell the player sees.
+// The sea: a mesh moved by Gerstner waves that all run with the wind, so crests
+// pinch, rise and roll across the screen. It is one calm colour, and the only
+// thing painted on it is light: each wave is a shade brighter on the slope that
+// faces the sun and a shade darker on the slope behind, with a thin highlight
+// where the sunlit side is steepest. One wave model is evaluated three times:
+// on the GPU to shape the mesh, on the GPU again per pixel to light it, and in
+// JS (Sea.height / Sea.sample / Sea.drift) so that boats, buoys, foam and fish
+// ride the swell the player sees.
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff } from '../util.js';
@@ -28,23 +30,24 @@ export const WATER = {
   rideHigh: 0.6,          // 0 = a hull sits at the mean of the water under it, 1 = on the highest of it
 };
 
-// The sea is a sum of travelling waves, longest first. Lengths and headings share no common measure, so the
+// The sea is a sum of travelling waves, longest first, all running within a few degrees of the wind so that a
+// crest can be followed by eye as it rolls in and passes under the boat. Lengths share no common measure, so the
 // pattern does not come round again. Each has a share of the sea state's amplitude and an amplitude of its own
-// that it keeps in any weather: even a calm sea rolls.
+// that it keeps in any weather: even a calm sea rolls. The 14 m and 9 m waves are the ridges the eye follows.
 const WAVE_DEFS = [   // wavelength (m), share of the sea state, amplitude it always has (m), heading off the wind (rad)
-  { len: 37.3, share: 0.3, floor: 0.1, off: 0.0 },
-  { len: 22.7, share: 0.24, floor: 0.07, off: 0.58 },
-  { len: 13.9, share: 0.18, floor: 0.05, off: -0.76 },
-  { len: 8.9, share: 0.13, floor: 0.035, off: 1.21 },
-  { len: 5.9, share: 0.09, floor: 0.022, off: -0.37 },
-  { len: 4.1, share: 0.06, floor: 0.013, off: -1.52 },
+  { len: 37.3, share: 0.26, floor: 0.09, off: 0.0 },
+  { len: 22.7, share: 0.26, floor: 0.075, off: 0.19 },
+  { len: 13.9, share: 0.25, floor: 0.07, off: -0.16 },
+  { len: 8.9, share: 0.14, floor: 0.035, off: 0.31 },
+  { len: 5.9, share: 0.06, floor: 0.014, off: -0.27 },
+  { len: 4.1, share: 0.03, floor: 0.006, off: 0.44 },
 ];
 // Two slow fields, the same here and in the shader, keep the sea from looking ruled: one bends the crest lines,
 // one makes the waves run higher in some patches than in others.
 const WARP = 2.4;
 const warpX = (x, z) => x + WARP * (Math.sin(z * 0.047 + 1.3) + 0.6 * Math.sin(x * 0.031 - z * 0.019 + 4.1));
 const warpZ = (x, z) => z + WARP * (Math.sin(x * 0.041 + 2.7) + 0.6 * Math.sin(z * 0.029 + x * 0.023 + 0.6));
-const GAIN = 0.34;
+const GAIN = 0.25;
 const swellGain = (x, z, t) => 1 + GAIN * Math.sin(x * 0.021 + z * 0.013 + t * 0.07) * Math.sin(-x * 0.011 + z * 0.017 + 1.7);
 
 // The wave model in GLSL.
@@ -186,30 +189,19 @@ void main() {
   vec3 N = normalize(cross(tz, tx));
   float fold = 1.0 - (tx.x * tz.z - tx.z * tz.x);                    // 0 on open water, towards 1 where a crest is drawn thin
   float hS = P.y / max(uHrms, 0.02);                                 // height, in the sea's own measure: troughs -, crests +
-  float fS = clamp(dot(N.xz / max(N.y, 0.3), normalize(uSunDir.xz + vec2(1e-4))) / max(uSteep, 0.003), -2.6, 2.6);   // faces leaning to the sun +
+  // The light that models the waves comes from the sun's side, turned part of the way to lie across the crests,
+  // so every ridge has a lit slope and a shaded slope at any hour.
+  vec2 L = normalize(normalize(uSunDir.xz + vec2(1e-4)) * 0.6 - uWind);
+  float fS = clamp(dot(N.xz / max(N.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);   // lean to the light, in the sea's own measure
 
-  // --- ripples: drifting, swirling patches that ride on the water and tear the wave bands into pieces ---
-  vec2 rq = vP0 + uWind * uTime * 0.3;
-  rq = vec2(dot(rq, vec2(uWind.y, -uWind.x)) * 0.6, dot(rq, uWind));   // drawn out along the crests, as wave faces are
-  vec2 sw = vec2(sN(rq * 0.11 + vec2(uTime * 0.05, 3.0)), sN(rq * 0.11 + vec2(11.0, -uTime * 0.04))) - 0.5;
-  float rip = sN(rq * 0.21 + sw * 2.6) * 0.5 + sN(rq * 0.53 - sw * 1.7 + vec2(-uTime * 0.1, uTime * 0.07)) * 0.32
-            + sN(rq * 1.37 + sw * 1.1 + vec2(uTime * 0.16, uTime * 0.12)) * 0.18 - 0.5;
-
-  // --- cel shading: three flat bands. Dark in the troughs, the sea's own blue, bright on the sunlit rising faces ---
-  float tone = 0.5 + 0.15 * hS + 0.2 * fS + 0.42 * rip;
-  float b1 = edge(0.39, tone), b2 = edge(0.64, tone);
-  float toneQ = (b1 + b2) * 0.5;
-  vec3 col = mix(mix(uDeep, uMid, b1), uLight, b2);
-  // the top of a crest is a line: where the water stops rising along the wind. It is drawn a few centimetres wide,
-  // and only where the crest is pinched sharp, so the sea carries short bright strokes and never a blob.
-  float tear = sN(p * 0.7 + vec2(uTime * 0.13, -uTime * 0.09));
-  float gw = dot(vec2(tx.y, tz.y), uWind);
-  float ridgePx = abs(gw) / max(length(vec2(dFdx(gw), dFdy(gw))), 1e-6);
-  float lineW = max(1.0, 0.06 / uPix);
-  float ridge = 1.0 - smoothstep(lineW - 0.6, lineW + 0.6, ridgePx);
-  float ridgeWide = 1.0 - smoothstep(lineW * 1.8 - 0.6, lineW * 1.8 + 0.6, ridgePx);
-  float pinch = fold + (tear - 0.5) * 0.1;
-  col = mix(col, mix(uLight, uFoam, 0.45), ridge * edge(0.27, pinch));
+  // --- one calm colour; a shade brighter on the slope facing the light, a shade darker on the slope behind ---
+  float lit = edge(0.6, fS), shade = 1.0 - edge(-0.6, fS);
+  float toneQ = (1.0 - shade + lit) * 0.5;
+  vec3 col = mix(mix(uMid, uLight, 0.42 * lit), uDeep, 0.4 * shade);
+  // where the lit slope is steepest, just under a crest, it catches the sun: a thin, clean highlight
+  float storm = clamp((uAmp - 0.15) / 1.7, 0.0, 1.0);
+  float glint = edge(1.05, fS) * edge(mix(0.33, 0.24, storm), fold);   // pinched hard, and leaning to the light: the lit lip of a crest
+  col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
 
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
@@ -255,21 +247,10 @@ void main() {
     }
   }
 
-  // --- whitecaps: thin torn lines of froth where a crest is pinched hardest; none in a calm ---
+  // --- foam: only where water meets something. A breaker carries one clean line along its top ---
   float fn = fbm(p * 0.33 + uWind * uTime * 0.15);
-  float storm = clamp((uAmp - 0.15) / 1.7, 0.0, 1.0);
   float rim = 0.0;
-  float foam = ridgeWide * edge(mix(0.4, 0.27, storm), pinch) * step(0.3, tear + storm * 0.2) * smoothstep(0.1, 0.24, uAmp);
-  // a breaker carries one long line of it along its top
-  foam = max(foam, edge(0.95, pkE) * step(0.3, tear));
-  // spindrift: thin torn streaks of foam lying along the wind in a gale
-  vec2 wr = vec2(dot(p, vec2(uWind.y, -uWind.x)), dot(p, uWind));
-  float gale = smoothstep(0.9, 2.4, uAmp);
-  float sline = sN(vec2(wr.x * 2.3, wr.y * 0.11 - uTime * 0.3));
-  float patchy = step(0.52, sN(wr * vec2(0.16, 0.07) + uTime * 0.03));
-  float streak = step(0.72 - 0.06 * gale, sline) * patchy * step(0.38, sN(wr * vec2(1.2, 0.9) - uTime * 0.2));
-  rim = max(rim, streak * gale * 0.9);
-  foam = max(foam, step(0.8 - 0.05 * gale, sline) * patchy * gale * lace(p * 1.7, uTime) * step(-0.3, hS));
+  float foam = edge(0.95, pkE);
   rim = max(rim, shoreRim * 0.8);
   foam = max(foam, step(0.5, shore) * lace(p * 1.3, uTime * 1.4));
 
@@ -336,18 +317,6 @@ void main() {
     foam = max(foam, sp * 0.8);
   }
 
-  // --- sunlight: small hard glints that wink on the brightest faces and ride along with the water ---
-  if (uSparkle > 0.01) {
-    vec2 gp = vec2(vP0.x - vP0.y, (vP0.x + vP0.y) * 0.62) * 0.7071 / 1.15;   // cells square on the screen
-    vec2 gc = floor(gp), gf = fract(gp) - 0.5;
-    float gh = sH(gc);
-    float wink = 1.0 - abs(fract(uTime * 0.55 + gh * 13.0) * 2.0 - 1.0);       // each swells and shrinks in its own time
-    vec2 gd = abs(gf - (vec2(sH(gc + 3.3), sH(gc + 7.1)) - 0.5) * 0.55) * 1.15;
-    float sz = (0.1 + 0.16 * sH(gc + 1.9)) * smoothstep(0.25, 0.8, wink);
-    float star = step(sqrt(gd.x) + sqrt(gd.y), sqrt(max(sz, 1e-4)));          // a four-pointed spark
-    col = mix(col, uFoam, star * step(0.7, tone) * step(0.45, gh) * min(1.0, uSparkle) * (1.0 - clamp(foam, 0.0, 1.0)));
-  }
-
   // --- bioluminescence (deep zones at night) ---
   if (uGlow > 0.01) {
     float g = step(0.86, sN(p * 0.5 + uTime * 0.2)) * step(0.5, 0.3 + hS * 0.12 + fn * 0.5);
@@ -357,12 +326,12 @@ void main() {
 
   // --- lighting ---
   float shadow = getShadowMask();
-  float cloud = smoothstep(0.5, 0.53, fbm(p * 0.011 + uWind * uTime * 0.012 + 40.0)) * uCloud;   // cloud shadows have an edge too
+  float cloud = smoothstep(0.42, 0.62, fbm(p * 0.011 + uWind * uTime * 0.012 + 40.0)) * uCloud;
   vec3 wpos = vec3(vWorld.x, 0.0, vWorld.z);
   vec3 lamp = lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8;
   float ndl = clamp(normalize(uSunDir).y, 0.0, 1.0);                // one light for the whole sea: the bands stay flat
-  vec3 lit = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
-  col *= lit;
+  vec3 light = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
+  col *= light;
   col = mix(col, uFoam * (uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp), clamp(foam, 0.0, 1.0));
 
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
@@ -516,7 +485,7 @@ export class Sea {
       u.uWaveB.value[i].set(w.a, 0, 0, 0);
     });
     u.uHrms.value = Math.sqrt(hsq / 2);          // how high the sea stands, and how steep, so shading reads the same in any weather
-    u.uSteep.value = Math.sqrt(steep / 4);
+    u.uSteep.value = Math.sqrt(steep / 2);
     // Water moves sideways into each crest. A gentle sea is given far more of that than it would have, so its
     // crests still stand up to be seen; the sharpness stays below 1, where the surface would fold over itself.
     this.pinch = clamp(WATER.crestSharpness, 0, 0.9) / Math.max(0.01, steepSum);

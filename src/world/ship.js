@@ -140,8 +140,8 @@ export class PlayerShip {
     const tgtY = lerp(mean, hTop, WATER.rideHigh) + 0.03;
     const stiff = WATER.buoyancyStiffness / (0.6 + this.mass * 0.25), dampK = WATER.buoyancyDamping;
     this.vy += ((tgtY - this.y) * stiff - this.vy * dampK) * dt; this.y += this.vy * dt;
-    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) * 1.15 - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
-    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) * 1.15 + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
+    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
+    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
     this.vPitch += ((tgtPitch - this.pitch) * stiff - this.vPitch * dampK) * dt; this.pitch += this.vPitch * dt;
     this.vRoll += ((tgtRoll - this.roll) * stiff * 1.2 - this.vRoll * dampK) * dt; this.roll += this.vRoll * dt;
     // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
