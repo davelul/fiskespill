@@ -5,8 +5,10 @@ high-resolution pixel art from a 45° isometric camera. Every model and texture
 is generated in code. The sound effects, the ambience and the music are
 recorded-style clips, with a set synthesised in code to fall back on.
 
-You start with a leaky dinghy and a bamboo pole in Saltwhistle Harbour. Catch
-fish, sell them, and work your way out through nine seas to the Abyssal Maw.
+The mail boat leaves you on the quay of Saltwhistle, a harbour town with empty
+nets and boarded-up shops. You start on foot with a borrowed bamboo pole, earn
+a leaky dinghy, and bring the town back to life one job at a time, before
+working your way out through nine seas to the Abyssal Maw.
 
 ## Play it online
 
@@ -32,14 +34,16 @@ built for desktop with keyboard and mouse.
 
 | Key | Action |
 | --- | --- |
-| `W` `A` `S` `D` / arrows | Steer the boat, or walk when you are on deck |
+| `W` `A` `S` `D` / arrows | Walk around town, steer the boat, or walk the deck |
 | `Space` / left mouse | Get the rod out, cast (hold and release), hook, reel |
 | Mouse | Aim the cast and the harpoon |
 | `A` / `D` | Counter the fish when it jerks sideways while reeling |
 | `F` | Leave the helm and walk the deck / take the helm again |
 | `2` | Harpoon (hold `Space` to charge, release to fire) |
 | `N` | Put the net out / haul it in |
-| `E` | Dock at the harbour pier |
+| `E` | Talk to people, open shop doors, pick things up, board your boat, dock at the pier |
+| `Space` / `E` / click | Next line in a conversation (`Esc` skips it) |
+| `R` | Put the rod away when fishing from the pier |
 | `J` | Fishing journal |
 | `Tab` | Look in the hold |
 | Mouse wheel | Zoom |
@@ -97,8 +101,15 @@ host leaves, the crew is dissolved and everybody carries on alone.
   the quay cat, crabs, pigeons, butterflies, fireflies and a child with a kite. All decoration, no rules.
 - **Interface**: smooth type, its own line-icon set drawn in code, and a
   minimap and fishing meters that stay sharp on any screen.
-- **Harbour town** with a fish market, shipyard, tackle shop, tavern and
-  harbourmaster (standing orders and survey bounties).
+- **A story told in quests** (`src/data/story.js`, `src/game/quests.js`): the
+  first chapter, *Empty Nets*, is seven quests long. Talk to the townsfolk,
+  fish for supper from the pier, patch up a dinghy, and light the quay lamps.
+  A tracker and a marker on the minimap show where to go next.
+- **Harbour town on foot**: walk the quays, piers, streets and the hill, and
+  step up to each door: fish market, shipyard, tackle shop, tavern and
+  harbour office (standing orders and survey bounties). The shops open as the
+  story goes on, and the town gets livelier with it. You carry your catch
+  ashore in a basket.
 - Being wrecked is mild: you are towed home, lose half the catch on board and
   pay for repairs. Progress is never lost.
 - The game saves automatically in the browser. Export and import a save code
@@ -112,10 +123,11 @@ src/main.js               game loop, input, modes
 src/render/               pixel pipeline and bloom, surface and lantern shaders,
                           water shader, particles, model builder
 src/models/               boats, upgrade parts, fish, characters, harbour, props
-src/world/                zones and props, weather, the player's ship and physics
-src/game/                 state and economy, rod fishing, harpoon and monsters, nets
-src/ui/                   HUD, minigames, harbour menus, journal, icon set
-src/data/                 fish, ships, upgrades, crew, zones
+src/world/                zones and props, weather, the player's ship and physics,
+                          walking around town
+src/game/                 state and economy, quests, rod fishing, harpoon and monsters, nets
+src/ui/                   HUD, dialogue, minigames, shop panels, journal, icon set
+src/data/                 fish, ships, upgrades, crew, zones, story (people and quests)
 src/audio/                sound engine: sample playback, synthesised effects, ambience, music
 src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development

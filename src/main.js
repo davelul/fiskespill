@@ -490,7 +490,7 @@ class Game {
       }
       this.town.update(dt, input, this.time);
       this.quests.update();
-      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind });
+      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore });
       this.life.update(dt, this.time);
     }
     this.dialogue.update(dtReal);

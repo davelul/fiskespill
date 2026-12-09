@@ -26,8 +26,13 @@ const ci = (v, o) => Math.floor((v - o) / CELL);
 
 // A solid-colour copy of a figure that only shows where something stands in
 // front of it, so you never lose yourself behind a house.
-function addSilhouette(group, color = 0x1b2c44) {
+function addSilhouette(group, color = 0xfff1c9) {
   const mat = new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false, toneMapped: false, fog: false });
+  // every other pixel, so the wall still shows through and it reads on dark and light alike
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\n  if (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;');
+  };
   const list = [];
   group.traverse((o) => { if (o.isMesh) list.push(o); });
   for (const m of list) {

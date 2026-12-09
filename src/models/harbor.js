@@ -1477,7 +1477,7 @@ export function buildHarbor() {
 
     const bk = clamp((night - 0.3) / 0.35, 0, 1);
     beam.visible = bk > 0;
-    if (bk > 0) { beam.rotation.y = t * 0.55; beamMat.opacity = 0.1 * bk; }
+    if (bk > 0) { beam.rotation.y = t * 0.55; beamMat.opacity = (env?.ashore ? 0.035 : 0.1) * bk; }   // softer when it sweeps right over your head
   }
 
   // ------------------------------------------------------------------------

@@ -114,7 +114,7 @@ class Ghost {
 
   update(dt, now, slot) {
     const g = this.g, sea = g.sea, st = this.st;
-    if (!st || !this.model) { this.group.visible = false; this.tag.classList.add('hidden'); this.hull.on = 0; return; }
+    if (!st || !this.model || st.nb) { this.group.visible = false; this.tag.classList.add('hidden'); this.hull.on = 0; return; }   // (nb: a friend who has no boat yet is somewhere in town)
     // --- where the boat is, a moment ago, between two reports ---
     const rt = now - DELAY, sn = this.snaps;
     let a = sn[0], b = sn[0];
@@ -495,7 +495,7 @@ export class Coop {
       this._send({
         t: 's', x: r2(ship.x), z: r2(ship.z), h: r3(ship.heading), v: r2(ship.speed), md: g.mode !== 'sea' ? 1 : 0,
         px: r2(pl.x), pz: r2(pl.z), pf: r3(pl.face), po: pl.curPose || 'idle',
-        fs, bx: r2(bob.x), bz: r2(bob.z), sk: g.sinking ? 1 : 0,
+        fs, bx: r2(bob.x), bz: r2(bob.z), sk: g.sinking ? 1 : 0, nb: G.s.boat ? 0 : 1,
       });
       const key = JSON.stringify(this._info());
       if (key !== this.infoKey) { this.infoKey = key; this._send({ t: 'me', info: this._info() }); }

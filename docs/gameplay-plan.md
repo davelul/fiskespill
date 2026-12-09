@@ -222,6 +222,21 @@ Hver milepæl er spillbar og legges ut for seg.
 
 Milepæl 1 er den største, fordi resten bygger på den.
 
+### Status
+
+**Milepæl 1 er lagt ut.** Det som er med: samtaler med portrett, oppdragssystem med sporing og markør på
+minikartet, gå i land over hele øya, bryggefiske, butikker man går bort til (åpner etter hvert), kurv i
+hånden når man bærer fangst, by-trinn 0 og 1 (lykter, folk og stengte dører), ny lagring (gamle lagringer
+er nullstilt) og oppdrag 1–7.
+
+Utsatt til senere milepæler:
+
+- Oppdragene følger hver spillers egen lagring. At historien styres av verten kommer med «sammen på én båt» i milepæl 3.
+- Venner til fots vises ikke for hverandre ennå, bare skipene.
+- Kurven rommer like mye som lasterommet. Flere turer, kjerre og kran kommer med større skip.
+- By-trinnene endrer foreløpig lykter, folk og skilt på dørene, ikke selve husene.
+- Ingen nye lyder og ingen stemmer.
+
 ## 8. Risiko
 
 - **Byen i trinn.** Havna er i dag én sammenslått modell. Den må deles opp så deler kan skjules og legges til.
