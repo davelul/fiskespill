@@ -14,6 +14,6 @@ export const CREW_BY_ID = Object.fromEntries(CREW_ROLES.map((c) => [c.id, c]));
 export const MAX_CREW_LEVEL = 5;
 export const trainCost = (role, level) => Math.round((CREW_BY_ID[role].base * Math.pow(2.8, level - 1)) / 10) * 10; // cost to reach `level`
 
-const FIRST = ['Astrid', 'Bjørn', 'Mabel', 'Olaf', 'Pearl', 'Finn', 'Greta', 'Hank', 'Ingrid', 'Jonah', 'Kari', 'Leif', 'Marlow', 'Nell', 'Odd', 'Pip', 'Runa', 'Sven', 'Tilda', 'Ulf', 'Wren', 'Ysolde', 'Cormac', 'Dot', 'Edda', 'Barnaby', 'Sigrid', 'Torvald', 'Maren', 'Old Tom'];
-const LAST = ['Saltbeard', 'Fairweather', 'Netmender', 'Cod', 'Brine', 'Driftwood', 'Halvorsen', 'Barnacle', 'Gullsworth', 'Tidewell', 'Anchorson', 'Mackerel', 'Stormborn', 'Kelpie', 'Hook', 'Reef', 'Lindqvist', 'Squall', 'Seaworthy', 'Pike'];
+const FIRST = ['Alice', 'Barnaby', 'Mabel', 'Oscar', 'Pearl', 'Finn', 'Hattie', 'Hank', 'Ivy', 'Jonah', 'Kitty', 'Lewis', 'Marlow', 'Nell', 'Ned', 'Pip', 'Ruth', 'Sam', 'Tilda', 'Walt', 'Wren', 'Edith', 'Cormac', 'Dot', 'Ada', 'Amos', 'Sadie', 'Toby', 'Meg', 'Old Tom'];
+const LAST = ['Saltbeard', 'Fairweather', 'Netmender', 'Cod', 'Brine', 'Driftwood', 'Harrow', 'Barnacle', 'Gullsworth', 'Tidewell', 'Anchorson', 'Mackerel', 'Stormborn', 'Kelpie', 'Hook', 'Reef', 'Lindqvist', 'Squall', 'Seaworthy', 'Pike'];
 export const crewName = (rnd = Math.random) => FIRST[Math.floor(rnd() * FIRST.length)] + ' ' + LAST[Math.floor(rnd() * LAST.length)];

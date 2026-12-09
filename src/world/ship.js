@@ -2,7 +2,7 @@
 // and the little people walking around on deck.
 
 import * as THREE from 'three';
-import { buildBoat, waveFlag } from '../models/boat.js';
+import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel } from '../game/state.js';
@@ -248,11 +248,17 @@ export class PlayerShip {
       for (const e of parts.smoke) { this.toWorld(e.x, e.y, e.z, _v); this.fx.smokeAt(_v.x, _v.y, _v.z, e.kind, -fx_ * this.speed * 0.2 + Math.sin(weather.windDir) * weather.wind * 2, -fz_ * this.speed * 0.2 + Math.cos(weather.windDir) * weather.wind * 2); }
     }
     if (parts.oars) {
-      this.oarPh = (this.oarPh ?? 0) + dt * (1.2 + sp * 0.5) * (sp > 0.25 || Math.abs(this.throttle) > 0.1 ? 1 : 0);
-      const ph = this.oarPh * 3.2, a = Math.abs(this.throttle) > 0.05 || sp > 0.3 ? 1 : 0;
-      for (const o of parts.oars) { o.rotation.y = Math.sin(ph) * 0.5 * a * o.userData.side * (this.throttle < 0 ? -1 : 1); o.rotation.z = (Math.cos(ph) * 0.18 * a + 0.05) * o.userData.side; }
-      if (a && Math.sin(ph) > 0.95 && !this._oarSplashed) { this._oarSplashed = true; for (const sg of [1, -1]) this.fx.splash(this.x + px_ * sg * (this.B / 2 + 1.6), 0.1, this.z + pz_ * sg * (this.B / 2 + 1.6), 3, 1.2); audio.play('splash', { volume: 0.25, pitch: 1.3 }); }
-      if (Math.sin(ph) < 0) this._oarSplashed = false;
+      const pull = Math.abs(this.throttle) > 0.05 || sp > 0.3 ? 1 : Math.abs(this.rudder) > 0.1 ? 0.7 : 0;
+      this.oarOn = damp(this.oarOn ?? 0, pull, 6, dt);
+      if (pull) this.oarPh = (this.oarPh ?? 0) + dt * (2.5 + sp * 0.45) * (this.throttle < -0.05 ? -1 : 1);
+      strokeOars(parts.oars, this.oarPh ?? 0, this.oarOn, this.rudder);
+      // a small splash as the blades take the water
+      const cyc = Math.floor(((this.oarPh ?? 0) - 0.25) / (Math.PI * 2));
+      if (pull && cyc !== this._oarCyc) {
+        for (const o of parts.oars) { const sg = o.userData.side; this.toWorld(o.position.x + sg * 1.6, 0, o.position.z + 1.1 * (this.throttle < -0.05 ? -1 : 1), _v); this.fx.splash(_v.x, this.sea.height(_v.x, _v.z) + 0.05, _v.z, 3, 1.2); this.fx.ringAt(_v.x, _v.z, 0.6, 0.8); }
+        audio.play('splash', { volume: 0.22, pitch: rand(1.2, 1.4) });
+      }
+      this._oarCyc = cyc;
     }
     if (parts.radar) parts.radar.rotation.y += dt * 2.4;
     if (parts.flag) waveFlag(parts.flag, t, angDiff(this.heading, weather.windDir), clamp(weather.wind + sp * 0.03, 0.1, 1));
@@ -292,8 +298,8 @@ export class PlayerShip {
       else { const v = Math.min(d, 4.2 * dt); pl.x += (dx / d) * v; pl.z += (dz / d) * v; pl.face = Math.atan2(dx, dz); moving = true; }
       pose = 'walk';
     } else if (pl.mode === 'helm') {
-      pose = this.lay.seated ? (sp > 0.3 || Math.abs(this.throttle) > 0.1 ? 'row' : 'sit') : 'steer';
-      if (G.s.up.engine > 0 && this.lay.seated) pose = 'sit';
+      pose = this.model.parts.oars ? 'row' : this.lay.seated ? 'sit' : 'steer';
+      ch.stroke = this.oarPh ?? 0; ch.strokeAmp = this.oarOn ?? 0;
     }
     if (pl.mode === 'busy' || pl.mode === 'helm' && pl.poseOverride) pose = pl.poseOverride ?? pl.pose;
     if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.28; audio.play('step', { volume: 0.25 }); } }

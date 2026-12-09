@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { makeTransport, makeCode, cleanCode } from './transport.js';
-import { buildBoat, waveFlag } from '../models/boat.js';
+import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { buildFish, buildFishShadow, animateFish } from '../models/fishmodel.js';
@@ -150,6 +150,7 @@ class Ghost {
     const deck = this.model.deck, ch = this.char;
     ch.group.position.set(lerp(a.px, b.px, Math.min(1, k)), deck.y, lerp(a.pz, b.pz, Math.min(1, k)));
     ch.group.rotation.y = st.pf;
+    ch.stroke = this.oarPh; ch.strokeAmp = this.oarOn ?? 0;
     ch.animate(dt, st.po || 'idle', 1 + Math.abs(sp) * 0.06);
     for (const c of this.crew) c.animate(dt, 'idle');
     this.rod.visible = !!st.fs;
@@ -157,9 +158,10 @@ class Ghost {
     // --- fittings that move ---
     const parts = this.model.parts, asp = Math.abs(sp);
     if (parts.oars) {
-      this.oarPh += dt * (1.2 + asp * 0.5) * (asp > 0.25 ? 1 : 0);
-      const ph = this.oarPh * 3.2, on = asp > 0.3 ? 1 : 0;
-      for (const o of parts.oars) { o.rotation.y = Math.sin(ph) * 0.5 * on * o.userData.side * (sp < 0 ? -1 : 1); o.rotation.z = (Math.cos(ph) * 0.18 * on + 0.05) * o.userData.side; }
+      const pull = asp > 0.3 ? 1 : 0;
+      this.oarOn = damp(this.oarOn ?? 0, pull, 6, dt);
+      if (pull) this.oarPh += dt * (2.5 + asp * 0.45) * (sp < 0 ? -1 : 1);
+      strokeOars(parts.oars, this.oarPh, this.oarOn, 0);
     }
     if (parts.radar) parts.radar.rotation.y += dt * 2.4;
     const w = g.weather;

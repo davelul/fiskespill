@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Builder, disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
-import { buildBoat, waveFlag } from '../models/boat.js';
+import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { SHIP_BY_ID } from '../data/ships.js';
@@ -654,7 +654,7 @@ export class Life {
       // crew, oars, flag, smoke, wake
       b.ch.animate(dt, b.pose, 1);
       const parts = b.model.parts;
-      if (parts.oars) { b.oar += dt * 3.2 * 1.6; for (const o of parts.oars) { o.rotation.y = Math.sin(b.oar) * 0.5 * o.userData.side; o.rotation.z = (Math.cos(b.oar) * 0.18 + 0.05) * o.userData.side; } }
+      if (parts.oars) { b.oar += dt * (2.5 + b.v * 0.45); strokeOars(parts.oars, b.oar, 1, 0); b.ch.stroke = b.oar; }
       if (parts.flag) waveFlag(parts.flag, t + b.ph, angDiff(b.h, c.windDir), clamp(c.wind + b.v * 0.03, 0.1, 1));
       if (parts.radar) parts.radar.rotation.y += dt * 2.4;
       b.fxT -= dt;

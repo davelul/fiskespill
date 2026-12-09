@@ -75,7 +75,10 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     let aL = 0, aR = 0, lL = 0, lR = 0, bob = 0, lean = 0, aLz = 0, aRz = 0, hy = 0;
     switch (pose) {
       case 'walk': aL = s * 0.7; aR = -s * 0.7; lL = -s * 0.75; lR = s * 0.75; bob = Math.abs(c) * 0.05; break;
-      case 'row': aL = aR = -1.0 + s * 0.55; lean = -c * 0.22; lL = lR = -1.35; bob = -0.38; break;
+      case 'row': {   // ch.stroke is the oars' own phase when someone drives them: reach at the catch, lean back through the pull
+        const sw = Math.cos(ch.stroke ?? p) * (ch.strokeAmp ?? 1);
+        aL = aR = -0.95 - 0.45 * sw; lean = 0.05 + 0.3 * sw; lL = lR = -1.35 + 0.12 * sw; bob = -0.38; break;
+      }
       case 'sit': lL = lR = -1.35; bob = -0.38; aL = aR = -0.3; break;
       case 'steer': aL = -1.15 + s * 0.08; aR = -1.15 - s * 0.08; break;
       case 'cast': aR = -2.6; aL = -0.4; lean = -0.12; break;

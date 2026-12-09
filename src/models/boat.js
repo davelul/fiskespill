@@ -523,7 +523,13 @@ export function buildBoat(ship, up = {}) {
   const parts = ctx.parts;
 
   // --- animated parts ---
-  if ((up.engine ?? 0) === 0) parts.oars = addOars(group, ship, st, deckY);
+  if ((up.engine ?? 0) === 0) {
+    parts.oars = addOars(group, ship, st, deckY);
+    // whoever rows sits on the thwart just forward of the rowlocks, back to the bow, hands on the looms
+    const oz = parts.oars[0].position.z;
+    lay.helm = { x: 0, z: oz + 0.5, face: Math.PI };
+    lay.rowing = true;
+  }
   if (parts.radarAt) {
     const rb = new Builder();
     rb.box(0, 0, 0, 1.5 * k, 0.12 * k, 0.22 * k, 0xf2f2ee); rb.box(0, 0.12 * k, 0, 1.5 * k, 0.03, 0.05, 0xe8502e);
@@ -581,6 +587,18 @@ function addOars(group, ship, st, deckY) {
     group.add(new Builder().box(sg * a.hb, a.sheer, a.z, 0.1, 0.12, 0.1, 0x3b3f45).mesh());
   }
   return oars;
+}
+
+// One stroke of the oars. ph runs 0..2π: the blades take the water forward (the catch), are pulled aft through
+// it, lift out, and swing forward again in the air. `on` fades the stroke in and out; `turn` (+ = to port)
+// makes the oar on the inside of the turn do less.
+export function strokeOars(oars, ph, on = 1, turn = 0) {
+  const sweep = Math.cos(ph), dip = Math.sin(ph);
+  for (const o of oars) {
+    const sg = o.userData.side, k = on * Math.min(1, Math.max(0.25, 1 - Math.max(0, turn * sg) * 0.75));
+    o.rotation.y = -sg * 0.6 * sweep * k;
+    o.rotation.z = sg * (0.05 - 0.2 * dip * k);
+  }
 }
 
 export function makeFlag(w, h, col, col2) {
