@@ -133,6 +133,11 @@ uniform vec3 uSunDir;
 uniform vec3 uSunCol;
 uniform vec3 uAmbient;
 uniform vec2 uWind;
+// Patterns that run with the wind (ripples, whitecaps, cloud shadows) are drawn in the wind's own frame:
+// uWF.xy is the wind, uWF.zw an offset kept so that turning the wind turns them about the view, not about the
+// world's origin far away (which made them race). uDrift is how far the wind has carried things so far.
+uniform vec4 uWF;
+uniform vec2 uDrift;
 uniform float uRain;
 uniform float uCloud;
 uniform float uGlow;
@@ -251,36 +256,37 @@ void main() {
   float sAny = step(0.5, uStyle);
   float sMid = step(3.5, uStyle);                          // 4, 5
   float sLook2 = step(1.5, uStyle) * step(uStyle, 2.5) + sMid;   // looks built on 2's glitter and foam counts
-  vec2 wd = normalize(uWind + vec2(1e-4));
+  vec2 wd = uWF.xy;
+  vec2 pw = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uWF.zw;    // along the wind, across it
   vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
   if (sAny > 0.5) {
     float rs = mix(1.0, 0.3, sMid);                        // ripple speed
-    vec2 rp = p + wd * uTime * 0.7 * rs;
-    vec2 ra = vec2(dot(rp, wd) * 0.7, dot(rp, vec2(-wd.y, wd.x)) * 1.2);     // ripples run across the wind
+    vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
     float e = 0.18;
     float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
     vec2 g1 = vec2(rx - r0, rz - r0) / e;
-    vec2 rb = rp * 2.3 - wd * uTime * 0.9 * rs + 11.0;
+    vec2 rb = pw * 2.3 + vec2(uTime * 0.71 * rs, 0.0) + 11.0;
     float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
     vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
-    vec2 gl = vec2(g1.x * wd.x - g1.y * wd.y, g1.x * wd.y + g1.y * wd.x);      // back to world axes (roughly)
-    vec2 gr = (gl * 0.07 + g2 * 0.02) * (1.0 + uTune.w);
+    vec2 gw = g1 * 0.07 + g2 * 0.02;
+    vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);      // back to world axes (roughly)
+    vec2 gr = gl * (1.0 + uTune.w);
     Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
-    patchy = fbm(p * 0.016 + wd * uTime * 0.008 + 3.0);
+    patchy = fbm(p * 0.016 + uDrift * 0.008 + 3.0);
     // glitter: tiny facets tipped hard toward the light flash white
     float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
     vec3 gs = cellSteps(uPix * 1.5, 0.05);
     spark = glitterAt(p, gs.x, fl, storm, sMid, sLook2);
     if (gs.z > 0.001) spark = mix(spark, glitterAt(p, gs.y, fl, storm, sMid, sLook2), gs.z);
     // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
-    vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
+    vec2 cq = vec2(pw.x * 0.3, pw.y * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
     float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y;
     // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-5 let each patch breathe slowly
     float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
     float capA = step(th, cn + lift);
     float capB = step(th + 0.035, cn + lift);
-    cap = capA * mix(0.55, 1.0, capB) * lace(p * 1.4 + wd * uTime * mix(0.2, 0.06, sMid), uTime * mix(0.5, 0.12, sMid));
+    cap = capA * mix(0.55, 1.0, capB) * lace(pw * 1.4 + vec2(uTime * mix(0.2, 0.06, sMid), 0.0), uTime * mix(0.5, 0.12, sMid));
   }
   if (sOcean > 0.5) {
     vec3 V = normalize(cameraPosition - vWorld);
@@ -347,7 +353,7 @@ void main() {
   }
 
   // --- foam: only where water meets something. A breaker carries one clean line along its top ---
-  float fn = fbm(p * 0.33 + uWind * uTime * 0.15);
+  float fn = fbm(p * 0.33 + uDrift * 0.15);
   float rim = 0.0;
   float foam = edge(0.95, pkE);
   rim = max(rim, shoreRim * 0.8);
@@ -456,7 +462,7 @@ void main() {
 
   // --- lighting ---
   float shadow = getShadowMask();
-  float cloud = smoothstep(0.42, 0.62, fbm(p * 0.011 + uWind * uTime * 0.012 + 40.0)) * uCloud;
+  float cloud = smoothstep(0.42, 0.62, fbm(p * 0.011 + uDrift * 0.012 + 40.0)) * uCloud;
   vec3 wpos = vec3(vWorld.x, 0.0, vWorld.z);
   vec3 lamp = lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8;
   float ndl = clamp(normalize(uSunDir).y, 0.0, 1.0);                // one light for the whole sea: the bands stay flat
@@ -613,6 +619,7 @@ export class Sea {
         uSunCol: { value: new THREE.Color(0xffffff) },
         uAmbient: { value: new THREE.Color(0x666666) },
         uWind: { value: new THREE.Vector2(1, 0) },
+        uWF: { value: new THREE.Vector4(1, 0, 0, 0) }, uDrift: { value: new THREE.Vector2(0, 0) },
         uRain: { value: 0 }, uCloud: { value: 0 }, uGlow: { value: 0 },
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
         uTune: { value: new THREE.Vector4(...((new URLSearchParams(globalThis.location?.search ?? '').get('tune') ?? '0.5,0.5,0,0').split(',').map(Number).concat([0, 0, 0, 0]).slice(0, 4).map((v) => v || 0))) },
@@ -658,6 +665,8 @@ export class Sea {
 
   update(dt) {
     this.time += dt;
+    this.uniforms.uDrift.value.x += Math.sin(this.windDir) * dt;
+    this.uniforms.uDrift.value.y += Math.cos(this.windDir) * dt;
     for (const w of this.waves) {             // each wave keeps its own phase, so tuning never makes the sea jump
       w.k = (TAU / w.len) * WATER.waveFrequency;
       w.phase -= Math.sqrt(9.81 * w.k) * WATER.waveSpeed * dt;
@@ -694,6 +703,10 @@ export class Sea {
     u.uTime.value = this.time % 3600;
     u.uAmp.value = this.amp;
     u.uWind.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
+    // wind frame: keep the pattern under the view where it was while the wind turns
+    const wf = u.uWF.value, nx = Math.sin(this.windDir), nz = Math.cos(this.windDir), cx = this.cx ?? 0, cz = this.cz ?? 0;
+    const ox = cx * wf.x + cz * wf.y + wf.z, oy = -cx * wf.y + cz * wf.x + wf.w;
+    wf.set(nx, nz, ox - (cx * nx + cz * nz), oy - (-cx * nz + cz * nx));
     let hsq = 0, steep = 0, steepSum = 0;
     this.waves.forEach((w, i) => {
       w.dx = Math.sin(w.angle); w.dz = Math.cos(w.angle);
@@ -725,6 +738,7 @@ export class Sea {
 
   // Keep the mesh under the camera, snapped to its own grid so vertices never swim.
   follow(x, z) {
+    this.cx = x; this.cz = z;
     const step = this.cell;                   // a square at a time: the vertices in view never swim
     this.mesh.position.set(Math.round(x / step) * step, 0, Math.round(z / step) * step);
     // nearest hulls and quay boxes to the view

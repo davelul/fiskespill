@@ -30,6 +30,21 @@ away. The story ends with a choice: kill it or let it sleep.
   flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style. The owner chose it
   from trials; ask before changing it. Small weed and sticks drift on open water (`src/world/drift.js`) so
   speed reads at sea; keep them sparse.
+- **The sea must never race, snow or "load in" (owner's rule, 9 Dec 2026).** He has caught this three times:
+  snow on lamp reflections while zooming, waves racing for 15 s after Continue, whitecaps racing when the
+  wind turns. Every change to the sea (shader or `Sea` in `src/render/water.js`, wake map, foam) must keep to:
+  1. **No random cells on the pixel grid.** `uPix` changes on every frame of a zoom. Hashed cells (glitter,
+     reflection bars, sparkles) use fixed sizes in metres; `cellSteps()` blends two steps of two.
+  2. **Nothing that moves with the wind is built on world coordinates times the wind direction.** Turning the
+     wind would swing it about the world origin, hundreds of metres away, so it races. Use `pw` (the wind
+     frame, `uWF`, kept still under the view while the wind turns) or `uDrift` (distance the wind has
+     carried things). Never `wind * uTime`.
+  3. **Never fade or ramp everything at once**, and never normalise the look by something that fades
+     (waves turn one at a time; `uSteep`/`uPinch` are measured on the unfaded sea).
+  4. **No jumps:** no per-tick re-rolls of randomness (`floor(uTime * n)`), changes ease in.
+  5. **Test** each change against three cases with a Playwright run and before/after clips: zooming in and
+     out, a wind turn (`weather.windTarget = weather.windDir + 1.3`), and Continue from a save at sea.
+     Known leftover: `uTime` wraps every hour (`% 3600`), which can make time-driven patterns jump once.
 - **People stay blocky** (owner's call, 9 Dec 2026, after trying rounded and smooth-mesh versions): the
   boxes in `src/models/character.js`, with knees and elbows, feet planted by the walk. Improve motion and
   clipping, not the shape. `tools/poses.html` shows every pose side by side.
