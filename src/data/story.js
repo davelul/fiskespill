@@ -31,7 +31,7 @@ export const NPCS = {
     ],
   },
   meg: {
-    name: 'Meg Carver', short: 'Meg', where: 'at the shipyard', at: [47.0, 12.6], face: 1.5708, pose: 'haul',
+    name: 'Meg Carver', short: 'Meg', where: 'at the shipyard', at: [46.4, 9.3], face: 1.5708, pose: 'haul',
     outfit: { coat: 0xd9822b, pants: 0x34506b, skin: 0xe6b58c, hat: 'bandana', hatCol: 0xc0392b, hair: 0x7a3a1e, boots: 0x2a2a2e },
     chat: [
       ['No timber, no nails, no customers. I have sanded this same rib four times.', 'She would be a fine boat, this one. If I had the wood. And the coin. And the wood.'],
@@ -77,7 +77,7 @@ export const PICKUPS = {
   plank1: { kind: 'plank', name: 'storm-tossed plank', at: [12.0, 51.8], hint: 'a plank by the net racks on the west quay' },
   plank2: { kind: 'plank', name: 'loose plank', at: [8.6, 3.2], hint: 'a plank by the fountain' },
   plank3: { kind: 'plank', name: 'driftwood plank', at: [30.6, 10.2], hint: 'a plank on the quay by the harbour office' },
-  tar: { kind: 'tar', name: 'bucket of tar', at: [41.4, 10.4], hint: 'the tar by the timber stack at the shipyard' },
+  tar: { kind: 'tar', name: 'bucket of tar', at: [40.2, 21.0], hint: 'the tar a little way out along the long pier' },
 };
 
 // The quay lamps Amos asks you to light.

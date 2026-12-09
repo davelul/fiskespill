@@ -743,8 +743,9 @@ function shipyard(b, ctx) {
   b.pop();
   // timber stacks, sawhorse, tar barrels, anchor
   b.surf(SURF.WOOD);
-  for (let l = 0; l < 4; l++) for (let i = 0; i < 4 - (l > 2 ? 1 : 0); i++) b.box(43.6 + i * 0.46, QY + l * 0.22, 10.4, 0.42, 0.2, 4.6 - l * 0.3, (i + l) % 2 ? C.pale : 0xcba868, { noBottom: true });
-  for (let i = 0; i < 5; i++) { b.push().move(44.0 + (i % 3) * 0.5 + (i > 2 ? 0.25 : 0), QY + 0.22 + (i > 2 ? 0.42 : 0), 6.6).rotX(HP); b.cyl(0, -1.5, 0, 0.24, 0.22, 3.0, 0x8a6a46, 6, { topColor: 0xd9b77a }); b.pop(); }
+  // (the stack lies along the quay edge and the logs against the shed, so the way from the quay to the slip stays open)
+  for (let l = 0; l < 4; l++) for (let i = 0; i < 4 - (l > 2 ? 1 : 0); i++) b.box(44.6, QY + l * 0.22, 11.55 + i * 0.46, 2.8 - l * 0.24, 0.2, 0.42, (i + l) % 2 ? C.pale : 0xcba868, { noBottom: true });
+  for (let i = 0; i < 3; i++) { b.push().move(47.9, QY + 0.24 + (i > 1 ? 0.42 : 0), i > 1 ? 7.6 : 7.35 + i * 0.5).rotZ(HP); b.cyl(0, -1.0, 0, 0.24, 0.22, 2.0, 0x8a6a46, 6, { topColor: 0xd9b77a }); b.pop(); }
   b.push().move(56.0, QY, 7.6).rotY(0.3);
   for (const s of [-1, 1]) { b.beam([s * 0.9, 0, -0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); b.beam([s * 0.9, 0, 0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); }
   b.box(0, 0.8, 0, 2.2, 0.1, 0.14, C.woodB); b.box(0.2, 0.9, 0, 3.0, 0.06, 0.3, C.pale);
