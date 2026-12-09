@@ -41,6 +41,8 @@ export function newState() {
     animals: {},     // animal journal: id -> { n, day }
     relics: [],      // relics found, in the order found; the first `relicSlots` are carried
     hull: 0.08,      // how much of the hull on Meg's slip is planked (0..1); after a launch, the next hull's ribs
+    cargo: {},       // goods in the hold besides fish: id (CARGO) -> how many
+    trade: {},       // what a port has bought and sold today: { day, port: { fish, timber, stone } }
     quest: null,     // the running quest: { id, step, n, got: {} }
     done: {},        // quest id -> day it was finished
     lamps: {},       // quay lamps lit by hand
@@ -57,7 +59,7 @@ export function loadGame() {
     const data = JSON.parse(raw);
     if (!data || data.v !== SAVE_V) return false;
     const base = newState();
-    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps } };
+    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps }, cargo: { ...data.cargo } };
     G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
     if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
     return true;
@@ -104,7 +106,7 @@ export function boatStats(s = G.s) {
     holdCap: Math.round(ship.hold * t('hold').cap),
     rodPower: rod.power, cast: rod.cast, hookWindow: rod.window,
     lineKg: line.kg,
-    luck: lure.luck + crewLevel('scientist') * 0.06 * cb,
+    luck: lure.luck + crewLevel('scientist') * 0.06 * cb + carried(s).reduce((a, r) => a + (r.luck ?? 0), 0),
     bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1),
     harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
     net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
@@ -176,6 +178,7 @@ export function rollSpecies(o, rnd = Math.random) {
     let w = RARITY[f.rarity].weight * (1 + luck * f.rarity * 0.9);
     if (f.when || f.weather) w *= 2.2; // conditions are a reward for being there at the right time
     if (!G.s.journal[f.id] && f.rarity <= 1) w *= 1.25; // gentle nudge toward completing the common ones
+    if (f.id === o.want) w *= 6;                       // the one a quest sends you for turns up in its own time and place
     return w;
   }, rnd);
 }
@@ -183,7 +186,26 @@ export function rollSpecies(o, rnd = Math.random) {
 // ---------------------------------------------------------------------------
 // Hold
 // ---------------------------------------------------------------------------
-export const holdUsed = () => G.s.hold.reduce((a, h) => a + h.units, 0);
+// Goods you carry by the load: each one takes a unit of hold, like a fish.
+export const CARGO = {
+  timber: { name: 'Timber', one: 'timber', icon: 'log', price: 14 },
+  stone: { name: 'Stone', one: 'stone', icon: 'stone', price: 20 },
+};
+export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n) => a + n, 0);
+export const holdUsed = () => G.s.hold.reduce((a, h) => a + h.units, 0) + cargoUsed();
+export const holdFree = () => boatStats().holdCap - holdUsed();
+// What a port has done with you today (it resets with the day): trade('coral').timber
+export function tradeToday(port) {
+  const s = G.s;
+  if (s.trade?.day !== s.day) s.trade = { day: s.day };
+  return (s.trade[port] ??= { fish: 0, timber: 0, stone: 0 });
+}
+export function addCargo(id, n) {
+  const s = G.s;
+  s.cargo[id] = Math.max(0, (s.cargo[id] ?? 0) + n);
+  if (!s.cargo[id]) delete s.cargo[id];
+  G.dirty = true;
+}
 export const holdValue = () => G.s.hold.reduce((a, h) => a + h.val, 0);
 
 // Returns { ok, record, isNew, item, dropped }
@@ -270,12 +292,14 @@ export function upgradeOffer(id) {
   if (lvl >= track.tiers.length - 1) return { maxed: true, track, cur: track.tiers[lvl] };
   const next = track.tiers[lvl + 1];
   const shipTier = SHIP_BY_ID[s.ship].tier;
-  return { track, cur: track.tiers[lvl], next, needShip: next.ship > shipTier ? SHIPS[next.ship - 1] : null, afford: s.money >= next.price };
+  const price = id === 'net' && s.flags.netHalf ? Math.round(next.price / 2) : next.price;   // Otis keeps his word (quest 18)
+  return { track, cur: track.tiers[lvl], next, price, half: price < next.price, needShip: next.ship > shipTier ? SHIPS[next.ship - 1] : null, afford: s.money >= price };
 }
 export function buyUpgrade(id) {
   const o = upgradeOffer(id);
   if (o.maxed || o.needShip || !o.afford) return false;
-  G.s.money -= o.next.price;
+  G.s.money -= o.price;
+  if (o.half) delete G.s.flags.netHalf;
   G.s.up[id]++;
   G.dirty = true;
   return true;

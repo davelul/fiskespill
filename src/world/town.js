@@ -9,7 +9,7 @@ import { MAT } from '../render/materials.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { buildRod } from '../models/boatparts.js';
 import { G } from '../game/state.js';
-import { NPCS, PICKUPS, SHOPS } from '../data/story.js';
+import { NPCS, PICKUPS, SHOPS, npcAt } from '../data/story.js';
 import { audio } from '../audio/audio.js';
 import { clamp, damp, angDiff, shade } from '../util.js';
 
@@ -48,7 +48,7 @@ function addSilhouette(group, color = 0xfff1c9) {
   return mat;
 }
 
-function glyph(ch, color) {
+export function glyph(ch, color) {
   const b = new Builder();
   b.layer('glow');
   if (ch === '!') { b.box(0, 0.26, 0, 0.17, 0.52, 0.12, color, { top: 1.25 }); b.box(0, 0, 0, 0.17, 0.16, 0.12, color); }
@@ -103,6 +103,7 @@ export class Town {
     // ---- the people with something to say ----
     this.npcs = {};
     for (const [id, d] of Object.entries(NPCS)) {
+      if (!d.at) continue;                                   // lives out at a port (world/ports.js)
       const at = this.snap(d.at[0], d.at[1]);
       const ch = buildCharacter(d.outfit, d.scale ?? 1);
       const y = this.gy(at.x, at.z);
@@ -162,11 +163,11 @@ export class Town {
   // ---------------------------------------------------------------------------
   _grid() {
     const hb = this.harbor, n = N * N;
-    this._stageRev = hb.stage.rev;
+    this._stageRev = hb.stage.rev; this._townRev = hb.townRev?.();
     const gy = this.gyA = new Float32Array(n), block = new Uint8Array(n);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) gy[j * N + i] = hb.groundY(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL);
     // everything in the merged town that stands between knee and head height is in the way
-    hb.town.traverse((o) => {
+    hb.town.traverseVisible((o) => {
       if (!o.isMesh || o.name === 'shadow' || o.name === 'foam' || o.name === 'glow') return;
       const p = o.geometry.attributes.position.array;
       for (let t = 0; t < p.length; t += 9) {
@@ -202,7 +203,7 @@ export class Town {
   }
   // The landing stage is as wide as the docked ship leaves room for: cut the grid again when that changes.
   _syncStage() {
-    if (this.harbor.stage.rev === this._stageRev) return;
+    if (this.harbor.stage.rev === this._stageRev && this.harbor.townRev?.() === this._townRev) return;
     this._grid();
     if (this.spots) this.spots = this._spots();
   }
@@ -224,7 +225,7 @@ export class Town {
     if (!this.free(x, z) || !this.free(x + RADIUS, z) || !this.free(x - RADIUS, z) || !this.free(x, z + RADIUS) || !this.free(x, z - RADIUS)) return false;
     if (Math.abs(this.gyA[this.cell(x, z)] - y0) > STEP + 0.15) return false;
     for (const id in this.boards) { const b = this.boards[id]; if (b.m.visible && Math.hypot(x - b.x, z - b.z) < 0.95) return false; }
-    for (const id in this.npcs) { const n = this.npcs[id]; if (Math.hypot(x - n.x, z - n.z) < 0.6) return false; }
+    for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.6) return false; }
     return true;
   }
   // The nearest spot to (x, z) where a person has room to stand.
@@ -275,7 +276,9 @@ export class Town {
     for (const id in this.pickups) this.pickups[id].m.visible = !!q?.wants(id);
     this.lampMarks.forEach((m, i) => { m.visible = !!q?.lighting && this.harbor.lamps[i].quest && !s.lamps[i]; });
     for (const id in this.npcs) {
-      const n = this.npcs[id], mk = q?.marker(id), key = mk ? (mk.ch === '?' && !mk.ready ? '?w' : mk.ch) : null;
+      const n = this.npcs[id];
+      n.here = npcAt(id, s) === 'town'; n.ch.group.visible = n.here;     // someone who has not moved to town yet
+      const mk = n.here ? q?.marker(id) : null, key = mk ? (mk.ch === '?' && !mk.ready ? '?w' : mk.ch) : null;
       for (const k in n.marks) n.marks[k].visible = k === key;
       n.mark = key ? n.marks[key] : null;
     }
@@ -286,7 +289,7 @@ export class Town {
   // The dialogue box tells us who is talking, so they can turn to you.
   speaking(id) {
     this.speaker = id;
-    if (id) this.talkTo = id;
+    if (id && this.npcs[id]?.here) this.talkTo = id;
     else if (!this.g.dialogue.open) this.talkTo = null;
   }
 
@@ -295,7 +298,7 @@ export class Town {
   // ---------------------------------------------------------------------------
   _spots() {
     const s = G.s, g = this.g, q = g.quests, out = [];
-    for (const id in this.npcs) { const n = this.npcs[id]; out.push({ x: n.x, z: n.z, r: 2.3, label: `Talk to ${n.d.short}`, act: () => { this.talkTo = id; q.talk(id); } }); }
+    for (const id in this.npcs) { const n = this.npcs[id]; if (!n.here) continue; out.push({ x: n.x, z: n.z, r: 2.3, label: `Talk to ${n.d.short}`, act: () => { this.talkTo = id; q.talk(id); } }); }
     for (const id in SHOPS) {
       const p = this.harbor.places[id], open = !!s.open[id];
       out.push({ x: p.x, z: p.z, r: 2.1, pri: 0.5, label: open ? (id === 'market' ? 'Sell your catch at the fish market' : `Enter ${SHOPS[id].name}`) : `Look at ${SHOPS[id].name}`,

@@ -13,6 +13,7 @@ import { Life } from './world/life.js';
 import { Salvage } from './world/salvage.js';
 import { Landmarks } from './world/landmarks.js';
 import { Observe } from './game/observe.js';
+import { Ports } from './world/ports.js';
 import { Town } from './world/town.js';
 import { Quests } from './game/quests.js';
 import { Dialogue } from './ui/dialogue.js';
@@ -57,6 +58,7 @@ class Game {
     this.landmarks = new Landmarks(this);
     this.world.fixed = this.landmarks.props;
     this.observe = new Observe(this);
+    this.ports = new Ports(this);
     this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
     this.hunt = new Hunt(this);
@@ -396,6 +398,7 @@ class Game {
       switch (code) {
         case 'KeyF':
           if (fightBusy || ship.pl.mode === 'auto') break;
+          if (this.coop.aboard != null) { if (this.fishing.active) this.fishing.stop(true); else hud.showHint('This is your friend\'s boat, and they have the helm. <b>E</b> takes you back to your own.', 4); break; }
           if (ship.pl.mode === 'helm') { ship.pl.mode = 'walk'; audio.play('step'); if (!G.s.flags.tWalk) { G.s.flags.tWalk = true; hud.showHint('You are on deck. Walk with <b>WASD</b>; <b>F</b> takes the helm again.', 6); } }
           else { this.fishing.stop(true); this.hunt.unequip(); ship.toHelm(); }
           break;
@@ -409,12 +412,16 @@ class Game {
           break;
         case 'Digit3': case 'KeyN':
           if (this.nets.mg) break;
+          if (this.coop.aboard != null) { hud.showHint('Your net is on your own boat.', 3); break; }
           this.nets.toggle();
           break;
         case 'KeyE': {
           const d = this.harbor.dock;
+          if (this.coop.aboard != null) { if (!fightBusy) this.coop.leaveBoat(null); break; }
+          if (this.coop.boardable && !fightBusy) { this.coop.board(); break; }
           if (this.salvage.near && !fightBusy) { this.salvage.haul(); break; }
           if (this.landmarks.near && !fightBusy && !this.quests.busy) { this.landmarks.near.act(); break; }
+          if (this.ports.near && !fightBusy && !this.quests.busy) { this.ports.tieUp(); break; }
           if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18) { if (fightBusy) break; this._autoDock(); }
           break;
         }
@@ -522,6 +529,7 @@ class Game {
       this.life.update(dt, this.time);
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
+      this.ports.update(dt, this.time);
       this.observe.update(dt);
     }
     this.dialogue.update(dtReal);
@@ -666,8 +674,11 @@ class Game {
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
     else if (ship.auto || this.docking) p = 'Bringing her in alongside…';
+    else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';
+    else if (this.coop.boardable) p = `<kbd>E</kbd> Climb aboard ${this.coop.boardable.name.replace(/[<>&]/g, '')}'s boat`;
     else if (this.salvage.near) p = `<kbd>E</kbd> ${this.salvage.prompt}`;
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
+    else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
     else if (nearDock) p = '<kbd>E</kbd> Tie up at Saltwhistle Harbour';
     else if (this.observe.target) p = this.observe.prompt;
     else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';

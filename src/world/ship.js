@@ -7,6 +7,7 @@ import { buildRod } from '../models/boatparts.js';
 import { CatchPile } from '../models/catchpile.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel } from '../game/state.js';
+import { SHIP_BY_ID } from '../data/ships.js';
 import { WORLD_EDGE } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { WATER } from '../render/water.js';
@@ -45,12 +46,14 @@ export class PlayerShip {
   rebuild() {
     if (this.model) disposeObject(this.model.group);
     this.stats = boatStats();
-    this.model = buildBoat(this.stats.ship, G.s.up);
+    // aboard a friend's boat (net/coop.js), you stand on a copy of their deck; your gear and hold stay your own
+    const ride = this.ride, def = ride ? SHIP_BY_ID[ride.ship] ?? this.stats.ship : this.stats.ship;
+    this.model = buildBoat(def, ride ? ride.up ?? {} : G.s.up);
     this.group.add(this.model.group);
     this.catch = new CatchPile(this.model, G.s.up.hold ?? 0);   // the fish you can see on board
     this.catch.update(G.s.hold, this.stats.holdCap);
     const lay = this.model.lay;
-    this.L = this.stats.ship.L; this.B = this.stats.ship.B;
+    this.L = def.L; this.B = def.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
     if (this.pl.mode === 'helm' || !this.model.deck.inside(this.pl.x, this.pl.z)) this.toHelm(true);
     // held rod
@@ -61,7 +64,7 @@ export class PlayerShip {
     this.player.hand.add(this.handRod);
     // crew
     for (const c of this.crew) disposeObject(c.ch.group);
-    this.crew = G.s.crew.slice(0, lay.crew.length).map((m, i) => {
+    this.crew = (ride ? [] : G.s.crew).slice(0, lay.crew.length).map((m, i) => {
       const ch = buildCharacter(OUTFITS[m.role] ?? OUTFITS.deckhand);
       const spot = lay.crew[i];
       ch.group.position.set(spot.x, this.model.deck.y, spot.z);
@@ -145,7 +148,7 @@ export class PlayerShip {
     else {
     this.throttle = damp(this.throttle, thr, 2.2, dt);
     this.rudder = damp(this.rudder, rud, 4, dt);
-    let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
+    let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
     if (this.kelpDrag) maxSpeed *= 0.8;
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));

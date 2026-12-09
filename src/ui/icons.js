@@ -61,6 +61,10 @@ const P = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  log: '<path d="M5 8.5h13M5 15.5h13"/><ellipse cx="5" cy="12" rx="2.5" ry="3.5"/><path d="M18 8.5a2.5 3.5 0 0 1 0 7"/><path d="M5 12v.01"/>',
+  stone: '<path d="M4 16.5 6.5 9 12 6l6 2.5 2 7.5-4.5 3h-8z"/><path d="M6.5 9 11 12l7-3.5M11 12l-1 7"/>',
+  rope: '<circle cx="8" cy="8" r="4.5"/><path d="M12 10.5c2.5 1.5 3.5 4 6.5 4.5M14 19.5c1-1.5 3-2 4.5-1.5"/>',
+  lemon: '<path d="M5 14c0-4.5 3.5-8 8-8 2 0 3.5.5 4.5 1.5 1 1 1.5 2.5 1.5 4.5 0 4.5-3.5 8-8 8-2 0-3.5-.5-4.5-1.5C5.5 17.5 5 16 5 14z"/><path d="M18 6l2-2M4 20l2-2"/>',
 };
 
 // As a string, for text that is assembled as HTML (toasts, hints, prompts).

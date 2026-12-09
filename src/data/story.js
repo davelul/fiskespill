@@ -12,6 +12,14 @@
 //   salvage  haul `n` drifting `item`s ('log', 'bottle') aboard at sea (world/salvage.js)
 //   pay      bring `money` coins to `npc` (lines when you have it, `short` when you do not)
 //   lamps    light the quay lamps along the basin (harbor.lamps with quest: true)
+//   spot     do the thing at `place` (world/landmarks.js PLACES) with E; `npc` is who you meet there
+//   buoys    lay the marker buoys round the Teeth
+//   observe  sketch `animal` at each of `places`, or each of `animals` anywhere
+//   survey   sail over each of `points` (SURVEY_SPOTS)
+//   cargo    bring `n` loads of `item` (CARGO in state.js) to `npc`; you can hand them over a few at a time
+//   netkg    land `kg` kilos of fish with the net
+//   tow      pass a line to the boat aground at `place`, and tow her to `to`
+// A `catch` step may name the `fish` it wants.
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -80,7 +88,44 @@ export const NPCS = {
       ['I found a crab with one big claw and one small claw. I called him Lopsided Steve.', 'When I grow up I am going to have a boat AND a kite. At the same time.'],
     ],
   },
+  // ---- out at Coral Quay (they have no place in town until a quest brings them there) ----
+  marlow: {
+    name: 'Marlow Quince', short: 'Marlow', where: 'at Coral Quay', port: 'coral', face: 0,
+    outfit: { coat: 0xf2e6c8, pants: 0x3f6485, skin: 0xc98f62, hat: 'bucket', hatCol: 0xe8d070, boots: 0x7a5236, beard: 0x3a2a20 },
+    chat: [
+      ['Lemons, timber, stone. Fish, now, thanks to you. Coral Quay is practically a city.', 'I sell by the load. A load is whatever fits in your hold and does not sink you.'],
+      ['Your town is buying stone and selling fish. Mine is buying fish and selling stone. We should have met years ago.', 'Take a lemon. Take two. They do not keep, and neither do I.'],
+    ],
+  },
+  wren: {
+    name: 'Dr. Edith Wren', short: 'Dr. Wren', where: 'at Coral Quay', port: 'coral', moves: 'q19', townWhere: 'on the long pier', at: [39.6, 33.2], face: 3.6,
+    outfit: { coat: 0x6f8f5a, pants: 0xd9c79a, skin: 0xf0c8a0, hat: 'bucket', hatCol: 0x7a6a40, hair: 0xd8d8d8, boots: 0x4a3a2a },
+    chat: [
+      ['Everything out here is a little further from home than it ought to be. Fish, birds, turtles. Me.', 'If you see something you cannot name, draw it. Then bring it to me and I will pretend I can name it.'],
+      ['The turtles are back in the Gardens. A small thing. I wrote it down twice.', 'I have a desk, a lamp and a view of the sea. Science has been done with less.'],
+    ],
+  },
+  dory: {
+    name: 'Dory Pike', short: 'Dory', where: 'at Coral Quay', port: 'coral', appears: 'q20', face: 0,
+    outfit: { coat: 0xd9402e, pants: 0x34506b, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xf2c230, hair: 0x2a2a2e, boots: 0x2a2a2e },
+    chat: [
+      ['She is patched and she floats. So do I. A good week.', 'Something big went under my keel that night. Not a reef. Reefs do not move.'],
+      ['I keep the radio on. If anyone else gets stuck out there, you will hear it.', 'Lemons for scurvy, Marlow says. I have never once had scurvy. I am starting to suspect it is the lemons.'],
+    ],
+  },
 };
+
+// Where someone is right now: 'town', a port id ('coral'), or null (not anywhere you can find them yet).
+export function npcAt(id, s) {
+  const d = NPCS[id];
+  if (!d.port) return 'town';
+  if (d.moves && s.done[d.moves]) return 'town';
+  if (d.appears && !s.done[d.appears] && !(s.quest?.id === d.appears && s.quest.step > 0)) return null;
+  if (!s.flags.coralQuay && !(s.quest?.id === 'q15')) return null;
+  return d.port;
+}
+// 'at Coral Quay', 'on the long pier', ...
+export function npcWhere(id, s) { const d = NPCS[id]; return d.port && npcAt(id, s) === 'town' ? d.townWhere ?? '' : d.where ?? ''; }
 
 // Things lying about town that a quest sends you to pick up.
 export const PICKUPS = {
@@ -99,7 +144,7 @@ export const SHOPS = {
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
-export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name' };
+export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef' };
 
 export const QUESTS = [
   {
@@ -433,7 +478,180 @@ export const QUESTS = [
     reward: { money: 150, stage: 2 },
     banner: ['CHAPTER TWO COMPLETE', 'A Boat Worth the Name', 'Saltwhistle is a working harbour again.'],
   },
+  // ---- Chapter 3: Across the Reef ----------------------------------------------------------------
+  {
+    id: 'q15', ch: 3, title: 'Where the Shoals Went', giver: 'brine',
+    offer: [
+      ['brine', 'Saltwhistle eats again. But I keep a ledger, and the ledger says the shoals did not come back. They moved.'],
+      ['brine', 'Tobias swears he saw birds working the water past Gull Shallows, out where the sea goes green over the reef. Coral Gardens, the charts call it.'],
+      ['brine', 'Our charts of it are forty years old and mostly sea serpents in the margins. Take soundings at three places out there. I have marked them on your map. Just sail over each mark.'],
+    ],
+    steps: [
+      { type: 'survey', points: ['reefNorth', 'reefEast', 'reefSouth'], text: 'Take soundings at 3 marks in Coral Gardens (sail over each)' },
+      {
+        type: 'spot', place: 'coralQuay', npc: 'marlow', label: 'Come in alongside the quay', flag: 'coralQuay', text: 'There is smoke on an island in the reef. Sail over and look',
+        then: { card: 'A little stone quay, a row of painted houses and a smell of lemons. Somebody on the quay is waving a hat at you.' },
+        lines: [
+          ['marlow', 'A boat! A real one, with a person in it! Come in, come in. Mind the third pile, it wobbles.'],
+          ['marlow', 'Marlow Quince. I keep the store here on Coral Quay, which is all of Coral Quay that is not lemon trees.'],
+          ['you', 'The mayor of Saltwhistle sent me to chart the reef.'],
+          ['marlow', 'Saltwhistle! We thought the Howl had finished you off. Nobody has come out from your side since.'],
+        ],
+      },
+    ],
+    reward: { money: 150 }, got: 'Coral Quay on your map',
+  },
+  {
+    id: 'q16', ch: 3, title: 'Strangers with Lemons', giver: 'marlow',
+    offer: [
+      ['marlow', 'Here is my trouble. Lemons, I have. Fish, I have not. Since the Howl the reef fish keep deep, and the boats out here went to the bottom.'],
+      ['marlow', 'Bring me ten fish, any kind, and I will make it worth your while. Better: I will make you a trader.'],
+    ],
+    steps: [
+      {
+        type: 'deliver', npc: 'marlow', n: 10, text: 'Bring 10 fish to Marlow at Coral Quay',
+        short: [['marlow', 'That is a start, not a supper. Ten, friend. I have a great many cousins.']],
+        lines: [
+          ['marlow', 'Ten! Fish soup, fish pie, fish with lemon, lemon with fish. My cousins will weep.'],
+          ['marlow', 'Now. You have a hold. A hold carries fish one way and timber the other. I have more timber than walls, and stone from the old fort that nobody wants.'],
+          ['marlow', 'Six lengths of timber, on the house, to start you off. After that I sell by the load at a fair price. Ask anyone. There is nobody to ask, but ask.'],
+        ],
+      },
+    ],
+    reward: { money: 100, cargo: { timber: 6 } }, got: '6 timber, and trade at Coral Quay',
+    after: [['marlow', 'Your shipwright will want more than six, if she is any good. I have more. I always have more.']],
+  },
+  {
+    id: 'q17', ch: 3, title: 'Timber for Meg', giver: 'meg',
+    offer: [
+      ['meg', 'Word on the quay is you found a man on the reef with more timber than sense. Tell me it is true.'],
+      ['meg', 'The Puffin was a patch-up job. The next one is a real boat: a cutter, with a wheelhouse and a mast. She needs twelve good lengths of timber before I can lay her keel.'],
+      ['meg', 'Bring me twelve. It rides in your hold like anything else, so leave room for it.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'meg', item: 'timber', n: 12, text: 'Carry 12 timber home to Meg at the shipyard',
+        short: [['meg', 'No timber, no cutter. Marlow sells it by the load out at Coral Quay.']],
+        part: [['meg', 'Every stick helps. Stack it there. I still need more, mind. A cutter is a big girl.']],
+        lines: [
+          ['meg', 'Smell that. Pine pitch and salt. That is a keel, that is.'],
+          ['meg', 'Give me a few days and she will be the Saltwind Cutter. Fast, dry, and kind in a chop. You pay for the rest of her, mind. Nails are not free and neither am I.'],
+        ],
+      },
+    ],
+    reward: { money: 150, hull: 1 }, got: 'The Saltwind Cutter can be built',
+  },
+  {
+    id: 'q18', ch: 3, title: 'Net Gains', giver: 'otis',
+    offer: [
+      ['otis', 'Rods are for people with time. Nets are for people with a town to feed.'],
+      ['otis', 'I had a loft full of nets before the Howl. What is left is one old hand trawl with more holes than net. I have patched it. Mostly.'],
+      ['otis', 'Take it out and bring me back thirty kilos from the net. If it holds, I sell nets again, and the first one costs you half.'],
+    ],
+    start: { net: 1 },
+    steps: [
+      { type: 'netkg', kg: 30, text: 'Land 30 kg of fish with the net (N lets it out behind the boat)' },
+      {
+        type: 'talk', npc: 'otis', text: 'Tell Otis the net held',
+        lines: [
+          ['otis', 'Thirty kilos and the net came back in one piece. Three pieces, but they were all attached.'],
+          ['otis', 'Right. The loft is open. Nets on the wall, and the first one is half price, as promised. I am a man of my word, and the word is "half".'],
+        ],
+      },
+    ],
+    reward: { money: 120, flag: 'netHalf' }, got: 'Nets at the Tackle Shop, the next one half price',
+  },
+  {
+    id: 'q19', ch: 3, title: 'The Flamingo Problem', giver: 'wren',
+    offer: [
+      ['wren', 'You there, with the boat. Do you have a pencil? Of course you do, you have a sketchbook. Splendid.'],
+      ['wren', 'Dr. Edith Wren, naturalist. I came out to study the reef, and the Howl left me stranded with a man who talks to lemons.'],
+      ['wren', 'My problem is flamingos. They should not be here. Neither should half the things I have seen this year. Everything is moving outward, as if something pushed it.'],
+      ['wren', 'Sketch me a flamingo, a green turtle and a dolphin, out here in the warm water. Then I can start to work out what is doing the pushing.'],
+    ],
+    steps: [
+      { type: 'observe', animals: ['flamingo', 'turtle', 'dolphin'], text: 'Sketch a flamingo, a turtle and a dolphin (lie still near them; dolphins on the move)' },
+      {
+        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches at Coral Quay',
+        lines: [
+          ['wren', 'Oh, these are good. You draw a turtle with real feeling.'],
+          ['wren', 'The turtles are feeding three days further out than my notes say they should. And the dolphins only ride boats that are heading home. They are nervous.'],
+          ['wren', 'I need a proper desk and a proper library, and Marlow wants his spare room back. I am moving to Saltwhistle. Your mayor will not mind. Mayors never mind a doctor.'],
+        ],
+      },
+    ],
+    reward: { money: 150 }, got: 'Dr. Wren moves to Saltwhistle',
+    after: [['wren', 'I will take the mail boat. You have a reef to look after.']],
+  },
+  {
+    id: 'q20', ch: 3, title: 'Stuck Fast', giver: 'marlow',
+    offer: [
+      ['marlow', 'Before you go. Did you see the red flare last night, south of here? I saw it. I was eating, so I did not get up, but I saw it.'],
+      ['marlow', 'There is a boat aground on the reef down there. If she is still on it at the next big swell she will break her back.'],
+      ['marlow', 'Get a line on her and tow her in here. Slow and steady. A tow line is not a suggestion.'],
+    ],
+    steps: [
+      { type: 'tow', place: 'reef', to: 'coralQuay', text: 'Find the boat aground on the reef south of Coral Quay', textTowed: 'Tow her in to Coral Quay. Slow and steady' },
+      {
+        type: 'talk', npc: 'dory', text: 'See how her skipper is, at Coral Quay',
+        lines: [
+          ['dory', 'Thank you. Thank you. I have been sitting on that reef two days telling myself jokes, and I have heard them all.'],
+          ['dory', 'Dory Pike. I run supplies out to the reef islands. Something big went under my keel in the dark, and next thing I knew I was on the coral.'],
+          ['dory', 'I am keeping a radio on from now on. If anybody else gets stuck out there, you will hear about it first.'],
+        ],
+      },
+    ],
+    reward: { money: 200 }, got: 'Dory Pike, safe in harbour',
+  },
+  {
+    id: 'q21', ch: 3, side: true, title: 'The Pearl Diver\'s Debt', giver: 'marlow',
+    offer: [
+      ['marlow', 'A favour. Not for me. For an old friend who dived for pearls on this reef until her lungs said no.'],
+      ['marlow', 'She owes me money. I owe her a fish. It is complicated. The fish is a Giant Moray, off the reef at night. She swears they bring luck to whoever lands one.'],
+      ['marlow', 'Catch one and bring me the news. At night, mind. In the day they keep to their caves.'],
+    ],
+    steps: [
+      { type: 'catch', n: 1, fish: 'giant_moray', where: 'boat', text: 'Catch a Giant Moray in Coral Gardens, at night' },
+      {
+        type: 'talk', npc: 'marlow', text: 'Tell Marlow about the moray',
+        lines: [
+          ['marlow', 'A moray! And all your fingers still on. She will be pleased. She will say "hm", which is how she is pleased.'],
+          ['marlow', 'She sent this for you. A lure she cut from a pearl shell. She says it never brought her any luck, but then she was never patient.'],
+        ],
+      },
+    ],
+    reward: { money: 100, relic: 'pearl' }, got: 'Relic: Pearl Lure, and room to carry two',
+  },
+  {
+    id: 'q22', ch: 3, title: 'Warehouse Row', giver: 'brine',
+    offer: [
+      ['brine', 'Look at this quay. Boats waiting to unload, crates on every bollard, and Nell sitting on a barrel of salt because there is nowhere else to put it.'],
+      ['brine', 'We need a warehouse, a crane and a proper loading quay. Meg can build them. What she cannot do is make stone out of good intentions.'],
+      ['brine', 'Twenty loads of stone from Marlow\'s old fort, and four hundred coins toward the crane. The town will match it.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'brine', item: 'stone', n: 20, text: 'Bring 20 stone from Coral Quay to Mayor Brine',
+        short: [['brine', 'Stone, my dear. Marlow has a whole fort of it out at Coral Quay.']],
+        part: [['brine', 'Every stone counts, and I am counting them personally. Bring the rest.']],
+        lines: [['brine', 'Twenty! Meg, get your mallet. And your other mallet.']],
+      },
+      {
+        type: 'pay', npc: 'brine', money: 400, text: 'Bring Mayor Brine 400 coins toward the crane',
+        short: [['brine', 'The crane will not buy itself, more is the pity. Four hundred.']],
+        lines: [['brine', 'Four hundred, and the town matches it. Now we build.']],
+        then: { card: 'Three weeks of hammering and hauling, and Meg shouting at a crane until it does as it is told.' },
+        lines2: [
+          ['meg', 'There. A warehouse with a roof that does not leak, and a crane that lifts half a ton and only creaks a little.'],
+          ['brine', 'Saltwhistle is a trading town. Timber in, fish out, boats from the reef. I may weep. I will not. I have a reputation.'],
+        ],
+      },
+    ],
+    reward: { money: 0, stage: 3 },
+    banner: ['CHAPTER THREE COMPLETE', 'Across the Reef', 'Saltwhistle is a trading town.'],
+  },
 ];
+
 
 export const QUEST_BY_ID = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
 // When the written story runs out, everything is open and the sea is yours.

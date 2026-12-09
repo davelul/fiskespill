@@ -17,6 +17,15 @@ export const PLACES = {
   northBar: { x: -48, z: 300, name: 'North Bar', kind: 'sandbar' },
   gannetBar: { x: 296, z: -76, name: 'Gannet Bar', kind: 'sandbar' },
   teeth: { x: -206, z: 152, name: 'the Teeth', kind: 'rocks' },
+  // chapter 3, out in Coral Gardens (built by world/ports.js)
+  coralQuay: { x: 520, z: 390, name: 'Coral Quay', kind: 'port' },
+  reef: { x: 372, z: 566, name: 'Pike Reef', kind: 'reef' },
+};
+// where Mayor Brine wants soundings taken (quest 15)
+export const SURVEY_SPOTS = {
+  reefNorth: { x: 478, z: 262, name: 'the north edge of the reef' },
+  reefEast: { x: 640, z: 268, name: 'the eastern shoals' },
+  reefSouth: { x: 470, z: 520, name: 'the southern bommies' },
 };
 // where Amos wants his four buoys: round the Teeth, one on each side
 export const BUOY_SPOTS = [[-206, 130], [-184, 152], [-206, 174], [-228, 152]];
@@ -106,8 +115,10 @@ export class Landmarks {
       if (sp) { m.position.set(sp.x, 4.5 + Math.sin(t * 2.4 + i) * 0.3, sp.z); m.rotation.y = t * 1.3; }
     });
     this.near = null;
+    // some marks only need you to pass over them
+    if (sea && ship.pl.mode !== 'auto') for (const sp of list) if (sp.auto && Math.hypot(sp.x - ship.x, sp.z - ship.z) < sp.r) { sp.act(); break; }
     if (!sea || Math.abs(ship.speed) > 2.4 || ship.pl.mode === 'auto') return;
     let best = 1e9;
-    for (const sp of list) { const d = Math.hypot(sp.x - ship.x, sp.z - ship.z); if (d < sp.r && d < best) { best = d; this.near = sp; } }
+    for (const sp of list) { if (sp.auto) continue; const d = Math.hypot(sp.x - ship.x, sp.z - ship.z); if (d < sp.r && d < best) { best = d; this.near = sp; } }
   }
 }

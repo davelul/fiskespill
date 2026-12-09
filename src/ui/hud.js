@@ -452,6 +452,16 @@ export class Hud {
       }
       if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
     }
+    // ports you have found: a badge with a lemon on it
+    if (!ashore && G.s.flags.coralQuay && g.ports) {
+      const pt = g.ports.at, [x, y] = P(pt.x, pt.z), r = 6;
+      if (x > 6 && y > 6 && x < S - 6 && y < S - 6) {
+        disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, '#e0b02a');
+        c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
+        c.strokeStyle = '#fff8e6'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath('lemon'));
+        c.restore();
+      }
+    }
     // the shops in town: a coloured badge with the shop's icon, greyed while it is still closed
     if (range < 200) for (const id in SHOP_BADGES) {
       const pl = g.harbor.places[id]; if (!pl) continue;
@@ -464,7 +474,7 @@ export class Hud {
     }
     if (ashore) {
       // on foot: the person the story is waiting on, and your boat
-      const tg = g.quests.target(), n = tg ? g.town.npcs[tg] : null;
+      const tg = g.quests.target(), n = tg && g.town.npcs[tg]?.here ? g.town.npcs[tg] : null;
       if (g.ship.group.visible) { const [bx, by] = P(g.ship.x, g.ship.z); disc(c, bx, by, 4.5, 'rgba(6,13,24,0.85)'); disc(c, bx, by, 3.2, '#ffffff'); }
       // things to pick up and lamps to light: a gold dot each, or one pointer on the rim to the nearest
       const pts = g.quests.points();

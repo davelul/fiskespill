@@ -138,6 +138,37 @@ play-test:
 - Tests: `tools/m2kit.js` opens a new game with helpers `T.after(qid)` (skip to a quest), `T.meet(id)`,
   `T.sea(x, z)`, `T.haulAll(kind, n)` and `T.home()`.
 
+**Milestone 3, "Across the Reef" (quests 15–22), is built** (December 2026) and waits for the owner's
+play-test:
+
+- **Cargo** (`CARGO`, `G.s.cargo`, `addCargo`, `holdUsed` in `state.js`): timber and stone take one hold unit
+  each, like fish. Shown in the hold list (TAB). Cargo survives a wreck.
+- **Coral Quay** (`src/world/ports.js`, `PLACES.coralQuay` at 520, 390): an island with a quay, three houses,
+  Marlow's stall, lemon trees, the old fort and flamingos. Found in quest 15 (`flags.coralQuay`), then slow
+  alongside the jetty and E ties you up; the counter is the harbour panel tab `coral` (people on the quay,
+  Marlow buys up to 12 fish a day at Nell's prices, sells 24 timber and 24 stone a day, buys back at half).
+  Closing the counter casts off (`panels.onHarborClose`). Lemon badge on the minimap.
+- **People away from town:** `NPCS` entries with `port` (Marlow, Dory) have no `at`; Dr. Wren has `port` and
+  `moves: 'q19'` and stands on the long pier after that. `npcAt(id, s)` says where someone is.
+- **Towing** (quest 20): Dory's boat aground on Pike Reef (372, 566); E passes a line, she follows on a rope,
+  the ship goes at 60%; reaching Coral Quay ends it. A wreck or going home drops the tow.
+- **Gates:** the Saltwind Cutter after quest 17; nets at the Tackle Shop after quest 18 (Otis lends a hand
+  trawl for it, the next net is half price: `flags.netHalf`); a second relic slot after quest 21 (Pearl Lure,
+  +0.06 luck). A quest-wanted fish (`catch` step with `fish`) bites 6× as often when it can.
+- **Town stage 3** (`warehouseRow` in `harbor.js`): a loading quay east of the shipyard with Saltwhistle
+  Stores and a crane, dock hands and a walker. It is a child of `town`, hidden below stage 3; the walk grid is
+  cut from visible meshes only and again when `harbor.townRev()` changes; `groundY` knows the new quay.
+- **One boat, two crews** (`net/coop.js`): lie still next to a friend who is lying still, E climbs aboard.
+  Your ship takes their hull's shape (`ship.ride`) and follows their boat; you fish with your own gear into
+  your own hold; E takes you back to your own boat alongside. Their ghost hull is hidden and you stand on
+  their deck in their view. Auto back to your own boat if they go ashore, sink or leave.
+- New step types: `survey`, `cargo` (can be handed over a bit at a time), `netkg`, `tow`, `observe` with
+  `animals`, `catch` with `fish`; `spot` may name the `npc` you meet there.
+- Not done: random rescue calls after quest 20 (Dory's radio is the hook), and the story run by the host in
+  co-op (each player still follows their own save's story).
+- Tests: `tools/m2kit.js` still works for these quests; the chapter 3 flow test lives in the thread
+  (`/tmp/m3/flow.js`, not kept). Two-player tests use `?net=local` and two pages in one browser context.
+
 ## 5. What comes next
 
 1. **Ask the owner how milestone 1 plays now**, and fix what they report.
@@ -156,7 +187,7 @@ play-test:
 
    The full table is in `docs/gameplay-plan.md`, section 4, chapter 2.
 3. **Later milestones:**
-   - **Milestone 3:** cargo, Coral Quay, surveying, towing, quay crane, both players on one boat, town stage 3.
+   - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
    - **Milestone 4:** Ironholm, predators as quests, salvage, trophy wall, world map with fog, town stage 4.
    - **Milestone 5:** Frostfang Station, ice-breaking, the lightship, the final fight, town stage 5.
    - **After quest 50:** the maelstrom and an underwater map.

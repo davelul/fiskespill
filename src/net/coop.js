@@ -7,6 +7,10 @@
 //
 // One player hosts and owns the clock and the weather; everyone simulates
 // their own boat and simply tells the others where it is ("ghosts").
+//
+// Sharing a boat: come alongside a friend who is lying still and E climbs aboard. Your own boat is left
+// behind (hidden), you walk their deck and fish off it with your own gear, into your own hold, while they
+// steer. E takes you back to your own boat, alongside wherever you are by then.
 
 import * as THREE from 'three';
 import { makeTransport, makeCode, cleanCode } from './transport.js';
@@ -232,6 +236,8 @@ export class Coop {
     this.mons = new Map();    // "owner:id" -> ghost monster
     this.sendT = 0; this.monT = 0; this.envT = 0; this.infoKey = '';
     this.near = 0;            // friends within hailing distance
+    this.aboard = null;       // id of the friend whose boat you are standing on
+    this.boardable = null;    // a friend lying still close enough to climb aboard
     this.lastHostTime = null;
     this.layer = h('div', { id: 'crew', class: 'hidden' });
     this.tags = h('div', { id: 'nametags' });
@@ -290,6 +296,7 @@ export class Coop {
 
   leave() {
     if (!this.active) return;
+    if (this.aboard != null) this.leaveBoat(null);
     try { this.t?.close(); } catch { /* */ }
     this.t = null; this.active = false; this.isHost = false; this.code = '';
     for (const p of this.players.values()) p.ghost.dispose();
@@ -495,7 +502,7 @@ export class Coop {
       this._send({
         t: 's', x: r2(ship.x), z: r2(ship.z), h: r3(ship.heading), v: r2(ship.speed), md: g.mode !== 'sea' ? 1 : 0,
         px: r2(pl.x), pz: r2(pl.z), pf: r3(pl.face), po: pl.curPose || 'idle',
-        fs, bx: r2(bob.x), bz: r2(bob.z), sk: g.sinking ? 1 : 0, nb: G.s.boat ? 0 : 1,
+        fs, bx: r2(bob.x), bz: r2(bob.z), sk: g.sinking ? 1 : 0, nb: G.s.boat ? 0 : 1, ab: this.aboard ?? -1,
       });
       const key = JSON.stringify(this._info());
       if (key !== this.infoKey) { this.infoKey = key; this._send({ t: 'me', info: this._info() }); }
@@ -529,6 +536,7 @@ export class Coop {
     }
     this.near = near;
     g.extraLights = lights;
+    this._sharing(dt);
 
     for (const gm of this.mons.values()) {
       gm.t += dt;
@@ -548,6 +556,72 @@ export class Coop {
     if (this.crewT <= 0) { this.crewT = 0.5; this._renderCrew(); }
   }
 
+  // ---------------------------------------------------------- one boat, two crews
+  // Friends standing on a boat: their ghost hull is not drawn, and their person stands on that deck.
+  _sharing() {
+    const g = this.g, ship = g.ship;
+    for (const p of this.players.values()) {
+      const gh = p.ghost, on = gh.st?.ab ?? -1;
+      if (!gh.model) continue;
+      const host = on < 0 ? null : on === this.myId ? ship.group : this.players.get(on)?.ghost.group;
+      gh.model.group.visible = !host;
+      if (!host) continue;
+      gh.hull.on = 0;
+      gh.group.position.copy(host.position); gh.group.quaternion.copy(host.quaternion); gh.group.updateMatrixWorld(true);
+    }
+    // aboard someone: go where their boat goes, and step back to your own if they leave the sea
+    if (this.aboard != null) {
+      const p = this.players.get(this.aboard), st = p?.ghost.st;
+      if (!p) { this.leaveBoat('Your friend left the crew. You are back on your own boat.'); return; }
+      if (g.mode !== 'sea') { this.leaveBoat(null); return; }
+      if (st.md === 1 || st.sk || st.nb || (st.ab ?? -1) >= 0) { this.leaveBoat(st.sk ? 'Their boat was wrecked. You scrambled back to your own.' : 'They went ashore. You are back on your own boat.'); return; }
+      ship.x = p.ghost.x; ship.z = p.ghost.z; ship.heading = p.ghost.heading; ship.speed = 0; ship.vx = ship.vz = 0;
+      this.boardable = null;
+      return;
+    }
+    // somebody to climb aboard?
+    this.boardable = null;
+    if (g.mode !== 'sea' || g.sinking || ship.auto || Math.abs(ship.speed) > 1.5) return;
+    let best = 1e9;
+    for (const p of this.players.values()) {
+      const gh = p.ghost, st = gh.st;
+      if (!st || !gh.model || st.md === 1 || st.nb || st.sk || (st.ab ?? -1) >= 0 || Math.abs(gh.speed) > 1.5) continue;
+      const d = Math.hypot(gh.x - ship.x, gh.z - ship.z) - (gh.L + ship.L) * 0.5;
+      if (d < 7 && d < best) { best = d; this.boardable = p; }
+    }
+  }
+  board(p = this.boardable) {
+    const g = this.g, ship = g.ship;
+    if (!p || this.aboard != null) return;
+    g.fishing.stop(true); g.hunt.unequip(); g.hunt.clear();
+    if (g.nets.state === 'hauling') g.nets._finish(1); else if (g.nets.state === 'out') g.nets.haul(true);
+    this.aboard = p.id; this.boardable = null;
+    this._ownPos = { x: ship.x, z: ship.z, h: ship.heading };
+    ship.ride = { ship: p.info?.ship ?? 'dinghy', up: p.info?.up ?? {} };
+    ship.rebuild();
+    ship.x = p.ghost.x; ship.z = p.ghost.z; ship.heading = p.ghost.heading;
+    ship.frozen = true; ship.anchored = true;
+    const d = ship.deck; ship.pl.x = 0; ship.pl.z = (d.zMin + d.zMax) * 0.5 - 0.4; ship.pl.mode = 'walk'; ship.pl.target = null;
+    if (!d.inside(ship.pl.x, ship.pl.z)) ship.pl.z = (d.zMin + d.zMax) * 0.5;
+    g.audio?.play?.('step');
+    g.hud.toast(`${ico('crew')} You climbed aboard <b style="color:${css(p.ghost.color)}">${esc(p.name)}</b>'s boat. Fish off her as you like; your catch is your own. <kbd>E</kbd> takes you back to your boat.`, 7);
+    this.infoKey = '';
+  }
+  leaveBoat(why) {
+    const g = this.g, ship = g.ship, p = this.players.get(this.aboard);
+    if (this.aboard == null) return;
+    g.fishing.stop(true); g.hunt.unequip();
+    this.aboard = null;
+    ship.ride = null;
+    ship.rebuild();
+    // your own boat comes up alongside
+    const h = ship.heading, side = (p?.ghost.B ?? 2) * 0.5 + ship.B * 0.5 + 2.2;
+    let x = ship.x + Math.cos(h) * side, z = ship.z - Math.sin(h) * side;
+    if (g.world.collide(x, z, ship.L * 0.5)) { x = ship.x - Math.cos(h) * side; z = ship.z + Math.sin(h) * side; }
+    if (g.mode === 'sea') { ship.place(x, z, h); ship.frozen = false; ship.anchored = false; ship.toHelm(true); }
+    if (why) g.hud.toast(`${ico('crew')} ${esc(why)}`, 5);
+  }
+
   // ------------------------------------------------------------------- UI bits
   _renderCrew() {
     const el = this.layer;
@@ -562,7 +636,7 @@ export class Coop {
         const dx = gh.x - ship.x, dz = gh.z - ship.z, d = Math.hypot(dx, dz);
         // arrow in screen space (the map is rotated 45 degrees)
         const ang = Math.atan2((dx + dz) * 0.7071, (dx - dz) * 0.7071);
-        where = gh.st.md === 1 ? 'in port' : d < 25 ? 'alongside' : `<span class="arr" style="transform:rotate(${Math.round(ang * 57.3)}deg)">${ico('arrow')}</span> ${d < 1000 ? Math.round(d / 5) * 5 + ' m' : (d / 1000).toFixed(1) + ' km'}`;
+        where = gh.st.md === 1 ? 'in port' : this.aboard === p.id ? 'you are aboard' : (gh.st.ab ?? -1) === this.myId ? 'aboard with you' : d < 25 ? 'alongside' : `<span class="arr" style="transform:rotate(${Math.round(ang * 57.3)}deg)">${ico('arrow')}</span> ${d < 1000 ? Math.round(d / 5) * 5 + ' m' : (d / 1000).toFixed(1) + ' km'}`;
       }
       rows.push(`<div class="row"><b style="color:${css(gh.color)}">${esc(p.name)}</b><span>${where}</span></div>`);
     }
