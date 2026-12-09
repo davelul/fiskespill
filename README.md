@@ -42,7 +42,28 @@ built for desktop with keyboard and mouse.
 | `J` | Fishing journal |
 | `Tab` | Look in the hold |
 | Mouse wheel | Zoom |
-| `Esc` | Put gear away / pause, settings and save export |
+| `Enter` | Chat with your crew (when sailing with friends) |
+| `Esc` | Put gear away / pause, settings, co-op and save export |
+
+## Sail with friends
+
+Up to four players can share the same sea.
+
+1. One player opens the pause menu (`Esc`), picks a name and presses
+   **Host a crew**. A five-letter crew code appears.
+2. Friends enter that code under **Join**, or simply open the invite link
+   (**Copy invite link**, it looks like `...?join=ABCDE`).
+
+Everyone keeps their own boat, money and save. The host's clock, weather, wind
+and waves apply to the whole crew, so you ride the same swell and see the same
+storm. You see each other's boats, crew, casts, catches, monsters and wrecks,
+find each other with the arrows in the crew list and on the minimap, and can
+chat with `Enter`.
+
+The connection is peer to peer (WebRTC) and uses the free public PeerJS broker
+only to introduce the players; there is no game server. On a few very strict
+networks (some schools and offices) a direct connection cannot be made. If the
+host leaves, the crew is dissolved and everybody carries on alone.
 
 ## What is in it
 
@@ -61,6 +82,11 @@ built for desktop with keyboard and mouse.
   rail, harpooners drive off monsters, and so on.
 - **Weather and time**: sun, cloud with light shafts, fog, rain, thunderstorms
   with lightning, snow, wind, and a full day and night cycle.
+- **Look**: the scene is rendered at about 720 rows and scaled up sharply.
+  Surfaces are painted in the shader (roof tiles, cobbles, planks, brick,
+  grass ...), lanterns throw dithered pools of light with long reflections on
+  wet stone and water, windows glow and bloom at night, and the sea has
+  caustics, lacy foam, wakes around every hull and rain rings.
 - **Harbour town** with a fish market, shipyard, tackle shop, tavern and
   harbourmaster (standing orders and survey bounties).
 - Being wrecked is mild: you are towed home, lose half the catch on board and
@@ -73,13 +99,15 @@ built for desktop with keyboard and mouse.
 ```
 index.html, style.css     page and UI styling
 src/main.js               game loop, input, modes
-src/render/               pixel pipeline, water shader, particles, model builder
+src/render/               pixel pipeline and bloom, surface and lantern shaders,
+                          water shader, particles, model builder
 src/models/               boats, upgrade parts, fish, characters, harbour, props
 src/world/                zones and props, weather, the player's ship and physics
 src/game/                 state and economy, rod fishing, harpoon and monsters, nets
 src/ui/                   HUD, minigames, harbour menus, journal
 src/data/                 fish, ships, upgrades, crew, zones
 src/audio/                synthesised sound effects, ambience and music
+src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development
-vendor/                   three.js (MIT)
+vendor/                   three.js (MIT), PeerJS (MIT)
 ```
