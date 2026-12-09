@@ -192,7 +192,7 @@ export class Fishing {
           g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7);
         }
         if (this.t >= this.wait) {
-          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0) });
+          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0), want: g.quests?.wantedFish });
           if (!sp) { this.wait = this.t + 4; break; }
           this.hook = { sp, kg: rollWeight(sp) };
           this.state = 'bite'; this.t = 0;

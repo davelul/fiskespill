@@ -1,10 +1,11 @@
 // The quest log: runs the story in data/story.js. One quest at a time, each a
 // short list of steps; the people in town start and finish them.
 
-import { G, saveGame } from './state.js';
-import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END } from '../data/story.js';
-import { harbourFish } from '../data/fish.js';
-import { PLACES, BUOY_SPOTS } from '../world/landmarks.js';
+import { G, saveGame, CARGO, addCargo } from './state.js';
+import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, npcAt, npcWhere } from '../data/story.js';
+import { harbourFish, FISH_BY_ID } from '../data/fish.js';
+import { PLACES, BUOY_SPOTS, SURVEY_SPOTS } from '../world/landmarks.js';
+import { ANIMAL_BY_ID } from '../data/animals.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
@@ -18,6 +19,7 @@ export class Quests {
     bus.on('catch', (c) => this._onCatch(c));
     bus.on('crewCatch', () => { const st = this.step; if (st?.type === 'catch' && st.crew) this._onCatch({ ok: true }); });
     bus.on('sold', (items) => this._onSold(items));
+    bus.on('netHaul', (r) => this._onNet(r));
   }
 
   get q() { const s = G.s.quest; return s ? QUEST_BY_ID[s.id] ?? null : null; }
@@ -32,7 +34,7 @@ export class Quests {
   // What hangs over a person's head: '!' has a quest for you, '?' is waiting for you.
   marker(npc) {
     const st = this.step;
-    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay')) return { ch: '?', ready: st.type === 'deliver' ? this.have(st) >= st.n : st.type === 'pay' ? G.s.money >= st.money : true };
+    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay' || st.type === 'cargo')) return { ch: '?', ready: st.type === 'deliver' ? this.have(st) >= st.n : st.type === 'pay' ? G.s.money >= st.money : st.type === 'cargo' ? (G.s.cargo[st.item] ?? 0) > 0 : true };
     const nx = this.next;
     if (nx && nx.giver === npc) return { ch: '!', ready: true };
     return null;
@@ -65,10 +67,11 @@ export class Quests {
     if (!q) {
       const nx = this.next;
       if (!nx) return { title: 'Saltwhistle', text: STORY_END };
-      const who = NPCS[nx.giver];
-      return { title: 'Saltwhistle', text: `Speak with ${who.short}${who.where ? ' ' + who.where : ''}` };
+      const who = NPCS[nx.giver], where = npcWhere(nx.giver, s);
+      return { title: 'Saltwhistle', text: `Speak with ${who.short}${where ? ' ' + where : ''}` };
     }
     const o = { title: q.title, text: st.text };
+    if (st.type === 'tow' && s.quest.got.towed) o.text = st.textTowed;
     if (st.type === 'catch') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'deliver') { o.n = Math.min(this.have(st), st.n); o.of = st.n; }
     else if (st.type === 'fetch') {
@@ -80,7 +83,10 @@ export class Quests {
     else if (st.type === 'kinds') { o.n = Object.keys(s.quest.got).length; o.of = st.n; }
     else if (st.type === 'salvage') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'buoys') { o.n = BUOY_SPOTS.filter((_, k) => s.buoys[k]).length; o.of = BUOY_SPOTS.length; }
-    else if (st.type === 'observe') { o.n = st.places.filter((p) => s.quest.got[p]).length; o.of = st.places.length; }
+    else if (st.type === 'observe') { const all = st.places ?? st.animals; o.n = all.filter((p) => s.quest.got[p]).length; o.of = all.length; }
+    else if (st.type === 'survey') { o.n = st.points.filter((p) => s.quest.got[p]).length; o.of = st.points.length; }
+    else if (st.type === 'cargo') { o.n = s.quest.n; o.of = st.n; }
+    else if (st.type === 'netkg') { o.n = Math.floor(s.quest.n); o.of = st.kg; o.text += ` · ${Math.floor(s.quest.n)} / ${st.kg} kg`; delete o.of; }
     else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
     else if (st.type === 'lamps') { const all = this.g.harbor.lamps.filter((l) => l.quest); o.n = all.filter((l) => s.lamps[this.g.harbor.lamps.indexOf(l)]).length; o.of = all.length; }
     return o;
@@ -93,6 +99,7 @@ export class Quests {
     const D = this.g.dialogue;
     try {
       const st = this.step;
+      if (st && st.npc === id && st.type === 'cargo') { await this._cargo(st, id); return; }
       if (st && st.npc === id && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay')) {
         if (st.type === 'deliver') {
           if (this.have(st) < st.n) { await D.say(st.small && G.s.hold.some((h) => harbourFish(h.id)) ? st.small : st.short); return; }
@@ -114,6 +121,21 @@ export class Quests {
     } finally { this.busy = false; this.rev++; }
   }
 
+  // Hand over what cargo you have; the step is done when the whole amount has arrived.
+  async _cargo(st, id) {
+    const s = G.s, D = this.g.dialogue, have = s.cargo[st.item] ?? 0;
+    if (!have) { await D.say(st.short); return; }
+    const k = Math.min(have, st.n - s.quest.n);
+    addCargo(st.item, -k); s.quest.n += k; this.rev++;
+    audio.play('equip'); audio.play('crunch', { delay: 0.2, volume: 0.4 });
+    this.g.hud.toast(`${ico(CARGO[st.item].icon)} Handed over ${k} ${CARGO[st.item].one}: <b>${s.quest.n} of ${st.n}</b>`, 3.5);
+    if (s.quest.n < st.n) { await D.say(st.part ?? st.short); saveGame(); return; }
+    await D.say(st.lines);
+    if (st.then) await this._card(st.then);
+    if (st.lines2) await D.say(st.lines2);
+    await this._advance(id);
+  }
+
   _chat(id) {
     const sets = NPCS[id].chat, set = sets[Math.min(G.s.stage, sets.length - 1)];
     const k = (this._chatN ??= {});
@@ -125,6 +147,7 @@ export class Quests {
     await this.g.dialogue.say(q.offer);
     G.s.quest = { id: q.id, step: 0, n: 0, got: {} };
     if (q.start?.crew) this._joinCrew(q.start.crew);
+    if (q.start?.net && !G.s.up.net) { G.s.up.net = q.start.net; this.g.onBoatChanged(); this.g.hud.toast(`${ico('net')} Otis lent you his old <b>hand trawl</b>. <kbd>N</kbd> lets it out at sea`, 6); }
     audio.play('quest');
     this.g.hud.questPop('NEW QUEST', q.title);
     this.rev++; G.dirty = true; saveGame();
@@ -178,6 +201,8 @@ export class Quests {
     if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; }
     if (r.hull != null) s.hull = r.hull;
     if (r.relic && !s.relics.includes(r.relic)) s.relics.push(r.relic);
+    for (const [id, n] of Object.entries(r.cargo ?? {})) addCargo(id, n);
+    if (r.flag) s.flags[r.flag] = true;
     if (q.got) got.push(`<b>${q.got}</b>`);
     for (const id of r.open ?? []) s.open[id] = true;
     if (r.stage != null) s.stage = Math.max(s.stage, r.stage);
@@ -201,9 +226,18 @@ export class Quests {
     if (!st || st.type !== 'catch' || !c.ok) return;
     const where = this.g.mode === 'town' ? 'shore' : 'boat';
     if (st.where && st.where !== where) return;
+    if (st.fish && c.sp?.id !== st.fish) return;
     G.s.quest.n++; this.rev++;
     if (G.s.quest.n >= st.n) this._advance();
   }
+  _onNet({ caught }) {
+    const st = this.step;
+    if (st?.type !== 'netkg') return;
+    G.s.quest.n += caught.reduce((a, c) => a + c.kg, 0); this.rev++; G.dirty = true;
+    if (G.s.quest.n >= st.kg) this._advance();
+  }
+  // The fish the story wants on the hook, if any (the rod gives it a better chance when the hour is right).
+  get wantedFish() { const st = this.step; return st?.type === 'catch' && st.fish ? st.fish : null; }
   _onSold(items) {
     const st = this.step;
     if (!st || st.type !== 'kinds') return;
@@ -224,6 +258,7 @@ export class Quests {
   shipGate(ship) {
     if (this.finished || ship.tier <= 1) return null;
     if (ship.tier === 2) return G.s.done.q9 ? null : 'Being built on the slip. Meg needs timber.';
+    if (ship.tier === 3) return G.s.done.q17 ? null : 'Meg needs twelve lengths of timber to lay her keel.';
     return 'Meg will lay her down once the town has grown.';
   }
 
@@ -232,10 +267,28 @@ export class Quests {
   seaSpots() {
     const st = this.step, s = G.s, out = [];
     if (!st) return out;
-    if (st.type === 'spot') { const p = PLACES[st.place]; out.push({ x: p.x, z: p.z, r: (p.r ?? 10) + 14, label: st.label, act: () => this._spot(st) }); }
+    if (st.type === 'spot') { const p = PLACES[st.place]; out.push({ x: p.x, z: p.z, r: (p.r ?? 10) + (p.kind === 'port' ? 26 : 14), label: st.label, act: () => this._spot(st) }); }
     else if (st.type === 'buoys') BUOY_SPOTS.forEach(([x, z], i) => { if (!s.buoys[i]) out.push({ x, z, r: 7, label: 'Lay a marker buoy here', act: () => this._buoy(i) }); });
-    else if (st.type === 'observe') for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); }
+    else if (st.type === 'observe' && st.places) { for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
+    else if (st.type === 'survey') { for (const id of st.points) if (!s.quest.got[id]) { const p = SURVEY_SPOTS[id]; out.push({ x: p.x, z: p.z, r: 16, auto: true, label: '', act: () => this._survey(st, id) }); } }
+    else if (st.type === 'tow') {
+      const p = PLACES[s.quest.got.towed ? st.to : st.place];
+      if (s.quest.got.towed) out.push({ x: p.x, z: p.z, r: (p.r ?? 12) + 30, auto: true, label: '', act: () => this.g.ports.towArrived() });
+      else { const b = this.g.ports?.stranded; out.push({ x: b?.x ?? p.x, z: b?.z ?? p.z, r: 15, label: 'Pass her a tow line', act: () => this.g.ports.towStart() }); }
+    }
+    // someone out at a port is waiting for you: point the way there
+    const who = this.target(), port = who ? npcAt(who, s) : null;
+    if (port && port !== 'town' && !(st.type === 'spot' && st.place === 'coralQuay')) { const p = PLACES.coralQuay; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); }
     return out;
+  }
+  _survey(st, id) {
+    const s = G.s;
+    if (s.quest.got[id]) return;
+    s.quest.got[id] = true; this.rev++; G.dirty = true;
+    audio.play('splash', { volume: 0.4 }); audio.play('equip', { delay: 0.3 });
+    const n = st.points.filter((p) => s.quest.got[p]).length;
+    this.g.hud.toast(`${ico('map')} Sounding taken at ${SURVEY_SPOTS[id].name}: <b>${n} of ${st.points.length}</b>`, 3.5);
+    if (n >= st.points.length) this._advance();
   }
   async _spot(st) {
     if (this.busy) return;
@@ -244,8 +297,8 @@ export class Quests {
       if (st.then) await this._card(st.then);
       if (st.lines) await this.g.dialogue.say(st.lines);
       if (st.flag) G.s.flags[st.flag] = true;
-      this.g.landmarks.refresh();
-      await this._advance();
+      this.g.landmarks.refresh(); this.g.ports?.refresh();
+      await this._advance(st.npc ?? null);
     } finally { this.busy = false; this.rev++; }
   }
   _buoy(i) {
@@ -261,6 +314,14 @@ export class Quests {
   // An animal sketched into the journal. `place` is the landmark it was seen at, if any.
   observed(animal, place) {
     const st = this.step;
+    if (st?.type === 'observe' && st.animals) {
+      if (!st.animals.includes(animal) || G.s.quest.got[animal]) return;
+      G.s.quest.got[animal] = true; this.rev++; G.dirty = true;
+      const n = st.animals.filter((a) => G.s.quest.got[a]).length;
+      this.g.hud.toast(`${ico('book')} ${ANIMAL_BY_ID[animal].name} for Dr. Wren: <b>${n} of ${st.animals.length}</b>`, 3.5);
+      if (n >= st.animals.length) this._advance();
+      return;
+    }
     if (st?.type !== 'observe' || st.animal !== animal || !place || !st.places.includes(place) || G.s.quest.got[place]) return;
     G.s.quest.got[place] = true; this.rev++; G.dirty = true;
     const n = st.places.filter((p) => G.s.quest.got[p]).length;

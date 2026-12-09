@@ -1,8 +1,12 @@
 // Relics: small keepsakes found along the story. Each does one modest thing (never more than about 10%).
 // You carry as many as you have slots for: one to begin with, more later in the story.
+import { G } from '../game/state.js';
+
 export const RELICS = {
   bobber: { name: 'Lucky Bobber', icon: 'lure', desc: 'A painted cork float on a brass swivel, from a sea chest on Bottle Isle.', perk: 'Fish bite 8% sooner', bite: 1.08 },
+  pearl: { name: 'Pearl Lure', icon: 'lure', desc: 'Cut from a pearl shell by a diver on the reef, who says it never brought her any luck.', perk: 'Rare fish come up a little more often', luck: 0.06 },
 };
-export const relicSlots = () => 1;
+// The second slot opens with The Pearl Diver's Debt (quest 21).
+export const relicSlots = (s = G.s) => 1 + (s.done?.q21 ? 1 : 0);
 // The relics you have with you.
-export const carried = (s) => s.relics.slice(0, relicSlots()).map((id) => RELICS[id]).filter(Boolean);
+export const carried = (s) => s.relics.slice(0, relicSlots(s)).map((id) => RELICS[id]).filter(Boolean);

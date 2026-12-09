@@ -117,10 +117,14 @@ function stageY(x, z) {
   return lx >= 0.15 && lx <= STAGE.w - 0.15 ? STAGE.top : null;
 }
 
+// Town stage 3: the loading quay east of the shipyard, with the warehouse and the crane (Warehouse Row, quest 22).
+const ROW = { x0: 56.8, x1: 71, z0: -4.4, z1: 13, on: false };
+
 // Height people stand at (terrain, piers, jetties, stairs, the landing stage).
 function groundY(x, z) {
   const sy = stageY(x, z);
   if (sy != null) return sy;
+  if (ROW.on && x >= ROW.x0 && x <= ROW.x1 && z >= ROW.z0 && z <= ROW.z1) return QY;
   if (z > Q - 0.2) {
     if (x >= PIER.x0 && x <= PIER.x1 && z <= PIER.z1) return QY;
     if (x >= PIER.hx0 && x <= PIER.x1 && z >= PIER.hz0 && z <= PIER.z1) return QY;
@@ -1211,6 +1215,71 @@ function scatter(b, g, rng) {
   }
 }
 
+// The loading quay, the warehouse and the crane (town stage 3). World coordinates.
+function warehouseRow(b, ctx) {
+  const { x0, x1, z0, z1 } = ROW, xc = (x0 + x1) / 2, zc = (z0 + z1) / 2;
+  // the quay: dressed stone down into the water, a coping, and the paving on top
+  b.with(SURF.STONE, () => b.box(xc, -3, zc, x1 - x0, QY + 3, z1 - z0, C.stoneA, { noBottom: true }), 0.8);
+  b.with(SURF.STONE, () => b.box(xc, QY - 0.02, zc, x1 - x0 + 0.1, 0.06, z1 - z0 + 0.1, 0xb4ab98), 0.8);
+  b.box(x1 - 0.25, QY, zc + 2, 0.5, 0.12, z1 - z0 - 4, C.cap); b.box(xc + 1, QY, z1 - 0.25, x1 - x0 - 2, 0.12, 0.5, C.cap);
+  for (let z = z0 + 5; z < z1 - 1; z += 3.2) { bollard(b, x1 - 0.45, QY + 0.12, z); tyre(b, x1 + 0.05, QY - 0.7, z + 1.5, HP); }
+  for (let x = x0 + 3; x < x1 - 1; x += 3.4) { bollard(b, x, QY + 0.12, z1 - 0.45); tyre(b, x + 1.6, QY - 0.7, z1 + 0.05, 0); }
+  for (let z = z0 + 6; z < z1; z += 2.6) b.box(x1 + 0.02, -0.6, z, 0.06, 0.55, 2.4, C.algae);
+  ladder(b, x1 + 0.1, -0.5, QY, z1 - 3.3, HP);
+  // the warehouse: brick, two big doors on the quay side and a hoist over the loft door
+  const w = 10, d = 6.6, H = 5.4, wall = 0xa8563e, trim = C.white, door = 0x2f5f6a;
+  b.push().move(64, QY, -0.9);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true }));
+  b.with(wallSurf(wall, 3), () => b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true }), psc(wallSurf(wall, 3)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.26, H - 0.3, 0.26, 0x8c4632, { noBottom: true });
+  b.box(0, H - 0.14, 0, w + 0.16, 0.16, d + 0.16, trim);
+  for (const s of [-1, 1]) {
+    b.box(s * 2.4, 0.05, d / 2 + 0.01, 3.0, 3.6, 0.04, 0x2a2420);
+    b.with(SURF.PLANK_V, () => b.box(s * 2.4 + s * 0.4, 0.15, d / 2 + 0.06, 2.0, 3.4, 0.1, door), 1.4);
+    b.beam([s * 2.4 - 0.6, 0.3, d / 2 + 0.13], [s * 2.4 + 1.2, 3.4, d / 2 + 0.13], 0.07, trim, 4);
+    b.box(s * 2.4, 3.65, d / 2 + 0.08, 3.3, 0.18, 0.1, trim);
+    b.box(s * 2.4, 3.95, d / 2 + 0.05, 3.4, 0.08, 0.2, C.iron);   // the door rail
+  }
+  b.box(0, 4.0, d / 2 + 0.01, 1.3, 1.25, 0.04, 0x2a2420); b.with(SURF.PLANK_V, () => b.box(-0.35, 4.05, d / 2 + 0.05, 0.6, 1.15, 0.06, door), 1.4);
+  b.box(0, H + 1.6, d / 2 - 0.2, 0.16, 0.16, 1.6, C.dark); b.beam([0, H + 1.6, d / 2 + 0.55], [0, 4.3, d / 2 + 0.55], 0.015, C.rope, 3); b.box(0, 4.05, d / 2 + 0.45, 0.32, 0.12, 0.2, C.iron);
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => { for (const x of [-1.6, 1.6]) win(b, x, 3.2, 0, 0.9, 1.1, { trim }); });
+  b.push().move(0, H, 0); gable(b, w, 2.4, d, 0x4a5560, 0.4, 5, wall, trim, wallSurf(wall, 3)); b.pop();
+  shopSign(b, ctx, 'SALTWHISTLE STORES', 0, 4.95, d / 2 + 0.12, 5.4, 0.55, { bg: 0x2f5f6a });
+  b.pop();
+  // goods on the quay: timber in, stone in, fish out
+  for (let i = 0; i < 4; i++) b.with(SURF.PLANK_H, () => b.box(60.2, QY + i * 0.24, 5.2 + (i % 2) * 0.12, 3.2, 0.22, 1.3, shade(0xc9a66b, 0.9 + (i % 3) * 0.05)), 0.6);
+  for (let i = 0; i < 3; i++) b.with(SURF.PLANK_H, () => b.box(60.2, QY + i * 0.24, 7.0, 3.0, 0.22, 1.2, shade(0xb5925a, 0.92 + (i % 2) * 0.06)), 0.6);
+  for (let i = 0; i < 7; i++) b.with(SURF.STONE, () => b.box(63.6 + (i % 3) * 0.75, QY + Math.floor(i / 3) * 0.46, 6.2 + (i % 2) * 0.1, 0.68, 0.45, 0.62, shade(0xb8ad96, 0.9 + (i % 3) * 0.05)), 0.8);
+  barrel(b, 58.4, QY, 3.6); barrel(b, 59.1, QY, 3.4, 0.3, 0.8, 0x7a5236); barrel(b, 58.7, QY, 4.3, 0.32, 0.86);
+  crate(b, 67.4, QY, 4.4, 0.75); crate(b, 67.5, QY + 0.6, 4.4, 0.6, 0xe0a83a); crate(b, 66.6, QY, 4.8, 0.6, 0x9a7450);
+  fishCrate(b, 62.4, QY, 11.6, 0); fishCrate(b, 63.2, QY, 11.6, 1); fishCrate(b, 62.8, QY + 0.3, 11.6, 2);
+  ropeCoil(b, 70.2, QY, 3.6, 0.4); sack(b, 66.4, QY, 10.6); sack(b, 66.9, QY, 10.2, 0xb8a078);
+  // a handcart for the short trips
+  b.push().move(61.2, QY, 9.4).rotY(0.5);
+  b.with(SURF.PLANK_H, () => b.box(0, 0.42, 0, 1.1, 0.1, 1.6, C.woodB), 0.6); for (const s of [-1, 1]) { b.box(s * 0.58, 0.52, 0, 0.06, 0.32, 1.6, C.woodA); b.beam([s * 0.4, 0.5, 0.8], [s * 0.4, 0.9, 1.7], 0.04, C.woodA, 4); }
+  for (const s of [-1, 1]) { b.push().move(s * 0.62, 0.3, -0.3).rotZ(HP); b.cyl(0, -0.04, 0, 0.3, 0.3, 0.08, C.dark, 8); b.pop(); }
+  for (let i = 0; i < 3; i++) b.box(-0.2 + i * 0.22, 0.47, -0.2 + i * 0.3, 0.5, 0.36, 0.5, 0xb5844c);
+  b.pop();
+  lampPost(b, ctx, 58.0, QY, 12.2); lampPost(b, ctx, 70.2, QY, -2.6);
+  // the crane at the quay edge, swung out over the water with a sling of timber
+  const cx = 68.8, cz = 9.2, Y = QY, yel = 0xe0a83a;
+  b.with(SURF.STONE, () => b.cyl(cx, Y, cz, 1.25, 1.1, 0.6, C.stoneC, 10), 0.8);
+  b.with(SURF.METAL, () => b.cyl(cx, Y + 0.6, cz, 0.7, 0.62, 1.6, C.iron, 10), 0.7);
+  b.push().move(cx, Y + 2.2, cz).rotY(1.35);
+  b.with(SURF.PLANK_V, () => b.box(0, 0, -0.3, 2.0, 1.9, 2.2, yel), 1.2);
+  b.roof(0, 1.9, -0.3, 2.3, 0.55, 2.5, 0x4a5560);
+  b.layer('window').box(0, 0.9, 0.81, 1.2, 0.7, 0.02, 0xffffff).layer('main'); b.box(0, 0.82, 0.82, 1.35, 0.08, 0.04, C.white);
+  b.box(0, 0.25, -1.75, 1.6, 0.9, 0.8, 0x5a5e62);                          // counterweight
+  for (const s of [-1, 1]) b.beam([s * 0.55, 1.1, 0.7], [s * 0.12, 6.4, 6.2], 0.12, yel, 4);   // the jib
+  for (let i = 1; i < 7; i++) { const k = i / 7; b.beam([-0.55 + 0.43 * k, 1.1 + 5.3 * k, 0.7 + 5.5 * k], [0.55 - 0.43 * k, 1.1 + 5.3 * (k + 0.07), 0.7 + 5.5 * (k + 0.07)], 0.04, yel, 3); }
+  b.beam([0, 2.5, -0.9], [0, 6.5, 6.2], 0.03, C.iron, 3);                // stay wire
+  b.beam([0, 6.3, 6.2], [0, 1.6, 6.2], 0.022, C.rope, 3);                // hoist line
+  b.box(0, 1.35, 6.2, 0.3, 0.26, 0.3, C.iron);
+  for (const s of [-1, 1]) b.beam([0, 1.4, 6.2], [s * 0.7, 0.5, 6.2], 0.015, C.rope, 3);
+  for (let i = 0; i < 3; i++) b.with(SURF.PLANK_H, () => b.box(0, -0.05 + i * 0.2, 6.2, 2.0, 0.18, 1.0, shade(0xc9a66b, 0.92 + i * 0.04)), 0.6);
+  b.pop();
+}
+
 // ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
@@ -1327,6 +1396,14 @@ export function buildHarbor() {
   const ground = g.build({ castShadow: false });
   const town = b.build();
   group.add(ground, town);
+  // town stage 3: its own part of the town (the walk grid sees it only while it stands)
+  const b3 = new Builder(), ctx3 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] };
+  warehouseRow(b3, ctx3);
+  const stage3 = b3.build(); stage3.visible = false; town.add(stage3);
+  if (typeof document !== 'undefined') for (const sg of ctx3.signs) stage3.add(signMesh(sg));
+  const rowColliders = [{ x: 61, z: -1, r: 5.2 }, { x: 67, z: -1, r: 5.2 }, { x: 61.5, z: 7.5, r: 6.2 }, { x: 67.5, z: 7, r: 6.2 }, { x: 66, z: 11.5, r: 3.4 }, { x: 69.5, z: 11.5, r: 3.4 }];
+  const rowLights = ctx3.lamps.map((p, i) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1, st: 3 }));
+  let townRev = 0;
   let tris = 0;
   group.traverse((o) => { if (o.geometry) tris += o.geometry.attributes.position.count / 3; });
 
@@ -1477,6 +1554,10 @@ export function buildHarbor() {
   person(mk(O.merchant, { coat: 0x5f9ec4, hatCol: 0xf2c230 }), { x: 0, z: 0, st: 2, speed: 1.1, path: [[39, 14, 1], [39.4, 40, 2], [41.5, 62.5, 4], [39.4, 40, 0], [39, 14, 2]] });
   person(mk(O.cook, { coat: 0xf08ab0 }), { x: 0, z: 0, st: 2, speed: 1.0, path: [[16.5, 16.5, 3], [24, 12.2, 1], [33, 11.8, 2], [24, 12.2, 0]] });
   person(mk(O.angler, { coat: 0xb56bd9, hatCol: 0xf4efe2 }), { x: 26.1, z: 26.3, face: 0, pose: 'fish', st: 2 });
+  // a trading town (stage 3): hands on the loading quay, and someone always walking timber to the yard
+  person(mk(O.deckhand, { coat: 0x2f6f8f, hatCol: 0xf2c230 }), { x: 67.6, y: QY, z: 6.4, face: 0.8, pose: 'haul', st: 3 });
+  person(mk(O.engineer, { coat: 0x7a3a3a }), { x: 62.2, y: QY, z: 3.6, face: PI * 0.1, pose: 'idle', st: 3 });
+  person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x34506b }), { x: 0, z: 0, st: 3, speed: 1.0, path: [[58.2, 10.5, 2], [62, 9.6, 1], [66.4, 8.2, 3], [62, 9.6, 0], [57.6, 11.2, 0], [56.3, 4.5, 2]] });
   // a kid waving at boats, tavern regular, bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
@@ -1608,6 +1689,11 @@ export function buildHarbor() {
   function setStage(n = 9, lit = null) {
     lights.length = 0;
     stage2.visible = n >= 2;
+    if (ROW.on !== n >= 3) {
+      ROW.on = stage3.visible = n >= 3; townRev++;
+      for (const c of rowColliders) { const i = colliders.indexOf(c); if (ROW.on && i < 0) colliders.push(c); else if (!ROW.on && i >= 0) colliders.splice(i, 1); }
+    }
+    if (ROW.on) for (const l of rowLights) lights.push(l);
     lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });
     for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
     for (const p of people) p.ch.group.visible = p.st <= n;
@@ -1648,8 +1734,12 @@ export function buildHarbor() {
     lamps: lampLights, // street lamps, in the order setStage()'s lit() sees them
     setStage,         // (stage, lit?) how far the town has recovered, and which street lamps burn
     setHull,          // (p) how much of the hull on the slip is planked, 0..1
+    townRev: () => townRev, // bumped when a stage adds or takes away buildings (the walk grid is cut again)
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
     stage: STAGE,     // the landing stage as people walk it: { x, z, w, top, lift, rev }
     stats: { tris },
   };
 }
+
+// The same pieces, for the other ports out at sea (world/ports.js) and the town's later stages.
+export { C as HARBOR_COLORS, QY, townhouse, shopSign, signMesh, stall, crate, barrel, sack, bollard, piling, lampPost, roundTree, bush, ropeCoil, stoneWall, awning, rock as harborRock, flowers, planter, bench, crabPots, fishCrate };
