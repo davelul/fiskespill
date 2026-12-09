@@ -465,11 +465,11 @@ export function extendToon(mat) {
         'getDirectionalLightInfo( directionalLight, directLight );\n\t\tif ( receiveShadow ) directLight.color *= step( 0.24, dot( geometryNormal, directLight.direction ) );'))
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
         reflectedLight.directDiffuse += lampLight(vWPos, wN, 0.0) * diffuseColor.rgb;
-        if (sGloss > 0.0) { // creature skins: one crisp wet highlight from the sun, a soft sheen at grazing angles
+        if (sGloss > 0.0) { // creature skins: one soft wet highlight from the sun, a soft sheen at grazing angles
           vec3 sV = normalize(vViewPosition);
           #if NUM_DIR_LIGHTS > 0
-          float sSp = pow(max(dot(normal, normalize(directionalLights[0].direction + sV)), 0.0), 36.0);
-          reflectedLight.directDiffuse += directionalLights[0].color * (sGloss * 0.05 * smoothstep(0.3, 0.55, sSp));
+          float sSp = pow(max(dot(normal, normalize(directionalLights[0].direction + sV)), 0.0), 20.0);
+          reflectedLight.directDiffuse += directionalLights[0].color * (sGloss * 0.04 * smoothstep(0.1, 0.9, sSp));
           #endif
           reflectedLight.indirectDiffuse *= 1.0 + 0.35 * sGloss * pow(1.0 - abs(dot(normal, sV)), 3.0);
         }
