@@ -479,7 +479,7 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-6';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-7';
   return mat;
 }
 
