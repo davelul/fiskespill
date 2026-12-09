@@ -242,11 +242,8 @@ void main() {
   // --- one calm colour; a shade brighter on the slope facing the light, a shade darker on the slope behind ---
   float lit = edge(0.6, fS), shade = 1.0 - edge(-0.6, fS);
   float toneQ = (1.0 - shade + lit) * 0.5;
-  vec3 col = mix(mix(uMid, uLight, 0.42 * lit), uDeep, 0.4 * shade);
-  // where the lit slope is steepest, just under a crest, it catches the sun: a thin, clean highlight
   float storm = clamp((uAmp - 0.15) / 1.7, 0.0, 1.0);
   float glint = edge(1.05, fS) * edge(mix(0.33, 0.24, storm), fold);   // pinched hard, and leaning to the light: the lit lip of a crest
-  col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
 
   // --- the newer looks (uStyle 1..5): ripples riding on the swell, sun glitter, whitecaps out on open water.
   // 4 and 5 are the calm middle ground: everything moves slowly, glints and whitecaps grow and fade in place
@@ -260,24 +257,29 @@ void main() {
   vec2 pw = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uWF.zw;    // along the wind, across it
   vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
   if (sAny > 0.5) {
-    float rs = mix(1.0, 0.3, sMid);                        // ripple speed
-    vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
-    float e = 0.18;
-    float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
-    vec2 g1 = vec2(rx - r0, rz - r0) / e;
-    vec2 rb = pw * 2.3 + vec2(uTime * 0.71 * rs, 0.0) + 11.0;
-    float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
-    vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
-    vec2 gw = g1 * 0.07 + g2 * 0.02;
-    vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);      // back to world axes (roughly)
-    vec2 gr = gl * (1.0 + uTune.w);
-    Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
     patchy = fbm(p * 0.016 + uDrift * 0.008 + 3.0);
-    // glitter: tiny facets tipped hard toward the light flash white
-    float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
-    vec3 gs = cellSteps(uPix * 1.5, 0.05);
-    spark = glitterAt(p, gs.x, fl, storm, sMid, sLook2);
-    if (gs.z > 0.001) spark = mix(spark, glitterAt(p, gs.y, fl, storm, sMid, sLook2), gs.z);
+    // ripples & sun glitter: skip expensive normal perturbation at night when uSparkle is off (on non-ocean styles)
+    if (sOcean > 0.5 || uSparkle > 0.001) {
+      float rs = mix(1.0, 0.3, sMid);                        // ripple speed
+      vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
+      float e = 0.18;
+      float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
+      vec2 g1 = vec2(rx - r0, rz - r0) / e;
+      vec2 rb = pw * 2.3 + vec2(uTime * 0.71 * rs, 0.0) + 11.0;
+      float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
+      vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
+      vec2 gw = g1 * 0.07 + g2 * 0.02;
+      vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);      // back to world axes (roughly)
+      vec2 gr = gl * (1.0 + uTune.w);
+      Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
+      if (uSparkle > 0.001) {
+        // glitter: tiny facets tipped hard toward the light flash white
+        float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
+        vec3 gs = cellSteps(uPix * 1.5, 0.05);
+        spark = glitterAt(p, gs.x, fl, storm, sMid, sLook2);
+        if (gs.z > 0.001) spark = mix(spark, glitterAt(p, gs.y, fl, storm, sMid, sLook2), gs.z);
+      }
+    }
     // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(pw.x * 0.3, pw.y * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
@@ -285,10 +287,19 @@ void main() {
     // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-5 let each patch breathe slowly
     float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
     float capA = step(th, cn + lift);
-    float capB = step(th + 0.035, cn + lift);
-    cap = capA * mix(0.55, 1.0, capB) * lace(pw * 1.4 + vec2(uTime * mix(0.2, 0.06, sMid), 0.0), uTime * mix(0.5, 0.12, sMid));
+    if (capA > 0.0) {
+      float capB = step(th + 0.035, cn + lift);
+      cap = capA * mix(0.55, 1.0, capB) * lace(pw * 1.4 + vec2(uTime * mix(0.2, 0.06, sMid), 0.0), uTime * mix(0.5, 0.12, sMid));
+    }
   }
-  if (sOcean > 0.5) {
+  vec3 col;
+  if (uStyle > 4.5) {
+    // the old crisp bands, painted over the bright fields of look 2
+    float pq = floor(patchy * 4.0 + dth) / 4.0;
+    vec3 base = mix(uDeep, uMid, 0.4 + 0.45 * pq) * vec3(0.95, 1.0, 1.04);
+    col = mix(mix(base, uLight, 0.36 * lit), uDeep * 0.95, 0.38 * shade);
+    col = mix(col, mix(uLight, uFoam, 0.5), glint);
+  } else if (sOcean > 0.5) {
     vec3 V = normalize(cameraPosition - vWorld);
     float fres = pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 3.0);
     float bright = step(1.5, uStyle);
@@ -298,14 +309,10 @@ void main() {
     base *= mix(vec3(0.78, 0.9, 1.08), vec3(0.95, 1.0, 1.04), bright);       // a deeper, bluer open sea
     base *= mix(vec3(1.0), vec3(0.62, 0.8, 1.12), uTune.z);
     col = base * (1.0 + 0.11 * dif) + mix(vec3(0.35, 0.5, 0.65), vec3(0.6, 0.78, 0.95), bright) * fres * 0.55 * (1.0 - 0.6 * uTune.z);
-  } else if (uStyle > 4.5) {
-    // the old crisp bands, painted over the bright fields of look 2
-    float pq = floor(patchy * 4.0 + dth) / 4.0;
-    vec3 base = mix(uDeep, uMid, 0.4 + 0.45 * pq) * vec3(0.95, 1.0, 1.04);
-    col = mix(mix(base, uLight, 0.36 * lit), uDeep * 0.95, 0.38 * shade);
-    col = mix(col, mix(uLight, uFoam, 0.5), glint);
-  } else if (sAny > 0.5) {
-    col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;                     // broad darker and lighter fields
+  } else {
+    col = mix(mix(uMid, uLight, 0.42 * lit), uDeep, 0.4 * shade);
+    col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
+    if (sAny > 0.5) col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;     // broad darker and lighter fields
   }
 
   // --- shallows + shore foam around land ---
@@ -353,11 +360,10 @@ void main() {
   }
 
   // --- foam: only where water meets something. A breaker carries one clean line along its top ---
-  float fn = fbm(p * 0.33 + uDrift * 0.15);
   float rim = 0.0;
   float foam = edge(0.95, pkE);
   rim = max(rim, shoreRim * 0.8);
-  foam = max(foam, step(0.5, shore) * lace(p * 1.3, uTime * 1.4));
+  if (shore > 0.5) foam = max(foam, lace(p * 1.3, uTime * 1.4));
   foam = max(foam, cap * open * (1.0 - shallow));
 
   // --- hulls: a dark contact shadow, a froth line along the planking, and the water a moving hull breaks ---
@@ -433,7 +439,7 @@ void main() {
     float under = sN(p * 0.7 + vec2(uTime * 0.15, -uTime * 0.1)) * 1.1 + 0.4;   // how far in under the deck it reaches
     rim = max(rim, step(dQ + wob, lap + 0.5) * step(-under - 0.6, dQ + wob));
     float thin = mix(1.0, step(0.6, sN(p * 0.9 + vec2(-uTime * 0.12, uTime * 0.08))), step(dQ, 0.0));   // looser froth in the shade
-    foam = max(foam, step(dQ + wob, lap) * step(-under, dQ + wob) * lace(p * 1.4, uTime * 1.2) * thin);
+    if (dQ + wob <= lap && dQ + wob >= -under) foam = max(foam, lace(p * 1.4, uTime * 1.2) * thin);
   }
   col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
   col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.5 * (1.0 - foam));
@@ -455,6 +461,7 @@ void main() {
 
   // --- bioluminescence (deep zones at night) ---
   if (uGlow > 0.01) {
+    float fn = fbm(p * 0.33 + uDrift * 0.15);
     float g = step(0.86, sN(p * 0.5 + uTime * 0.2)) * step(0.5, 0.3 + hS * 0.12 + fn * 0.5);
     float g2 = step(0.93, sN(p * 0.21 - uTime * 0.05));
     col += vec3(0.1, 0.9, 0.85) * (g * 0.8 + g2 * 0.35) * uGlow;
@@ -462,17 +469,17 @@ void main() {
 
   // --- lighting ---
   float shadow = getShadowMask();
-  float cloud = smoothstep(0.42, 0.62, fbm(p * 0.011 + uDrift * 0.012 + 40.0)) * uCloud;
+  float cloud = uCloud > 0.001 ? smoothstep(0.42, 0.62, fbm(p * 0.011 + uDrift * 0.012 + 40.0)) * uCloud : 0.0;
   vec3 wpos = vec3(vWorld.x, 0.0, vWorld.z);
-  vec3 lamp = lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8;
+  vec3 lamp = uLampN > 0 ? lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8 : vec3(0.0);
   float ndl = clamp(normalize(uSunDir).y, 0.0, 1.0);                // one light for the whole sea: the bands stay flat
   vec3 light = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
   col *= light;
   col = mix(col, uFoam * max(uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
-  col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
+  if (spark > 0.0) col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
-  {
+  if (uLampN > 0) {
     vec3 rh = cellSteps(uPix * 2.0, 0.02);
     vec3 rl = lampRows(r, rh.x);
     if (rh.z > 0.001) rl = mix(rl, lampRows(r, rh.y), rh.z);

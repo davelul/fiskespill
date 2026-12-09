@@ -239,19 +239,22 @@ export class Gfx {
 
   resize() {
     const W = window.innerWidth, H = window.innerHeight;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3); // phones go up to 3
-    // Auto: one art pixel for every pixel the screen has. A forced scale makes
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Auto: one art pixel for every pixel the screen has (capped at 2x DPR). A forced scale makes
     // the art pixels that many screen pixels big (chunkier, and faster).
     this.pixelScale = this.forceScale > 0 ? this.forceScale : 1 / this.dpr;
     this.w = Math.max(2, Math.ceil(W / this.pixelScale));
     this.h = Math.max(2, Math.ceil(H / this.pixelScale));
     const cw = this.w * this.pixelScale, ch = this.h * this.pixelScale;
     const dw = Math.round(cw * this.dpr), dh = Math.round(ch * this.dpr);
+    this.dw = dw; this.dh = dh;
+    this.directOut = dw === this.w && dh === this.h;
     this.renderer.setSize(dw, dh, false);
     this.canvas.style.width = cw + 'px';
     this.canvas.style.height = ch + 'px';
+    this._rect = { left: 0, top: 0, width: cw, height: ch };
     // finer art pixels want finer shadows
-    const sm = this.h > 900 ? 4096 : 2048;
+    const sm = this.h > 1400 ? 4096 : 2048;
     if (this.sun.shadow.mapSize.x !== sm) {
       this.sun.shadow.mapSize.set(sm, sm);
       this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
@@ -264,7 +267,7 @@ export class Gfx {
     this.rt.depthTexture = new THREE.DepthTexture(this.w, this.h);
     this.rt.depthTexture.type = THREE.UnsignedIntType;
     const lin = (w, h, type) => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type, depthBuffer: false });
-    this.rtOut = lin(this.w, this.h, THREE.UnsignedByteType);
+    this.rtOut = this.directOut ? null : lin(this.w, this.h, THREE.UnsignedByteType);
     const w2 = Math.ceil(this.w / 2), h2 = Math.ceil(this.h / 2), w4 = Math.ceil(this.w / 4), h4 = Math.ceil(this.h / 4);
     this.rtBloom = [lin(w2, h2, THREE.HalfFloatType), lin(w2, h2, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType)];
     const u = this.post.uniforms;
@@ -273,9 +276,11 @@ export class Gfx {
     u.uRes.value.set(this.w, this.h);
     u.tBloomA.value = this.rtBloom[0].texture;
     u.tBloomB.value = this.rtBloom[2].texture;
-    this.up.uniforms.tColor.value = this.rtOut.texture;
-    this.up.uniforms.uSrc.value.set(this.w, this.h);
-    this.up.uniforms.uScale.value.set(dw / this.w, dh / this.h);
+    if (this.rtOut) {
+      this.up.uniforms.tColor.value = this.rtOut.texture;
+      this.up.uniforms.uSrc.value.set(this.w, this.h);
+      this.up.uniforms.uScale.value.set(dw / this.w, dh / this.h);
+    }
     this._applyCamera();
   }
 
@@ -306,8 +311,8 @@ export class Gfx {
     this._applyCamera();
     const c = this.camera;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
-    const t = this.target.clone();
+    const dir = _v0.set(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
+    const t = _v1.copy(this.target);
     if (this.shake > 0) {
       const s = this.shake * this.shake;
       t.x += (Math.random() - 0.5) * s; t.y += (Math.random() - 0.5) * s * 0.6; t.z += (Math.random() - 0.5) * s;
@@ -317,8 +322,8 @@ export class Gfx {
     c.lookAt(t);
     c.updateMatrixWorld();
     // Snap to texel grid in camera space.
-    const right = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 0);
-    const up = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 1);
+    const right = _v2.setFromMatrixColumn(c.matrixWorld, 0);
+    const up = _v3.setFromMatrixColumn(c.matrixWorld, 1);
     const tx = this.texel;
     const pr = c.position.dot(right), pu = c.position.dot(up);
     c.position.addScaledVector(right, Math.round(pr / tx) * tx - pr);
@@ -373,25 +378,29 @@ export class Gfx {
       bl.tColor.value = B[2].texture; bl.uDir.value.set(2.4 / B[2].width, 0); this._pass(this.blur, B[3]);
       bl.tColor.value = B[3].texture; bl.uDir.value.set(0, 2.4 / B[2].height); this._pass(this.blur, B[2]);
     }
-    this._pass(this.post, this.rtOut);
-    this._pass(this.up, null);
+    if (this.directOut) {
+      this._pass(this.post, null);
+    } else {
+      this._pass(this.post, this.rtOut);
+      this._pass(this.up, null);
+    }
   }
 
   // CSS pixel -> point on the y=0 water plane.
   screenToWater(cx, cy, out = new THREE.Vector3()) {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._rect;
     const nx = ((cx - rect.left) / rect.width) * 2 - 1;
     const ny = -(((cy - rect.top) / rect.height) * 2 - 1);
-    const o = new THREE.Vector3(nx, ny, -1).unproject(this.camera);
-    const d = new THREE.Vector3(0, 0, -1).transformDirection(this.camera.matrixWorld);
+    const o = _v0.set(nx, ny, -1).unproject(this.camera);
+    const d = _v1.set(0, 0, -1).transformDirection(this.camera.matrixWorld);
     const t = -o.y / d.y;
     return out.copy(o).addScaledVector(d, t);
   }
 
   // World point -> CSS pixel
   worldToScreen(v, out = { x: 0, y: 0 }) {
-    const p = v.clone().project(this.camera);
-    const rect = this.canvas.getBoundingClientRect();
+    const p = _v0.copy(v).project(this.camera);
+    const rect = this._rect;
     out.x = rect.left + (p.x * 0.5 + 0.5) * rect.width;
     out.y = rect.top + (-p.y * 0.5 + 0.5) * rect.height;
     return out;
@@ -399,3 +408,5 @@ export class Gfx {
 
   addShake(a) { this.shake = clamp(this.shake + a, 0, 2.2); }
 }
+
+const _v0 = new THREE.Vector3(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();

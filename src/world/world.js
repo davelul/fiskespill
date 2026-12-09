@@ -79,12 +79,21 @@ export class World {
   useHotspot(h) {
     h.left--;
     this.depleted.set(h.key, h.left);
-    if (h.left <= 0) for (const ch of this.chunks.values()) ch.hotspots = ch.hotspots.filter((o) => o !== h);
+    if (h.left <= 0) {
+      for (const ch of this.chunks.values()) ch.hotspots = ch.hotspots.filter((o) => o !== h);
+      this.hotspots = this.hotspots.filter((o) => o !== h);
+    }
   }
 
   hotspotAt(x, z) {
     for (const h of this.hotspots) if (Math.hypot(h.x - x, h.z - z) < h.r) return h;
     return null;
+  }
+
+  inKelp(x, z, r = 0) {
+    if (!this.drags) return false;
+    for (const p of this.drags) if (Math.hypot(x - p.x, z - p.z) < p.drag + r) return true;
+    return false;
   }
 
   update(dt, bx, bz, day, hour, dtReal) {
@@ -105,13 +114,14 @@ export class World {
     this.tick -= dt;
     if (this.tick <= 0) {
       this.tick = 0.5;
-      const col = this.colliders, isl = [], lights = [], hs = [], fl = [];
+      const col = this.colliders, isl = [], lights = [], hs = [], fl = [], dr = [];
       col.length = 0;
       for (const c of this.harbor.colliders) col.push(c);
       for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
       for (const ch of [{ props: this.fixed, hotspots: [] }, ...this.chunks.values()]) {
         for (const p of ch.props) {
           if (p.r > 0) col.push(p);
+          if (p.drag > 0) dr.push(p);
           if (p.isle != null) isl.push({ x: p.x, z: p.z, r: p.isleR ?? p.r * 1.15, beach: p.isle, d: Math.hypot(p.x - bx, p.z - bz) - p.r });
           if (p.light) lights.push({ x: p.x, y: p.light.y, z: p.z, color: p.light.color, range: p.light.range });
           if (p.float || p.bubbles || p.anim) fl.push(p);
@@ -124,10 +134,12 @@ export class World {
       this.lights = lights;
       this.hotspots = hs;
       this.floaters = fl;
+      this.drags = dr;
     }
     // bobbing props, and the creatures that sit on some of them
     this.clock += dt;
     for (const p of this.floaters) {
+      if (Math.hypot(p.x - bx, p.z - bz) > 130) continue;
       if (p.anim) p.anim(this.clock + p.ph);
       if (p.float) {
         const s = this.sea.sample(p.x, p.z, _smp);
@@ -206,7 +218,7 @@ export class World {
       s.x += Math.sin(s.h) * speed * dt; s.z += Math.cos(s.h) * speed * dt;
       s.fade = Math.min(1, s.fade + dt);
       s.mesh.position.set(s.x, this.sea.height(s.x, s.z) + 0.05, s.z);
-      s.mesh.rotation.y = s.h + Math.sin(performance.now() * 0.006 + i) * 0.12;
+      s.mesh.rotation.y = s.h + Math.sin(this.clock * 6 + i) * 0.12;
       s.mesh.scale.setScalar(s.len * s.fade);
     }
   }

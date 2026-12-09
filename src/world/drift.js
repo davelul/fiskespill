@@ -66,11 +66,13 @@ export class Drift {
     const lx = bx - this.ox, lz = bz - this.oz;   // boat in the drifting frame
     const c0 = Math.floor((lx - R) / CELL), c1 = Math.floor((lx + R) / CELL);
     const d0 = Math.floor((lz - R) / CELL), d1 = Math.floor((lz + R) / CELL);
-    const seen = new Set();
+    const seen = this._seen ??= new Set();
+    seen.clear();
     for (let i = c0; i <= c1; i++) for (let j = d0; j <= d1; j++) {
       if (hash2(i, j, 401) > KEEP) continue;
       const x = (i + 0.15 + hash2(i, j, 402) * 0.7) * CELL, z = (j + 0.15 + hash2(i, j, 403) * 0.7) * CELL;
-      if (Math.hypot(x - lx, z - lz) > R) continue;
+      const dist = Math.hypot(x - lx, z - lz);
+      if (dist > R) continue;
       const wx = x + this.ox, wz = z + this.oz;
       const key = i + ',' + j;
       let m = this.live.get(key);
@@ -83,9 +85,13 @@ export class Drift {
         this.live.set(key, m);
       }
       seen.add(key);
-      const s = this.sea.sample(wx, wz, _smp);
-      m.position.set(wx, s.h, wz);
-      m.rotation.set(s.sz * 0.6, m.userData.rot + Math.sin(this.t * 0.2 + m.userData.ph) * 0.15, -s.sx * 0.6);
+      if (dist < 40) {
+        const s = this.sea.sample(wx, wz, _smp);
+        m.position.set(wx, s.h, wz);
+        m.rotation.set(s.sz * 0.6, m.userData.rot + Math.sin(this.t * 0.2 + m.userData.ph) * 0.15, -s.sx * 0.6);
+      } else {
+        m.position.set(wx, this.sea.height(wx, wz), wz);
+      }
     }
     for (const [key, m] of this.live) if (!seen.has(key)) { this.scene.remove(m); this.free.push(m); this.live.delete(key); }
   }

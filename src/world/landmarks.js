@@ -5,7 +5,7 @@
 // Also: the things you do there with E (dig up a chest, lay a buoy), with a gold marker over each.
 
 import * as THREE from 'three';
-import { Builder } from '../render/builder.js';
+import { Builder, disposeObject } from '../render/builder.js';
 import { PROPS } from '../models/props.js';
 import { settle, baskingSeal } from '../models/critters.js';
 import { ZONES } from '../data/zones.js';
@@ -92,7 +92,7 @@ export class Landmarks {
     const laid = G.s.buoys ?? {};
     BUOY_SPOTS.forEach(([x, z], i) => {
       if (!laid[i] && this.buoys[i]) { // a new game: take it up again
-        const b = this.buoys[i]; this.g.scene.remove(b.group); this.props.splice(this.props.indexOf(b), 1); this.buoys[i] = null; return;
+        const b = this.buoys[i]; disposeObject(b.group); this.props.splice(this.props.indexOf(b), 1); this.buoys[i] = null; return;
       }
       if (!laid[i] || this.buoys[i]) return;
       const rnd = makeRng(77 + i), def = PROPS.buoy(rnd);

@@ -156,7 +156,7 @@ export class Quests {
   // Someone signs on for nothing but a share of the catch.
   _joinCrew(c) {
     const s = G.s;
-    if (s.crew.some((m) => m.role === c.role) || s.crew.length >= (this.g.ship.stats.crewSlots ?? 1)) return;
+    if (s.crew.some((m) => m.role === c.role)) return;
     s.crew.push({ role: c.role, name: c.name, lvl: 1 }); G.dirty = true;
     audio.play('quest', { delay: 0.2 });
     this.g.onBoatChanged();
@@ -183,12 +183,16 @@ export class Quests {
   }
 
   async _advance(npc = null) {
+    if (this._advancing) return;
     const s = G.s, q = this.q;
     if (!q) return;
-    s.quest.step++; s.quest.n = 0; s.quest.got = {};
-    this.rev++; G.dirty = true;
-    if (s.quest.step < q.steps.length) { audio.play('qte_ok', { volume: 0.6 }); this.g.hud.questPop('', q.steps[s.quest.step].text); saveGame(); return; }
-    await this._complete(q, npc);
+    this._advancing = true;
+    try {
+      s.quest.step++; s.quest.n = 0; s.quest.got = {};
+      this.rev++; G.dirty = true;
+      if (s.quest.step < q.steps.length) { audio.play('qte_ok', { volume: 0.6 }); this.g.hud.questPop('', q.steps[s.quest.step].text); saveGame(); return; }
+      await this._complete(q, npc);
+    } finally { this._advancing = false; }
   }
 
   async _complete(q, npc) {

@@ -351,7 +351,7 @@ export class Builder {
 
 export function disposeObject(obj) {
   obj.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
   });
   if (obj.parent) obj.parent.remove(obj);
 }

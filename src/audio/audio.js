@@ -472,10 +472,11 @@ const BEDS = {
 };
 const beds = {};            // name -> AudioBuffer
 function startBeds() {
-  if (!ctx || !A || A.bed) return;
-  for (const n in BEDS) if (!beds[n]) return;
-  A.bed = {}; A.bedSrc = {};
+  if (!ctx || !A) return;
+  A.bed ??= {}; A.bedSrc ??= {};
+  let added = false;
   for (const n in BEDS) {
+    if (!beds[n] || A.bed[n]) continue;
     const g = G(0), [len, copies] = BEDS[n]; g.connect(ambBus); A.bed[n] = g; A.bedSrc[n] = [];
     for (const [rate, pan] of copies > 1 ? [[1, -0.55], [0.88, 0.55]] : [[1, 0]]) {
       const src = ctx.createBufferSource(), v = G(copies > 1 ? 0.7 : 1);
@@ -487,8 +488,9 @@ function startBeds() {
       src.start(0, 0.15 + rand(len));
       A.bedSrc[n].push(src);
     }
+    added = true;
   }
-  ambDirty = true;
+  if (added) ambDirty = true;
 }
 function fetchAudio(path) {       // assets/<path>.mp3 -> AudioBuffer. Assets are not in the versioned folder.
   if (!ctx || typeof fetch !== 'function' || typeof document === 'undefined') return Promise.reject(new Error('no audio files here'));
@@ -509,7 +511,7 @@ function loadBank() {
     const [path, keep] = jobs[i++];
     return fetchAudio(path).then(keep, () => { /* keep the synth voice for this one */ }).then(one);
   };
-  return (recAsked = Promise.all([one(), one(), one(), one(), one(), one()]));
+  return (recAsked = Promise.all([one(), one(), one()]));
 }
 function recorded(S, buf) {
   const src = ctx.createBufferSource();
@@ -612,27 +614,34 @@ function buildAmbience() {
 function applyAmbience() {
   const now = ctx.currentTime, set = (p, v, tc = 0.3) => p.setTargetAtTime(v, now, tc);
   const s = amb.sea, w = amb.wind, r = amb.rain, h = amb.harbor;
-  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded ambience, or the synthesised one
-  set(A.seaBody.gain, syn * 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
-  set(A.wash.gain, syn * (0.09 * Math.pow(s, 0.85) + 0.08 * s * s)); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
+  const B = recOn ? A.bed : null;
+  const hasSea = !!(B?.sea_calm && B?.sea_open && B?.sea_rough), synSea = hasSea ? 0 : 1;
+  const hasRain = !!B?.rain, synRain = hasRain ? 0 : 1;
+  const hasWind = !!(B?.wind_soft && B?.wind_strong), synWind = hasWind ? 0 : 1;
+  const hasDeep = !!B?.deep, synDeep = hasDeep ? 0 : 1;
+  const hasNight = !!B?.night, synNight = hasNight ? 0 : 1;
+  const et = Math.round(clamp(amb.engineType, 0, 3));
+  const hasEng = !!(et > 0 && B?.['eng' + et]);
+  set(A.seaBody.gain, synSea * 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
+  set(A.wash.gain, synSea * (0.09 * Math.pow(s, 0.85) + 0.08 * s * s)); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
   if (A.bed) {
     // the game keeps the sea at 0.25 or more: 0.25 is flat calm at the quay, 1 a storm
-    const t = clamp((s - 0.25) / 0.75, 0, 1), on = bed * clamp(s / 0.25, 0, 1);
-    set(A.bed.sea_calm.gain, on * 0.32 * (1 - step(0.1, 0.5, t)), 0.8);
-    set(A.bed.sea_open.gain, on * 0.7 * step(0.05, 0.4, t) * (1 - 0.6 * step(0.6, 1, t)), 0.8);
-    set(A.bed.sea_rough.gain, on * 1.0 * step(0.45, 1, t), 0.8);
-    set(A.bed.rain.gain, bed * 0.8 * r, 0.6);
-    set(A.bed.wind_soft.gain, bed * 0.45 * step(0.1, 0.6, w) * (1 - 0.7 * step(0.6, 1, w)), 0.8);
-    set(A.bed.wind_strong.gain, bed * 0.9 * step(0.45, 1, w), 0.8);
+    const t = clamp((s - 0.25) / 0.75, 0, 1), on = (hasSea ? 1 : 0) * clamp(s / 0.25, 0, 1);
+    if (A.bed.sea_calm) set(A.bed.sea_calm.gain, on * 0.32 * (1 - step(0.1, 0.5, t)), 0.8);
+    if (A.bed.sea_open) set(A.bed.sea_open.gain, on * 0.7 * step(0.05, 0.4, t) * (1 - 0.6 * step(0.6, 1, t)), 0.8);
+    if (A.bed.sea_rough) set(A.bed.sea_rough.gain, on * 1.0 * step(0.45, 1, t), 0.8);
+    if (A.bed.rain) set(A.bed.rain.gain, (hasRain ? 1 : 0) * 0.8 * r, 0.6);
+    if (A.bed.wind_soft) set(A.bed.wind_soft.gain, (hasWind ? 1 : 0) * 0.45 * step(0.1, 0.6, w) * (1 - 0.7 * step(0.6, 1, w)), 0.8);
+    if (A.bed.wind_strong) set(A.bed.wind_strong.gain, (hasWind ? 1 : 0) * 0.9 * step(0.45, 1, w), 0.8);
   }
   set(A.sw1.frequency, 0.09 + 0.08 * s); set(A.sw2.frequency, 0.14 + 0.12 * s);
-  const wl = syn * 0.2 * Math.pow(w, 0.85), hl = syn * 0.5 * Math.pow(w, 2.5);
+  const wl = synWind * 0.2 * Math.pow(w, 0.85), hl = synWind * 0.5 * Math.pow(w, 2.5);
   set(A.wind.gain, wl); set(A.gustA.gain, wl * (0.3 + 0.4 * w)); set(A.windBP.frequency, 280 + 700 * w); set(A.windBP.Q, 1.2 + 2.5 * w);
   set(A.whis.gain, hl); set(A.gustW.gain, hl * 0.8); set(A.whisBP.frequency, 700 + 1500 * w); set(A.gustF.gain, 60 + 320 * w);
   set(A.g1.frequency, 0.1 + 0.2 * w); set(A.g2.frequency, 0.23 + 0.5 * w);
-  set(A.rainHiss.gain, syn * 0.08 * r); set(A.rainPat.gain, syn * 0.2 * r); set(A.rainHP.frequency, 6000 - 2500 * r);
-  const e = ENG[Math.round(clamp(amb.engineType, 0, 3))], thr = amb.engine;
-  if (!e || bed) set(A.eng.gain, 0);
+  set(A.rainHiss.gain, synRain * 0.08 * r); set(A.rainPat.gain, synRain * 0.2 * r); set(A.rainHP.frequency, 6000 - 2500 * r);
+  const e = ENG[et], thr = amb.engine;
+  if (!e || hasEng) set(A.eng.gain, 0);
   else {
     const f = lerp(e.f, thr);
     set(A.eSaw.frequency, f, 0.15); set(A.eSq.frequency, f * 2, 0.15); set(A.eLP.frequency, lerp(e.lp, thr));
@@ -640,17 +649,18 @@ function applyAmbience() {
     set(A.eWhG.gain, e.wh * (0.3 + 0.7 * thr)); set(A.eWh.frequency, 500 + 800 * thr);
     set(A.eng.gain, e.lvl * (0.2 + 0.8 * thr));
   }
-  set(A.harb.gain, syn * 0.12 * h); set(A.deep.gain, syn * 0.13 * amb.deep);
-  set(A.night.gain, syn * 0.012 * amb.night * Math.min(1, h * 2.5), 0.8);
+  set(A.harb.gain, (hasSea ? 0 : 1) * 0.12 * h); set(A.deep.gain, synDeep * 0.13 * amb.deep);
+  set(A.night.gain, synNight * 0.012 * amb.night * Math.min(1, h * 2.5), 0.8);
   if (A.bed) {
-    const et = Math.round(clamp(amb.engineType, 0, 3));
     for (let i = 1; i <= 3; i++) {
-      const on = bed && i === et ? 1 : 0;
-      set(A.bed['eng' + i].gain, on * 0.5 * (0.2 + 0.8 * thr), 0.2);
-      if (on) set(A.bedSrc['eng' + i][0].playbackRate, 0.8 + 0.5 * thr, 0.25);          // revs with the throttle
+      const k = 'eng' + i;
+      if (!A.bed[k]) continue;
+      const on = recOn && i === et ? 1 : 0;
+      set(A.bed[k].gain, on * 0.5 * (0.2 + 0.8 * thr), 0.2);
+      if (on) set(A.bedSrc[k][0].playbackRate, 0.8 + 0.5 * thr, 0.25);          // revs with the throttle
     }
-    set(A.bed.deep.gain, bed * 0.7 * amb.deep, 0.8);
-    set(A.bed.night.gain, bed * 0.07 * amb.night * Math.min(1, h * 2.5), 0.8);
+    if (A.bed.deep) set(A.bed.deep.gain, (hasDeep ? 1 : 0) * 0.7 * amb.deep, 0.8);
+    if (A.bed.night) set(A.bed.night.gain, (hasNight ? 1 : 0) * 0.07 * amb.night * Math.min(1, h * 2.5), 0.8);
   }
 }
 

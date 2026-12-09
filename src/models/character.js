@@ -18,6 +18,8 @@ export const OUTFITS = {
 };
 
 const FOOT_MAT = new THREE.MeshBasicMaterial({ color: 0x1a1208, transparent: true, opacity: 0.32, depthWrite: false });
+const FOOT_GEO = new THREE.CircleGeometry(0.36, 14).rotateX(-Math.PI / 2);
+FOOT_GEO.userData.shared = true;
 
 export function buildCharacter(o = OUTFITS.player, scale = 1) {
   const group = new THREE.Group();
@@ -25,7 +27,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
   group.add(root);
   group.scale.setScalar(scale);
   // a soft dark patch under the feet, so people read as standing on the ground and not hovering over it
-  const foot = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14).rotateX(-Math.PI / 2), FOOT_MAT);
+  const foot = new THREE.Mesh(FOOT_GEO, FOOT_MAT);
   foot.scale.set(1, 1, 0.8); foot.position.y = 0.025; foot.renderOrder = 1; foot.name = 'shadow';
   group.add(foot);
   const part = (fn, x, y, z, parent = root) => {

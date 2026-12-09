@@ -20,14 +20,17 @@ class Pool {
     scene.add(this.mesh);
   }
   add(p) {
-    if (this.items.length >= this.max) this.items.shift();
     p.age = 0;
-    this.items.push(p);
+    if (this.items.length >= this.max) {
+      this._ov = ((this._ov ?? 0) + 1) % this.max;
+      this.items[this._ov] = p;
+    } else this.items.push(p);
     return p;
   }
   // step(p, dt) returns false to kill; write(p) fills _p/_q/_s
   update(dt, step, write) {
     const it = this.items;
+    if (!it.length && this.mesh.count === 0) return;
     let n = 0;
     for (let i = 0; i < it.length; i++) {
       const p = it[i];
@@ -42,8 +45,10 @@ class Pool {
     }
     it.length = n;
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.colored && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (n > 0) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.colored && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
   }
 }
 
@@ -206,11 +211,12 @@ export class Fx {
       this.rain.material.opacity = 0.3 + rain * 0.35;
     }
     // snow
+    this.clock = (this.clock ?? 0) + dt;
     const snow = weather.p.snow;
     const sn = Math.floor(this.snowN * clamp(snow, 0, 1));
     this.snow.count = sn;
     if (sn) {
-      const R = 50, H = 30, t = performance.now() * 0.001;
+      const R = 50, H = 30, t = this.clock;
       _q.identity(); _s.set(1, 1, 1);
       for (let i = 0; i < sn; i++) {
         const f = this.flakes[i];

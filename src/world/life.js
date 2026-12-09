@@ -249,7 +249,7 @@ function leviathan(n) {
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
   for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, UNDER); m.frustumCulled = false; m.visible = false; m.renderOrder = 3;
+  const m = new THREE.Mesh(geo, UNDER.clone()); m.frustumCulled = false; m.visible = false; m.renderOrder = 3;
   return m;
 }
 const leviWidth = (u) => (u < 0.86 ? Math.pow(Math.sin(Math.PI * Math.pow(u / 0.86, 0.7)), 0.8) * (1 - u * 0.35) + 0.04 : 0.05 + (u - 0.86) / 0.14 * 0.62);
@@ -288,7 +288,8 @@ export class Life {
     this.school = { im: new THREE.InstancedMesh(shoalGeo(), UNDER, 18), fish: Array.from({ length: 18 }, (_, i) => ({ r: 0.5 + (i % 6) * 0.3 + rand(0.2), a: rand(TAU), w: rand(0.8, 1.2), ph: rand(10), s: rand(0.8, 1.3) })), on: false, cd: rand(4, 10), x: 0, z: 0, h: 0, k: 0, scat: 0, n: 12, jump: 5, dir: 1, ph: rand(10) };
     this.school.im.frustumCulled = false; this.school.im.visible = false; this.school.im.renderOrder = 3; this.scene.add(this.school.im);
     this.flot = Array.from({ length: 2 }, (_, i) => ({ m: null, cd: rand(2, 10) + i * 3, x: 0, z: 0, h: 0, ph: rand(10), kind: 0 }));
-    this.levi = { m: leviathan(16), n: 16, on: false, cd: rand(30, 70), s: 0, x: 0, z: 0, h: 0, len: 24, glow: false }; this.scene.add(this.levi.m);
+    const lm = leviathan(16);
+    this.levi = { m: lm, darkMat: lm.material, glowMat: UNDER_GLOW.clone(), n: 16, on: false, cd: rand(30, 70), s: 0, x: 0, z: 0, h: 0, len: 24, glow: false }; this.scene.add(this.levi.m);
     this.glowT = 0;
     // --- harbour ---
     this._harbour();
@@ -383,7 +384,7 @@ export class Life {
       if (P.u >= 1) { P.state = 'off'; P.bird = null; }
     }
   }
-  _perchLocal(ship) { const s = ship.stats.ship; return _pl.set(s.B * 0.5 * s.sternW * 0.55, s.free * (1 + s.sternRise) + 0.01, -s.L / 2 + 0.1); }
+  _perchLocal(ship) { const s = ship.ride ? (SHIP_BY_ID[ship.ride.ship] ?? ship.stats.ship) : ship.stats.ship; return _pl.set(s.B * 0.5 * s.sternW * 0.55, s.free * (1 + s.sternRise) + 0.01, -s.L / 2 + 0.1); }
   _perchWorld(ship, out) { const p = this._perchLocal(ship); return ship.toWorld(p.x, p.y, p.z, out); }
 
   // --- a skein of geese ------------------------------------------------------
@@ -803,7 +804,7 @@ export class Life {
       V.cd -= dt;
       if (V.cd > 0) return;
       if (!(c.sea && z >= 5 && !c.storm)) { V.cd = 15; return; }
-      V.glow = !!c.zone.glow || c.night > 0.6; V.m.material = V.glow ? UNDER_GLOW : UNDER;
+      V.glow = !!c.zone.glow || c.night > 0.6; V.m.material = V.glow ? V.glowMat : V.darkMat;
       V.len = z >= 8 ? rand(26, 36) : rand(13, 19);
       const a = rand(TAU), off = rand(-5, 5);
       V.h = a + PI; V.s = 0;
@@ -931,7 +932,7 @@ export class Life {
     { const K = H.kite, fly = dayK && c.wind > 0.08 && !c.fog;
       // the kite is Pip's, once Pip is in town (the town places and turns Pip; we only hold the line)
       const pip = this.g.town?.npcs?.pip;
-      if (pip && !K.npc) { K.ch.group.parent?.remove(K.ch.group); K.ch = pip.ch; K.npc = true; K.x = pip.x; K.z = pip.z; }
+      if (pip && !K.npc) { disposeObject(K.ch.group); K.ch = pip.ch; K.npc = true; K.x = pip.x; K.z = pip.z; }
       K.k = clamp(K.k + (fly ? 0.5 : -0.8) * dt, 0, 1);
       const vis = K.k > 0; K.m.visible = K.line.visible = vis; if (!K.npc) K.ch.group.visible = vis;
       if (vis) {

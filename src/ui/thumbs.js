@@ -46,6 +46,56 @@ function shoot(obj, w, h, span, dir, look = [0, 0, 0]) {
   return url;
 }
 
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const MAX_SHIP_CACHE = 24;
+const shipKeys = [];
+const queue = [];
+let draining = false;
+let observer = null;
+const pending = new WeakMap();
+
+function drain() {
+  draining = false;
+  const start = performance.now();
+  while (queue.length) {
+    const job = queue.shift();
+    if (!job.img.isConnected) continue;
+    job.img.src = job.render();
+    // stay under ~14ms per frame so the UI never freezes
+    if (performance.now() - start > 14) break;
+  }
+  if (queue.length && !draining) {
+    draining = true;
+    requestAnimationFrame(drain);
+  }
+}
+
+function enqueue(img, render) {
+  queue.push({ img, render });
+  if (!draining) {
+    draining = true;
+    requestAnimationFrame(drain);
+  }
+}
+
+function observe(img, render) {
+  if (typeof IntersectionObserver !== 'function') { enqueue(img, render); return; }
+  if (!observer) {
+    observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const fn = pending.get(e.target);
+        if (!fn) continue;
+        pending.delete(e.target);
+        observer.unobserve(e.target);
+        enqueue(e.target, fn);
+      }
+    }, { rootMargin: '120px' });
+  }
+  pending.set(img, render);
+  observer.observe(img);
+}
+
 export function fishThumb(id, big = false) {
   const key = id + (big ? ':b' : '');
   if (cache.has(key)) return cache.get(key);
@@ -67,5 +117,23 @@ export function shipThumb(id, up = {}) {
   const b = buildBoat(ship, up);
   const url = shoot(b.group, 800, 520, ship.L * 0.7 + 2.1, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
   cache.set(key, url);
+  shipKeys.push(key);
+  if (shipKeys.length > MAX_SHIP_CACHE) cache.delete(shipKeys.shift());
   return url;
+}
+
+export function loadFishThumb(img, id, big = false) {
+  const key = id + (big ? ':b' : '');
+  if (cache.has(key)) { img.src = cache.get(key); return img; }
+  img.src = BLANK;
+  observe(img, () => fishThumb(id, big));
+  return img;
+}
+
+export function loadShipThumb(img, id, up = {}) {
+  const key = 'ship:' + id + JSON.stringify(up);
+  if (cache.has(key)) { img.src = cache.get(key); return img; }
+  img.src = BLANK;
+  observe(img, () => shipThumb(id, up));
+  return img;
 }

@@ -11,7 +11,7 @@ import { G } from '../game/state.js';
 import { HARBOUR_R } from '../data/zones.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
-import { rand, TAU } from '../util.js';
+import { rand, TAU, fmtMoney } from '../util.js';
 
 // kind -> mesh in life.js's FLOTSAM list, name, what it is worth
 export const SALVAGE = {
@@ -134,7 +134,7 @@ export class Salvage {
       s.money += v; s.stats.earned += v; G.dirty = true;
       audio.play('coin', { delay: 0.45 });
       const what = it.kind === 'crate' ? 'Tinned pilchards and a dry coil of rope' : it.kind === 'barrel' ? 'Half a barrel of good tar' : 'A life ring with a lost boat\'s name on it';
-      g.hud.toast(`${ico('crate')} ${what}: <span class="money">+${v}</span>`, 3.5);
+      g.hud.toast(`${ico('crate')} ${what}: <span class="money">+${fmtMoney(v)}</span>`, 3.5);
     } else g.hud.toast(`${ico('crate')} Hauled aboard: <b>${d.name}</b>. Nobody needs it just now, but it burns well.`, 3.5);
     return true;
   }

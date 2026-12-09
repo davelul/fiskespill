@@ -330,12 +330,23 @@ export class Hud {
         c.restore();
         rr(c, x, top, 16, span, 8); c.lineWidth = 1; c.strokeStyle = rim; c.stroke();
       };
-      gauge(76, m.progress, m.progress > 0.75 ? '#6fdc7a' : m.progress > 0.3 ? '#ffcf5c' : '#ff6464');
+      const progCol = m.progress > 0.75 ? '#6fdc7a' : m.progress > 0.3 ? '#ffcf5c' : '#ff6464';
+      gauge(76, m.progress, progCol);
       gauge(100, m.stress, m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb84a' : '#7de8ff');
       const r = RARITY[m.sp.rarity];
-      this.mgName.innerHTML = m.known ? `<b class="${rarClass(m.sp.rarity)}">${m.sp.name}</b><br><span style="color:var(--dim)">${r.name}</span>` : `<b class="${rarClass(m.sp.rarity)}">???</b><br><span style="color:var(--dim)">Something ${['small', 'lively', 'strong', 'powerful', 'enormous', 'impossible'][m.sp.rarity]}…</span>`;
-      this.mgQte.innerHTML = m.qte ? `<kbd>${m.qte.key}</kbd><div class="bar" style="height:8px;min-width:0;margin-top:8px"><i style="width:${(m.qte.t / m.qte.max) * 100}%;background:var(--warn)"></i></div>` : '';
-      this.mgInfo.innerHTML = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:#6fdc7a"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>line stress${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : ''}`;
+      const nameHtml = m.known ? `<b class="${rarClass(m.sp.rarity)}">${m.sp.name}</b><br><span style="color:var(--dim)">${r.name}</span>` : `<b class="${rarClass(m.sp.rarity)}">???</b><br><span style="color:var(--dim)">Something ${['small', 'lively', 'strong', 'powerful', 'enormous', 'impossible'][m.sp.rarity]}…</span>`;
+      if (this._mgName !== nameHtml) { this._mgName = nameHtml; this.mgName.innerHTML = nameHtml; }
+      const qtePct = m.qte ? Math.round((m.qte.t / m.qte.max) * 100) : -1;
+      const qteKey = m.qte ? m.qte.key : '';
+      if (qteKey !== this._mgQteKey) {
+        this._mgQteKey = qteKey;
+        this.mgQte.innerHTML = m.qte ? `<kbd>${m.qte.key}</kbd><div class="bar" style="height:8px;min-width:0;margin-top:8px"><i style="width:${qtePct}%;background:var(--warn)"></i></div>` : '';
+      } else if (m.qte) {
+        const bar = this.mgQte.querySelector('i');
+        if (bar) bar.style.width = qtePct + '%';
+      }
+      const infoHtml = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:${progCol}"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>line stress${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : ''}`;
+      if (this._mgInfo !== infoHtml) { this._mgInfo = infoHtml; this.mgInfo.innerHTML = infoHtml; }
     }
     // horizontal overlay: harpoon fight / net haul / charge meters
     const f = g.hunt.fight, n = g.nets.mg;
@@ -363,8 +374,10 @@ export class Hud {
       const k = clamp(1 - (f.dist - 3) / (f.maxDist - 3), 0, 1);
       bar(30, 20, k, '#4fb4ff'); edge(30, 20);
       fishGlyph(c, clamp(W * k, 18, W - 18), 40, 34, f.thrash ? '#ff5d5d' : cssHex(f.c.sp.colA));
-      this.mghT.innerHTML = f.thrash ? '<span style="color:var(--bad)">IT\'S THRASHING — EASE OFF!</span>' : '<span style="color:var(--good)">IT\'S TIRING — HOLD SPACE TO REEL!</span>';
-      this.mghS.innerHTML = `${f.known ? `<b class="${rarClass(f.c.sp.rarity)}">${f.c.sp.name}</b>` : `<b class="${rarClass(f.c.sp.rarity)}">Unknown ${f.c.hostile ? 'monster' : 'creature'}</b>`} · rope tension (top) · distance (bottom)`;
+      const tHtml = f.thrash ? '<span style="color:var(--bad)">IT\'S THRASHING — EASE OFF!</span>' : '<span style="color:var(--good)">IT\'S TIRING — HOLD SPACE TO REEL!</span>';
+      const sHtml = `${f.known ? `<b class="${rarClass(f.c.sp.rarity)}">${f.c.sp.name}</b>` : `<b class="${rarClass(f.c.sp.rarity)}">Unknown ${f.c.hostile ? 'monster' : 'creature'}</b>`} · rope tension (top) · distance (bottom)`;
+      if (this._mghT !== tHtml) { this._mghT = tHtml; this.mghT.innerHTML = tHtml; }
+      if (this._mghS !== sHtml) { this._mghS = sHtml; this.mghS.innerHTML = sHtml; }
     } else if (n) {
       bar(6, 40, 0, '#000');
       c.save(); rr(c, 0.5, 6, W - 1, 40, 20); c.clip();
@@ -374,19 +387,22 @@ export class Hud {
       c.restore();
       edge(6, 40);
       rr(c, clamp(W * n.pos, 4, W - 4) - 3, 1, 6, 50, 3); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'rgba(6,13,24,0.8)'; c.stroke();
-      this.mghT.textContent = `WINCH THE NET — press SPACE in the green (${n.round + 1}/3)`;
-      this.mghS.innerHTML = n.results.map((r) => ico(r ? 'check' : 'close', r ? 'ok' : 'no')).join(' ');
+      const tTxt = `WINCH THE NET — press SPACE in the green (${n.round + 1}/3)`;
+      const sHtml = n.results.map((r) => ico(r ? 'check' : 'close', r ? 'ok' : 'no')).join(' ');
+      if (this._mghT !== tTxt) { this._mghT = tTxt; this.mghT.textContent = tTxt; }
+      if (this._mghS !== sHtml) { this._mghS = sHtml; this.mghS.innerHTML = sHtml; }
     } else {
       bar(12, 28, charge, charge > 0.9 ? '#6fdc7a' : '#ffcf5c'); edge(12, 28);
-      this.mghT.textContent = g.hunt.state === 'charge' ? 'HARPOON POWER — release to fire' : 'CAST POWER — release to cast';
-      this.mghS.textContent = '';
+      const tTxt = g.hunt.state === 'charge' ? 'HARPOON POWER — release to fire' : 'CAST POWER — release to cast';
+      if (this._mghT !== tTxt) { this._mghT = tTxt; this.mghT.textContent = tTxt; }
+      if (this._mghS !== '') { this._mghS = ''; this.mghS.textContent = ''; }
     }
   }
 
   // ---- minimap ------------------------------------------------------------------------
   _minimap() {
     const g = this.g, ship = g.at, ashore = g.mode === 'town', c = this.mapCtx, S = MAP, C = S / 2, st = g.ship.stats;
-    const range = ashore ? 58 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
+    const range = ashore ? 46 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
     const k = C / range;
     // isometric-aligned: rotate world by 45deg so the map matches the screen
     const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [C + (dx - dz) * 0.7071 * k, C + (dx + dz) * 0.7071 * k]; };
@@ -467,7 +483,7 @@ export class Hud {
     if (range < 200) for (const id in SHOP_BADGES) {
       const pl = g.harbor.places[id]; if (!pl) continue;
       const [x, y] = P(pl.x, pl.z); if (x < 6 || y < 6 || x > S - 6 || y > S - 6) continue;
-      const bd = SHOP_BADGES[id], open = !!G.s.open[id], r = ashore ? 7 : 5;
+      const bd = SHOP_BADGES[id], open = !!G.s.open[id], r = ashore ? 5.5 : 4.5;
       disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, open ? bd.col : '#7a8088');
       c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
       c.strokeStyle = open ? '#fff8e6' : '#d4d8dc'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath(bd.icon));

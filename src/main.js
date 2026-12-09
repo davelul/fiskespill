@@ -287,7 +287,11 @@ class Game {
     this.ship.group.visible = true; this.ship.player.group.visible = true;
     this.ship.frozen = false; this.ship.anchored = false;
     this.zoneId = this.world.info.zone.id;
-    if (!first && !G.s.flags.tRow) { G.s.flags.tRow = true; this.hud.showHint('<b>W</b> / <b>S</b> to row, <b>A</b> / <b>D</b> to steer. <b>SPACE</b> gets the rod out when you lie still.', 9); }
+    if (!first && !G.s.flags.tRow) {
+      G.s.flags.tRow = true;
+      const drive = this.ship.stats.engineType > 0 ? 'for throttle' : 'to row';
+      this.hud.showHint(`<b>W</b> / <b>S</b> ${drive}, <b>A</b> / <b>D</b> to steer. <b>SPACE</b> gets the rod out when you lie still.`, 9);
+    }
     else if (!first && !G.s.flags.tSail && G.s.stats.trips > 1) { G.s.flags.tSail = true; this.hud.showHint('Fish further out are worth more — but mind the sea state in the top-left corner.', 7); }
     if (G.s.hp < 0.35) this.hud.showHint(ico('warn') + ' Your hull is badly damaged. The shipyard can patch it up.', 6);
   }
@@ -302,13 +306,13 @@ class Game {
     this.sinking = true;
     const s = G.s, ship = this.ship;
     ship.frozen = true;
-    this.fishing.state = this.fishing.state === 'reel' || this.fishing.state === 'landing' ? 'ready' : this.fishing.state; this.fishing.stop(true);
+    this.fishing.stop(true, true);
     this.hunt.clear(); this.hunt.unequip();
     audio.play('sink'); audio.play('crunch');
     this.coop.sunk();
     this.fx.splash(ship.x, 0.5, ship.z, 60, 7);
     if (s.settings.shake) this.gfx.addShake(1.5);
-    const why = { wave: 'The sea came over the side.', rogue: 'A rogue wave rolled you over.', strain: 'The hull could not take the pounding.', rock: 'You ran her onto the rocks.', bite: 'Something tore the hull open.', ram: 'Something tore the hull open.' }[kind] ?? 'The hull gave out.';
+    const why = { wave: 'The sea came over the side.', rogue: 'A rogue wave rolled you over.', strain: 'The hull could not take the pounding.', rock: 'You ran her onto the rocks.', bite: 'Something tore the hull open.', ram: 'Something tore the hull open.', monster: 'Something dragged you under.' }[kind] ?? 'The hull gave out.';
     let lost = [], paid = 0;
     this.panels.fade(`<h2>Wrecked!</h2>${why}`, 4.2, () => {
       if (this.nets.out) this.nets._stow();
@@ -443,6 +447,12 @@ class Game {
     requestAnimationFrame((t) => this.frame(t));
     const dtReal = clamp((now - this.last) / 1000, 0, 0.05);
     this.last = now;
+    // Skip 3D simulation & rendering while the opaque title painting covers the viewport.
+    if (this.mode === 'title' && this.panels.titleEl && !this.panels.titleEl.classList.contains('out')) {
+      audio.update(dtReal);
+      this.pressed.length = 0;
+      return;
+    }
     this.tick(dtReal, true);
   }
   // Dev/testing helper: run the simulation forward without drawing.
@@ -525,7 +535,7 @@ class Game {
       }
       this.town.update(dt, input, this.time);
       this.quests.update();
-      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore });
+      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore, dist: distHome });
       this.life.update(dt, this.time);
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
@@ -540,7 +550,7 @@ class Game {
     this._camera(dtReal);
     const ph = this._hull ??= { on: 1 };
     ph.x = ship.x + (ship.swayX || 0); ph.z = ship.z + (ship.swayZ || 0); ph.heading = ship.heading; ph.L = ship.L * 0.96; ph.B = ship.B * 0.92; ph.speed = ship.speed;
-    ph.on = this.mode === 'title' || !G.s.boat ? 0 : 1;
+    ph.on = this.mode === 'title' || !G.s.boat || coop.aboard != null ? 0 : 1;
     if (sea.hulls[0] !== ph && !sea.hulls.includes(ph)) sea.hulls.push(ph);
     sea.follow(this.gfx.target.x, this.gfx.target.z);
     sea.uniforms.uPix.value = this.gfx.texel;

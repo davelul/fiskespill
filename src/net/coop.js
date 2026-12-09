@@ -26,6 +26,7 @@ import { MAT } from '../render/materials.js';
 import { WATER } from '../render/water.js';
 import { G } from '../game/state.js';
 import { bus } from '../game/bus.js';
+import { audio } from '../audio/audio.js';
 import { h, rarClass } from '../ui/hud.js';
 import { ico } from '../ui/icons.js';
 import { clamp, lerp, damp, angDiff, rand } from '../util.js';
@@ -220,7 +221,8 @@ class Ghost {
     const hulls = this.g.sea.hulls, i = hulls.indexOf(this.hull);
     if (i >= 0) hulls.splice(i, 1);
     disposeObject(this.group);
-    this.bobber.geometry.dispose(); this.line.geometry.dispose();
+    this.bobber.geometry.dispose(); this.bobber.material?.dispose?.();
+    this.line.geometry.dispose(); this.line.material?.dispose?.();
     this.g.scene.remove(this.bobber, this.line);
     this.tag.remove();
   }
@@ -429,7 +431,7 @@ export class Coop {
   // ------------------------------------------------------------- clock + sky
   _env() {
     const g = this.g, w = g.weather;
-    return { t: 'env', day: G.s.day, time: r3(G.s.time), w: w.forced ?? w.type, wd: r3(w.windDir), wt: r3(w.windTarget), sea: r2(g.sea.time) };
+    return { t: 'env', day: G.s.day, time: r3(G.s.time), w: w.forced ?? w.type, wd: r3(w.windDir), wt: r3(w.windTarget), sea: r2(g.sea.time), wp: g.sea.waves.map((v) => r3(v.phase)) };
   }
 
   _applyEnv(e, first = false) {
@@ -446,6 +448,13 @@ export class Coop {
     if (first || Math.abs(angDiff(w.windDir, e.wd)) > 0.3) w.windDir = e.wd; else w.windDir += angDiff(w.windDir, e.wd) * 0.3;
     const sd = e.sea - g.sea.time;
     g.sea.time = first || Math.abs(sd) > 0.6 ? e.sea : g.sea.time + sd * 0.25;
+    if (Array.isArray(e.wp)) {
+      const ws = g.sea.waves;
+      for (let i = 0; i < ws.length && i < e.wp.length; i++) {
+        const d = angDiff(ws[i].phase, e.wp[i]);
+        ws[i].phase = first || Math.abs(d) > 0.6 ? e.wp[i] : ws[i].phase + d * 0.25;
+      }
+    }
   }
 
   // Sleeping moves the clock for everyone, so it goes through the host.
@@ -575,10 +584,15 @@ export class Coop {
       if (!p) { this.leaveBoat('Your friend left the crew. You are back on your own boat.'); return; }
       if (g.mode !== 'sea') { this.leaveBoat(null); return; }
       if (st.md === 1 || st.sk || st.nb || (st.ab ?? -1) >= 0) { this.leaveBoat(st.sk ? 'Their boat was wrecked. You scrambled back to your own.' : 'They went ashore. You are back on your own boat.'); return; }
+      if (ship.model) ship.model.group.visible = false;
       ship.x = p.ghost.x; ship.z = p.ghost.z; ship.heading = p.ghost.heading; ship.speed = 0; ship.vx = ship.vz = 0;
+      ship.group.position.copy(p.ghost.group.position);
+      ship.group.quaternion.copy(p.ghost.group.quaternion);
+      ship.group.updateMatrixWorld(true);
       this.boardable = null;
       return;
     }
+    if (ship.model) ship.model.group.visible = true;
     // somebody to climb aboard?
     this.boardable = null;
     if (g.mode !== 'sea' || g.sinking || ship.auto || Math.abs(ship.speed) > 1.5) return;
@@ -599,11 +613,15 @@ export class Coop {
     this._ownPos = { x: ship.x, z: ship.z, h: ship.heading };
     ship.ride = { ship: p.info?.ship ?? 'dinghy', up: p.info?.up ?? {} };
     ship.rebuild();
+    if (ship.model) ship.model.group.visible = false;
     ship.x = p.ghost.x; ship.z = p.ghost.z; ship.heading = p.ghost.heading;
+    ship.group.position.copy(p.ghost.group.position);
+    ship.group.quaternion.copy(p.ghost.group.quaternion);
+    ship.group.updateMatrixWorld(true);
     ship.frozen = true; ship.anchored = true;
     const d = ship.deck; ship.pl.x = 0; ship.pl.z = (d.zMin + d.zMax) * 0.5 - 0.4; ship.pl.mode = 'walk'; ship.pl.target = null;
     if (!d.inside(ship.pl.x, ship.pl.z)) ship.pl.z = (d.zMin + d.zMax) * 0.5;
-    g.audio?.play?.('step');
+    audio.play('step');
     g.hud.toast(`${ico('crew')} You climbed aboard <b style="color:${css(p.ghost.color)}">${esc(p.name)}</b>'s boat. Fish off her as you like; your catch is your own. <kbd>E</kbd> takes you back to your boat.`, 7);
     this.infoKey = '';
   }

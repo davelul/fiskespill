@@ -35,10 +35,13 @@ export class Observe {
     if (!can) { this.target = null; this.k = 0; if (g.mode !== 'sea') this.seen = new WeakSet(); return; }
     const slow = Math.abs(ship.speed) < 1.2;
     let best = null, bd = 1e9;
-    const st = g.quests.step, wanted = st?.type === 'observe' ? st.places.filter((p) => !G.s.quest.got[p]) : [];
+    const st = g.quests.step;
+    const wantedPlaces = st?.type === 'observe' && st.places ? st.places.filter((p) => !G.s.quest.got[p]) : [];
+    const wantedAnimals = st?.type === 'observe' && st.animals ? st.animals.filter((a) => !G.s.quest.got[a]) : [];
     for (const c of this._candidates(ship)) {
       if (this.seen.has(c.key) || (c.still && !slow)) continue;
-      const d = Math.hypot(c.x - ship.x, c.z - ship.z), score = d - (c.place && wanted.includes(c.place) ? 1000 : 0); // what the story wants comes first
+      const priority = (c.place && wantedPlaces.includes(c.place)) || wantedAnimals.includes(c.animal);
+      const d = Math.hypot(c.x - ship.x, c.z - ship.z), score = d - (priority ? 1000 : 0); // what the story wants comes first
       if (d < c.reach && score < bd) { bd = score; best = c; }
     }
     if (!best || best.key !== this.target?.key) { this.k = 0; }

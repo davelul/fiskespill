@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { G, rollSpecies, rollWeight, addCatch, crewLevel, holdUsed } from './state.js';
+import { HARBOUR_R } from '../data/zones.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, rand, damp } from '../util.js';
@@ -137,7 +138,7 @@ export class Nets {
       }
     } else if (this.state === 'hauling') {
       const m = this.mg;
-      m.flash = Math.max(0, m.flash - dt * 3);
+      m.flash = m.flash > 0 ? Math.max(0, m.flash - dt * 3) : Math.min(0, m.flash + dt * 3);
       m.pos += m.dir * m.speed * dt;
       if (m.pos > 1) { m.pos = 1; m.dir = -1; } if (m.pos < 0) { m.pos = 0; m.dir = 1; }
       if (input.actionDown) {
@@ -161,7 +162,8 @@ export class Nets {
       this.anglerT -= dt * (1 + crewLevel('cook') * 0.06);
       if (this.anglerT <= 0) {
         this.anglerT = (50 - al * 6) * rand(0.8, 1.2);
-        const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', hour: G.s.time, weather: g.weather.type, luck: ship.stats.luck * 0.5, maxRarity: [0, 1, 1, 2, 2, 3][al] });
+        const harbour = Math.hypot(ship.x, ship.z) < HARBOUR_R;
+        const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', hour: G.s.time, weather: g.weather.type, luck: ship.stats.luck * 0.5, maxRarity: [0, 1, 1, 2, 2, 3][al], harbour });
         if (sp) {
           const kg = Math.min(rollWeight(sp), ship.stats.lineKg * 1.5);
           if (kg >= sp.kg[0]) {

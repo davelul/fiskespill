@@ -57,6 +57,7 @@ export class Dialogue {
     return new Promise((res) => {
       this.lines = lines; this.i = 0; this.done = res;
       this.el.classList.remove('hidden');
+      root().classList.add('talking');
       this.g.hud.setPrompt('');
       this._show();
       audio.play('open', { volume: 0.5 });
@@ -88,6 +89,7 @@ export class Dialogue {
     const done = this.done;
     this.lines = null; this.done = null; this.who = null;
     this.el.classList.add('hidden');
+    root().classList.remove('talking');
     this.g.town?.speaking(null);
     audio.play('close', { volume: 0.5 });
     done?.();

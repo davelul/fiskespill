@@ -52,7 +52,7 @@ export class PlayerShip {
     this.model = buildBoat(def, ride ? ride.up ?? {} : G.s.up);
     this.group.add(this.model.group);
     this.catch = new CatchPile(this.model, G.s.up.hold ?? 0);   // the fish you can see on board
-    this.catch.update(G.s.hold, this.stats.holdCap);
+    this.catch.update(G.s.hold.filter((h) => !h.bk), this.stats.holdCap);
     const lay = this.model.lay;
     this.L = def.L; this.B = def.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
@@ -164,14 +164,14 @@ export class PlayerShip {
     // the water is read where the hull is drawn (it is carried a little way by each wave, see below)
     const wx = this.x + (this.swayX || 0), wz = this.z + (this.swayZ || 0);
     const hBow = sea.height(wx + fx_ * hl, wz + fz_ * hl), hStern = sea.height(wx - fx_ * hl, wz - fz_ * hl);
+    const c = sea.sample(wx, wz, _s);
     // the sides are read at three stations along the hull: a hull bridges ripples shorter than itself
-    let hPort = 0, hStbd = 0, hTop = Math.max(hBow, hStern);
+    let hPort = 0, hStbd = 0, hTop = Math.max(hBow, hStern, c.h);
     for (const q of [-0.24, 0, 0.24]) {
       const qx = wx + fx_ * this.L * q, qz = wz + fz_ * this.L * q;
-      const hp = sea.height(qx + px_ * hb, qz + pz_ * hb), hs = sea.height(qx - px_ * hb, qz - pz_ * hb), hm = sea.height(qx, qz);
+      const hp = sea.height(qx + px_ * hb, qz + pz_ * hb), hs = sea.height(qx - px_ * hb, qz - pz_ * hb), hm = q === 0 ? c.h : sea.height(qx, qz);
       hPort += hp / 3; hStbd += hs / 3; hTop = Math.max(hTop, hp, hs, hm);
     }
-    const c = sea.sample(wx, wz, _s);
     // a hull floats on the water it displaces: it is lifted by the highest water under it, not left standing in it
     const mean = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
     const tgtY = lerp(mean, hTop, WATER.rideHigh) + 0.03;
@@ -238,8 +238,8 @@ export class PlayerShip {
     let nx = this.x + (fx_ * this.speed + this.vx) * dt, nz = this.z + (fz_ * this.speed + this.vz) * dt;
     if (this.auto) { nx = this.x; nz = this.z; this.vx = this.vz = 0; }
     else if (!this.frozen) {
-      this.kelpDrag = false;
       const r = this.B * 0.5;
+      this.kelpDrag = this.world.inKelp(nx, nz, r);
       for (const off of [this.L * 0.34, 0, -this.L * 0.34]) {
         const hit = this.world.collide(nx + fx_ * off, nz + fz_ * off, r);
         if (!hit) continue;
@@ -280,7 +280,10 @@ export class PlayerShip {
       }
     }
     const parts = this.model.parts;
-    this.catch.update(G.s.hold.filter((h) => !h.bk), this.stats.holdCap);
+    const bh = this._boatHold ??= [];
+    bh.length = 0;
+    for (let i = 0; i < G.s.hold.length; i++) if (!G.s.hold[i].bk) bh.push(G.s.hold[i]);
+    this.catch.update(bh, this.stats.holdCap);
     this.smokeT -= dt * (0.4 + Math.abs(this.throttle) * 2.5);
     if (this.smokeT <= 0 && parts.smoke.length && !this.frozen) {
       this.smokeT = 0.32;

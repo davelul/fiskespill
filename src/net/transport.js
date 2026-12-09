@@ -100,7 +100,11 @@ class PeerTransport extends Base {
       peer.on('open', () => { opened = true; resolve(); });
       peer.on('connection', (c) => this._wire(c, c.peer));
       peer.on('error', (e) => {
-        if (!opened) reject(new Error(e.type === 'unavailable-id' ? 'TAKEN' : 'Could not reach the matchmaking service. Check your connection and try again.'));
+        if (!opened) {
+          try { peer.destroy(); } catch { /* ignore */ }
+          if (this.peer === peer) this.peer = null;
+          reject(new Error(e.type === 'unavailable-id' ? 'TAKEN' : 'Could not reach the matchmaking service. Check your connection and try again.'));
+        }
       });
       peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); }); // broker hiccup: existing crew stays connected
     });

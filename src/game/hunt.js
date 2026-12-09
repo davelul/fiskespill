@@ -129,7 +129,6 @@ export class Hunt {
     switch (c.state) {
       case 'roam': {
         // lazy circles, surfacing now and then
-        const want = toShip + c.orbit * (Math.PI / 2 + clamp((d - c.radius - 8) / 20, -0.6, 0.6) * -c.orbit * c.orbit);
         c.h += clamp(angDiff(c.h, toShip + c.orbit * (Math.PI / 2 - clamp((d - c.radius - 10) / 25, -0.7, 0.7))), -turn * dt, turn * dt);
         speed = 2.6 + c.lvl * 0.15;
         c.surfT -= dt;
@@ -357,14 +356,13 @@ export class Hunt {
     }
     if (f.dist <= ship.B * 0.5 + c.len * 0.2 + 1.5) {
       const res = addCatch(c.sp, c.kg);
-      G.s.stats.monsters += c.hostile ? 1 : 0;
       g.fx.splash(c.x, 0.5, c.z, 50, 7);
       audio.play('bigsplash');
       bus.emit('catch', { sp: c.sp, kg: c.kg, ...res, method: 'harpoon' });
       this._remove(c);
       end(null, null);
       ship.pl.poseOverride = 'cheer';
-      setTimeout(() => { if (ship.pl.poseOverride === 'cheer') ship.pl.poseOverride = this.state === 'off' ? null : 'steer'; }, 1400);
+      g._later(1.4, () => { if (ship.pl.poseOverride === 'cheer') ship.pl.poseOverride = this.state === 'off' ? null : 'steer'; });
     }
   }
 

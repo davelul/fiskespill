@@ -357,7 +357,9 @@ function signMesh(sg) {
   c.fillStyle = hex(sg.ink); c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillText(sg.text, W / 2, H / 2 + fs * 0.06);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(sg.w, sg.h), toon(0xffffff, { map: tex, transparent: sg.bg == null, side: THREE.FrontSide }));
+  const geo = new THREE.PlaneGeometry(sg.w, sg.h);
+  geo.setAttribute('surf', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4));
+  const m = new THREE.Mesh(geo, toon(0xffffff, { map: tex, transparent: sg.bg == null, side: THREE.FrontSide }));
   m.position.copy(sg.p); m.rotation.y = sg.ry; m.castShadow = false; m.receiveShadow = true;
   return m;
 }
@@ -611,7 +613,7 @@ function fishMarket(b, ctx) {
   b.box(0, H + 0.15, d / 2 + 0.25, 5.6, 1.35, 0.14, 0x2f5f8a);
   b.box(0, H + 0.25, d / 2 + 0.3, 5.3, 1.15, 0.1, C.white);
   b.push().move(-2.05, H + 0.82, d / 2 + 0.38); fishShape(b, 1.05, 0x2f7fb8, 0.08, 0x2a5f8a); b.pop();
-  shopSign(b, ctx, 'FISH MARKET', 0.6, H + 0.82, d / 2 + 0.36, 3.7, 0.9, { bare: true, ink: 0x2a5f8a });
+  shopSign(b, ctx, 'FISH MARKET', 0.6, H + 0.82, d / 2 + 0.36, 3.7, 0.9, { bare: true, ink: 0x163858 });
   for (const x of [-2.3, 2.3]) b.box(x, H - 0.2, d / 2 + 0.2, 0.1, 0.5, 0.1, C.iron);
   // striped awning over the stalls
   awning(b, -w / 2 - 0.2, w / 2 + 0.2, H - 0.3, d / 2 + 0.05, 2.5, d / 2 + 2.7, C.red, C.white, 0.74);
@@ -1566,6 +1568,14 @@ export function buildHarbor() {
   // ------------------------------------------------------------------------
   function update(dt, t, env = {}) {
     const sea = env.sea, night = env.night ?? 0, windDir = env.windDir ?? 0.6, wind = env.wind ?? 0.3;
+    const dist = env.dist ?? 0, ashore = !!env.ashore;
+    group.visible = ashore || dist < 420;
+    if (!group.visible) return;
+    const bk = clamp((night - 0.3) / 0.35, 0, 1);
+    beam.visible = bk > 0;
+    if (bk > 0) { beam.rotation.y = t * 0.55; beamMat.opacity = (ashore ? 0.035 : 0.1) * bk; }   // softer when it sweeps right over your head
+    if (!ashore && dist > 220) return;
+
     const dusk = night > 0.2;
     for (let i = 0; i < flames.length; i++) flames[i].visible = flameOn[i] && dusk;
     const wx = Math.sin(windDir), wz = Math.cos(windDir);
@@ -1632,10 +1642,6 @@ export function buildHarbor() {
       const f = Math.sin(t * 9 + q.ph) * 0.6 * glide + 0.15;
       q.wr.rotation.z = f; q.wl.rotation.z = -f;
     }
-
-    const bk = clamp((night - 0.3) / 0.35, 0, 1);
-    beam.visible = bk > 0;
-    if (bk > 0) { beam.rotation.y = t * 0.55; beamMat.opacity = (env?.ashore ? 0.035 : 0.1) * bk; }   // softer when it sweeps right over your head
   }
 
   // ------------------------------------------------------------------------

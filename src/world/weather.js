@@ -3,7 +3,7 @@
 // (wave height, wind push, which fish bite).
 
 import * as THREE from 'three';
-import { clamp, lerp, damp, rand, weightedPick, TAU } from '../util.js';
+import { clamp, lerp, damp, rand, weightedPick, angDiff, TAU } from '../util.js';
 import { setNightLevel, WORLD_U } from '../render/materials.js';
 
 export const WEATHER_TYPES = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'];
@@ -80,8 +80,9 @@ export class Weather {
     }
     const tgt = WEATHER_INFO[this.forced ?? this.type];
     for (const k of KEYS) this.p[k] = damp(this.p[k], tgt[k], 0.12, dt);
-    this.windDir += clamp(this.windTarget - this.windDir, -0.02, 0.02) * dt * 4;
-    this.gust = Math.sin(performance.now() * 0.0007) * 0.5 + Math.sin(performance.now() * 0.0019) * 0.5;
+    this.clock = (this.clock ?? 0) + dt;
+    this.windDir += clamp(angDiff(this.windDir, this.windTarget), -0.02, 0.02) * dt * 4;
+    this.gust = Math.sin(this.clock * 0.7) * 0.5 + Math.sin(this.clock * 1.9) * 0.5;
 
     const wetTgt = clamp(this.p.rain * 1.6, 0, 1);
     this.wet = wetTgt > this.wet ? Math.min(wetTgt, this.wet + dt / 14) : Math.max(wetTgt, this.wet - dt / 70);

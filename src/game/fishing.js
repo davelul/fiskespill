@@ -51,6 +51,7 @@ export class Fishing {
   get busy() { return this.state !== 'idle' && this.state !== 'ready'; }
 
   _makeBobber() {
+    this.lineMat.color.setHex(UPGRADE_BY_ID.line.tiers[G.s.up.line].col);
     const tier = G.s.up.lure;
     if (tier === this._bobTier) return;
     this._bobTier = tier;
@@ -61,7 +62,6 @@ export class Fishing {
     b.cyl(0, 0.2, 0, 0.03, 0.03, 0.22, 0x2a2a2e, 4);
     b.layer(tier >= 4 ? 'glow' : 'main').sphere(0, 0.46, 0, 0.07, col, 5).layer('main');
     this.bobber.add(b.build());
-    this.lineMat.color.setHex(UPGRADE_BY_ID.line.tiers[G.s.up.line].col);
   }
 
   // Player pressed "fish" while not fishing.
@@ -82,9 +82,10 @@ export class Fishing {
   }
 
   // Stop fishing entirely and stow the rod.
-  stop(silent = false) {
+  stop(silent = false, force = false) {
     const ship = this.g.rig;
-    if (this.state === 'reel' || this.state === 'landing') return;
+    if (!force && (this.state === 'reel' || this.state === 'landing')) return;
+    if (this.landed) { disposeObject(this.landed.model); this.landed = null; }
     this.state = 'idle';
     this.bobber.visible = false; this.line.visible = false; this.marker.visible = false;
     ship.handRod.visible = false;
@@ -92,7 +93,7 @@ export class Fishing {
     ship.pl.poseOverride = null;
     if (ship.pl.mode === 'busy') ship.pl.mode = 'walk';
     if (this.shadow) { this.shadow.target = null; this.shadow = null; }
-    this.mg = null;
+    this.mg = null; this.hook = null;
     if (!silent) audio.play('close');
     bus.emit('fishState', this.state);
   }
@@ -119,8 +120,9 @@ export class Fishing {
         // show where the cast would land
         const from = ship.playerWorld(_a, 0);
         _t.copy(input.aim).sub(from); _t.y = 0;
-        const d = clamp(_t.length(), 3, st.cast);
-        _t.normalize();
+        const raw = _t.length(), d = clamp(raw, 3, st.cast);
+        if (raw > 1e-4) _t.divideScalar(raw);
+        else _t.set(Math.sin(ship.heading + pl.face), 0, Math.cos(ship.heading + pl.face));
         this.marker.visible = pl.mode !== 'auto';
         this.marker.position.set(from.x + _t.x * d, sea.height(from.x + _t.x * d, from.z + _t.z * d) + 0.1, from.z + _t.z * d);
         this.marker.scale.setScalar(0.8 + Math.sin(this.t * 5) * 0.08);
@@ -135,8 +137,9 @@ export class Fishing {
       case 'aim': {
         const from = ship.playerWorld(_a, 0);
         _t.copy(input.aim).sub(from); _t.y = 0;
-        const want = clamp(_t.length(), 3, st.cast);
-        _t.normalize();
+        const raw = _t.length(), want = clamp(raw, 3, st.cast);
+        if (raw > 1e-4) _t.divideScalar(raw);
+        else _t.set(Math.sin(ship.heading + pl.face), 0, Math.cos(ship.heading + pl.face));
         pl.face = Math.atan2(_t.x, _t.z) - ship.heading;
         this.power = Math.min(1, this.power + dt * 1.25);
         const d = Math.min(want, lerp(3, st.cast, this.power));
@@ -313,7 +316,7 @@ export class Fishing {
     m.stress = Math.max(0, m.stress);
     if (m.stress > 0.75 && Math.random() < dt * 3) audio.play('strain', { volume: 0.4 });
     // --- QTE jerks ---
-    m.flash = Math.max(0, m.flash - dt * 3);
+    m.flash = m.flash > 0 ? Math.max(0, m.flash - dt * 3) : Math.min(0, m.flash + dt * 3);
     if (m.qteOn) {
       if (m.qte) {
         m.qte.t -= dt;
@@ -343,7 +346,7 @@ export class Fishing {
 
     // --- outcomes ---
     if (m.stress >= 1) {
-      G.s.seen[m.sp.id] = true; G.s.stats.snapped++;
+      G.s.seen[m.sp.id] = true;
       this._reelIn(m.ratio > 1.5 ? `SNAP! Whatever that was, it needs stronger line (${Math.round(m.kg)} kg+).` : 'The line snapped!', 'snap');
       bus.emit('lineSnap', m);
       return;

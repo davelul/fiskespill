@@ -109,11 +109,13 @@ export class Town {
       const y = this.gy(at.x, at.z);
       ch.group.position.set(at.x, y, at.z); ch.group.rotation.y = d.face;
       this.group.add(ch.group);
-      if (d.rod) {   // the old angler's pole, float and bait tin
+      if (d.rod) {   // the old angler's pole, float and bait tin (anchored to the pier so turning to talk does not swing the line through the planks)
         const rb = new Builder();
         rb.beam([-0.32, 0.95, 0.3], [-0.32, 2.25, 2.5], 0.03, 0xc9a35a, 4, 0.012); rb.beam([-0.32, 2.25, 2.5], [-0.32, -1.55, 3.1], 0.012, 0xf4efe2, 3);
         rb.sphere(-0.32, -1.5, 3.1, 0.1, 0xe8502e, 4); rb.cyl(-0.4, 0, 0.5, 0.17, 0.2, 0.32, 0x8c9aa3, 6, { topColor: 0x3f6f8c });
-        ch.group.add(rb.mesh());
+        const prop = rb.mesh();
+        prop.position.set(at.x, y, at.z); prop.rotation.y = d.face;
+        this.group.add(prop);
       }
       const marks = { '!': glyph('!', GOLD), '?': glyph('?', GOLD), '?w': glyph('?', 0x9fb2c4) };
       for (const m of Object.values(marks)) { m.visible = false; m.position.set(at.x, y + 0.35 + 2 * (d.scale ?? 1), at.z); this.group.add(m); }
@@ -162,26 +164,43 @@ export class Town {
   // Where you can walk
   // ---------------------------------------------------------------------------
   _grid() {
-    const hb = this.harbor, n = N * N;
+    const hb = this.harbor, n = N * N, X1 = X0 + N * CELL, Z1 = Z0 + N * CELL;
     this._stageRev = hb.stage.rev; this._townRev = hb.townRev?.();
     const gy = this.gyA = new Float32Array(n), block = new Uint8Array(n);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) gy[j * N + i] = hb.groundY(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL);
+    let maxGy = 0;
+    for (let j = 0; j < N; j++) {
+      const z = Z0 + (j + 0.5) * CELL, row = j * N;
+      for (let i = 0; i < N; i++) {
+        const y = hb.groundY(X0 + (i + 0.5) * CELL, z);
+        gy[row + i] = y;
+        if (y > maxGy) maxGy = y;
+      }
+    }
+    const maxY = maxGy + HIGH + 0.2;
     // everything in the merged town that stands between knee and head height is in the way
     hb.town.traverseVisible((o) => {
       if (!o.isMesh || o.name === 'shadow' || o.name === 'foam' || o.name === 'glow') return;
       const p = o.geometry.attributes.position.array;
       for (let t = 0; t < p.length; t += 9) {
         const ax = p[t], ay = p[t + 1], az = p[t + 2], bx = p[t + 3], by = p[t + 4], bz = p[t + 5], cx = p[t + 6], cy = p[t + 7], cz = p[t + 8];
-        if (Math.max(ay, by, cy) < 0.3) continue;
-        const span = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz));
-        const k = Math.max(1, Math.ceil(span / 0.2));
-        for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) {
-          const fu = u / k, fv = v / k, fw = 1 - fu - fv;
-          const x = ax * fw + bx * fu + cx * fv, y = ay * fw + by * fu + cy * fv, z = az * fw + bz * fu + cz * fv;
-          const i = ci(x, X0), j = ci(z, Z0);
-          if (i < 0 || j < 0 || i >= N || j >= N) continue;
-          const c = j * N + i, hgt = y - gy[c];
-          if (hgt > LOW && hgt < HIGH) block[c] = 1;
+        if (Math.max(ay, by, cy) < 0.3 || Math.min(ay, by, cy) > maxY) continue;
+        if (Math.max(ax, bx, cx) < X0 || Math.min(ax, bx, cx) >= X1 || Math.max(az, bz, cz) < Z0 || Math.min(az, bz, cz) >= Z1) continue;
+        const d1 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az);
+        const d2 = (cx - ax) * (cx - ax) + (cy - ay) * (cy - ay) + (cz - az) * (cz - az);
+        const d3 = (cx - bx) * (cx - bx) + (cy - by) * (cy - by) + (cz - bz) * (cz - bz);
+        const span = Math.sqrt(Math.max(d1, d2, d3));
+        const k = Math.max(1, Math.ceil(span / 0.28));
+        const inv = 1 / k;
+        for (let u = 0; u <= k; u++) {
+          const fu = u * inv;
+          for (let v = 0; v <= k - u; v++) {
+            const fv = v * inv, fw = 1 - fu - fv;
+            const x = ax * fw + bx * fu + cx * fv, z = az * fw + bz * fu + cz * fv;
+            const i = ((x - X0) / CELL) | 0, j = ((z - Z0) / CELL) | 0;
+            if (x < X0 || z < Z0 || i >= N || j >= N) continue;
+            const c = j * N + i, hgt = (ay * fw + by * fu + cy * fv) - gy[c];
+            if (hgt > LOW && hgt < HIGH) block[c] = 1;
+          }
         }
       }
     });
@@ -326,6 +345,9 @@ export class Town {
     const g = this.g, pl = this.pl, me = this.me, ashore = g.mode === 'town';
     this._syncStage();
     if (g.quests.rev !== this.rev) this.refresh();
+    const nearTown = ashore || Math.hypot(g.ship.x, g.ship.z) < 200;
+    this.group.visible = nearTown || Math.hypot(g.ship.x, g.ship.z) < 420;
+    if (!nearTown) return;
 
     // ---- the people ----
     for (const id in this.npcs) {
@@ -333,8 +355,12 @@ export class Town {
       const want = talking ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
       n.face += angDiff(n.face, want) * Math.min(1, dt * 6);
       n.ch.group.rotation.y = n.face;
-      n.ch.animate(dt, talking ? (this.speaker === id ? 'idle' : 'idle') : n.pose);
-      if (n.mark) { n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1; n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05); }
+      n.ch.animate(dt, talking ? 'idle' : n.pose);
+      if (n.mark) {
+        n.mark.visible = !g.dialogue.open;
+        n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1;
+        n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05);
+      }
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = MARK_Y + Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
     this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.harbor.lamps[i].y + 1.1 + Math.sin(t * 2.6 + i) * 0.1; });

@@ -74,9 +74,17 @@ export function saveGame() {
 }
 export function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
 export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* */ } G.s = newState(); }
-export function exportSave() { return btoa(unescape(encodeURIComponent(JSON.stringify(G.s)))); }
+export function exportSave() {
+  const bytes = new TextEncoder().encode(JSON.stringify(G.s));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
 export function importSave(str) {
-  const data = JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
+  const bin = atob(str.trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const data = JSON.parse(new TextDecoder().decode(bytes));
   if (data.v !== SAVE_V) throw new Error('Unknown save version');
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   return loadGame();
@@ -211,7 +219,7 @@ export function addCargo(id, n) {
   if (!s.cargo[id]) delete s.cargo[id];
   G.dirty = true;
 }
-export const holdValue = () => G.s.hold.reduce((a, h) => a + h.val, 0);
+export const holdValue = () => G.s.hold.reduce((a, h) => a + (h.bk ? 0 : h.val), 0);
 
 // Returns { ok, record, isNew, item, dropped }
 export function addCatch(sp, kg, o = {}) {
@@ -252,13 +260,26 @@ export function addCatch(sp, kg, o = {}) {
   return { ok: true, record, isNew, item, dropped };
 }
 
-// Daily demand: a few species pay extra, seeded by the day.
-export function demandMult(id, day = G.s.day) {
+// Daily demand: three distinct species pay extra, locked in for the whole day.
+function dailyDemand(day) {
+  const s = G.s;
+  if (day === s.day && s.demand?.day === day && s.demand.ids?.length === 3) return s.demand.ids;
+  const pool = Object.keys(s.journal);
+  if (pool.length < 3) return null;
   const rnd = makeRng(day * 7919 + 13);
-  const ids = Object.keys(G.s.journal);
-  if (ids.length < 3) return 1;
-  for (let i = 0; i < 3; i++) if (ids[Math.floor(rnd() * ids.length)] === id) return 1.5 + i * 0.25;
-  return 1;
+  const picked = [];
+  for (let i = 0; i < 3; i++) {
+    const idx = Math.floor(rnd() * pool.length);
+    picked.push(pool.splice(idx, 1)[0]);
+  }
+  if (day === s.day) s.demand = { day, ids: picked };
+  return picked;
+}
+export function demandMult(id, day = G.s.day) {
+  const picked = dailyDemand(day);
+  if (!picked) return 1;
+  const idx = picked.indexOf(id);
+  return idx >= 0 ? 1.5 + idx * 0.25 : 1;
 }
 export function salePrice(item) { return Math.round(item.val * boatStats().sellMult * demandMult(item.id)); }
 
@@ -279,12 +300,16 @@ export function sellItems(items) {
   return total;
 }
 
-// Losing part of the catch when the boat is wrecked.
+// Losing part of the catch when the boat is wrecked (the shore basket stays ashore).
 export function loseCatch(frac) {
   const s = G.s;
-  const sorted = s.hold.slice().sort(() => Math.random() - 0.5);
-  const n = Math.ceil(sorted.length * frac);
-  const lost = sorted.slice(0, n);
+  const aboard = s.hold.filter((h) => !h.bk);
+  for (let i = aboard.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [aboard[i], aboard[j]] = [aboard[j], aboard[i]];
+  }
+  const n = Math.ceil(aboard.length * frac);
+  const lost = aboard.slice(0, n);
   s.hold = s.hold.filter((h) => !lost.includes(h));
   G.dirty = true;
   return lost;

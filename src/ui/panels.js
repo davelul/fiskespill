@@ -14,7 +14,7 @@ import { MAX_CREW_LEVEL } from '../data/crew.js';
 import { RARITY, ZONES, ZONE_COUNT } from '../data/zones.js';
 import { ANIMALS } from '../data/animals.js';
 import { RELICS, relicSlots } from '../data/relics.js';
-import { fishThumb, shipThumb } from './thumbs.js';
+import { loadFishThumb, loadShipThumb } from './thumbs.js';
 import { h, root, rarClass } from './hud.js';
 import { icon, ico } from './icons.js';
 import { audio } from '../audio/audio.js';
@@ -152,18 +152,22 @@ export class Panels {
   // Fade cards (sinking, sleeping)
   // ===========================================================================
   fade(html, hold, mid, done) {
+    const seq = (this._fadeSeq = (this._fadeSeq ?? 0) + 1);
+    if (this._fadeTimers) { for (const id of this._fadeTimers) clearTimeout(id); }
+    this._fadeTimers = [];
     this.fading = true;
     this.fadeEl.innerHTML = '';
     this.fadeEl.append(h('div', { class: 'msg', html }));
     this.fadeEl.classList.remove('hidden');
-    requestAnimationFrame(() => this.fadeEl.classList.add('on'));
-    setTimeout(() => {
+    requestAnimationFrame(() => { if (this._fadeSeq === seq) this.fadeEl.classList.add('on'); });
+    const after = (ms, fn) => { const id = setTimeout(() => { if (this._fadeSeq === seq) fn(); }, ms); this._fadeTimers.push(id); };
+    after(700, () => {
       mid?.();
-      setTimeout(() => {
+      after(hold * 1000, () => {
         this.fadeEl.classList.remove('on');
-        setTimeout(() => { this.fadeEl.classList.add('hidden'); this.fading = false; done?.(); }, 650);
-      }, hold * 1000);
-    }, 700);
+        after(650, () => { this.fadeEl.classList.add('hidden'); this.fading = false; done?.(); });
+      });
+    });
   }
 
   // ===========================================================================
@@ -239,7 +243,7 @@ export class Panels {
     for (const gr of groups) {
       const dm = demandMult(gr.sp.id);
       body.append(h('div', { class: 'fishrow' },
-        h('img', { class: 'px', src: fishThumb(gr.sp.id) }),
+        loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
         h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`), dm > 1 ? h('span', { class: 'hot' }, `Hot ×${dm}`) : null, wanted.has(gr.sp.id) ? h('span', { class: 'hot order' }, icon('scroll'), 'Order') : null),
         h('span', { class: 'w' }, fmtWeight(gr.kg)),
         h('span', { class: 'v money' }, fmtMoney(gr.val)),
@@ -272,7 +276,7 @@ export class Panels {
       };
       if (groups.length && left) body.append(h('div', { class: 'actions' }, this._btn(`Sell ${Math.min(left, s.hold.length)} fish, best first`, () => sell(s.hold.slice().sort((a, b) => salePrice(b) - salePrice(a))), 'gold')));
       for (const gr of groups) body.append(h('div', { class: 'fishrow' },
-        h('img', { class: 'px', src: fishThumb(gr.sp.id) }),
+        loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
         h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`)),
         h('span', { class: 'w' }, fmtWeight(gr.kg)), h('span', { class: 'v money' }, fmtMoney(gr.val)),
         this._btn('Sell', () => sell(gr.items), 'small', !left)));
@@ -310,9 +314,12 @@ export class Panels {
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
       else if (id === 'lights' && !G.s.done.q12 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Amos has the know-how'));
       else if (id === 'net' && !G.s.done.q18 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'The net loft is shut. Otis is working on it.'));
-      else right.append(o.half ? h('div', { class: 'req', style: { textAlign: 'right' } }, 'Half price, as promised') : null, this._btn(fmtMoney(o.price), () => {
-        if (buyUpgrade(id)) { audio.play('buy'); audio.play('equip', { delay: 0.25 }); this.g.onBoatChanged(); this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`); this._refresh(); }
-      }, 'gold', !o.afford));
+      else {
+        if (o.half) right.append(h('div', { class: 'req', style: { textAlign: 'right' } }, 'Half price, as promised'));
+        right.append(this._btn(fmtMoney(o.price), () => {
+          if (buyUpgrade(id)) { audio.play('buy'); audio.play('equip', { delay: 0.25 }); this.g.onBoatChanged(); this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`); this._refresh(); }
+        }, 'gold', !o.afford));
+      }
     }
     return h('div', { class: 'item', title: tr.blurb }, h('div', { class: 'ico' }, icon(tr.icon)), mid, right);
   }
@@ -338,7 +345,7 @@ export class Panels {
       const o = shipOffer(ship);
       const locked = ship.tier > cur.tier + 2;
       const card = h('div', { class: 'shipcard' + (o.owned ? ' cur' : '') + (locked ? ' locked' : '') },
-        h('img', { class: 'px', src: shipThumb(ship.id, o.owned ? s.up : {}) }),
+        loadShipThumb(h('img', { class: 'px' }), ship.id, o.owned ? s.up : {}),
         h('div', { class: 'mid' },
           h('div', { class: 'lv' }, `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
           h('div', { class: 't' }, locked ? '???' : ship.name),
@@ -428,9 +435,9 @@ export class Panels {
     s.contracts.forEach((c, i) => {
       const sp = FISH_BY_ID[c.id], inHold = s.hold.filter((it) => it.id === c.id).length;
       body.append(h('div', { class: 'item' },
-        h('img', { class: 'px', src: fishThumb(sp.id) }),
+        loadFishThumb(h('img', { class: 'px' }), sp.id),
         h('div', { class: 'mid' },
-          h('div', { class: 't' }, `${c.need}× `, h('span', { class: rarClass(sp.rarity) }, G.s.journal[sp.id] || G.s.seen[sp.id] ? sp.name : sp.name)),
+          h('div', { class: 't' }, `${c.need}× `, h('span', { class: rarClass(sp.rarity) }, sp.name)),
           h('div', { class: 'd' }, `${ZONES[sp.zone].name} · `, condBits({ ...sp, hostile: false }, '')),
           h('div', { class: 'bar', style: { marginTop: '5px', maxWidth: '230px' } }, h('i', { style: { width: (c.have / c.need) * 100 + '%', background: 'var(--good)' } }), h('span', {}, `${c.have}/${c.need}${inHold ? ` (+${inHold} in hold)` : ''}`))),
         h('div', { class: 'right' }, h('div', { class: 'money' }, fmtMoney(c.reward)),
@@ -472,10 +479,11 @@ export class Panels {
     this.shadeJ = h('div', { id: 'shade', class: 'click', onclick: () => this.closeJournal() });
     this.journal = h('div', { id: 'journal', class: 'frame click' });
     this.layer.append(this.shadeJ, this.journal);
+    root().classList.add('modal-open');
     this._renderJournal();
     audio.play('open');
   }
-  closeJournal() { this.journal?.remove(); this.shadeJ?.remove(); this.journal = null; audio.play('close'); }
+  closeJournal() { this.journal?.remove(); this.shadeJ?.remove(); this.journal = null; if (!this.pause) root().classList.remove('modal-open'); audio.play('close'); }
   _renderJournal() {
     const el = this.journal, s = G.s, all = journalProgress(0);
     el.innerHTML = '';
@@ -496,7 +504,7 @@ export class Panels {
       const cell = h('div', { class: 'jcell click' + (j ? '' : seen ? ' seen' : ' unk'), style: j ? { boxShadow: `inset 0 -3px 0 ${RARITY[f.rarity].color}` } : {} },
         h('span', { class: 'meth' }, icon(METHOD_IC[f.method])),
         j || seen || hints ? h('span', { class: 'cond' }, f.when ? icon(WHEN_IC[f.when]) : null, f.weather ? icon(WEATHER_IC[f.weather]) : null) : null,
-        h('img', { class: 'px', src: fishThumb(f.id), loading: 'lazy' }),
+        loadFishThumb(h('img', { class: 'px' }), f.id),
         h('div', { class: 'nm ' + rarClass(f.rarity) }, j || seen ? f.name : '???'),
         h('div', { class: 'sub' }, j ? `×${j.n} · best ${fmtWeight(j.maxKg)}` : RARITY[f.rarity].name));
       cell.addEventListener('mouseenter', () => {
@@ -549,10 +557,10 @@ export class Panels {
   openCargo() {
     if (this.cargo || this.harbor) return;
     const st = boatStats(), groups = this._groups();
-    this.cargo = h('div', { id: 'haul', class: 'frame click', style: { width: '480px' }, onclick: () => this.closeCargo() },
+    this.cargo = h('div', { id: 'cargo', class: 'frame click', style: { width: '480px' }, onclick: () => this.closeCargo() },
       h('h3', {}, `${G.s.boat ? `Hold · ${Math.ceil(holdUsed())} / ${st.holdCap}` : ''}${G.s.boat && basketUsed() ? '  ·  ' : ''}${!G.s.boat || basketUsed() ? `Basket · ${Math.ceil(basketUsed())} / ${BASKET_CAP}` : ''}`),
       Object.keys(G.s.cargo).length ? h('div', { class: 'list' }, Object.entries(G.s.cargo).map(([id, n]) => h('div', { class: 'li' }, icon(CARGO[id].icon), h('span', {}, `${n}× ${CARGO[id].name}`), h('span', { style: { color: 'var(--dim)' } }, 'cargo'), h('span', {})))) : null,
-      groups.length ? h('div', { class: 'list', style: { maxHeight: 'calc(var(--sh, 100vh) * 0.56)' } }, groups.map((gr) => h('div', { class: 'li' }, h('img', { class: 'px', src: fishThumb(gr.sp.id) }), h('span', { class: rarClass(gr.sp.rarity) }, `${gr.items.length}× ${gr.sp.name}`), h('span', { style: { color: 'var(--dim)' } }, fmtWeight(gr.kg)), h('span', { class: 'money' }, fmtMoney(gr.val))))) : h('div', { class: 'note' }, 'Empty. Not even a sardine.'),
+      groups.length ? h('div', { class: 'list', style: { maxHeight: 'calc(var(--sh, 100vh) * 0.56)' } }, groups.map((gr) => h('div', { class: 'li' }, loadFishThumb(h('img', { class: 'px' }), gr.sp.id), h('span', { class: rarClass(gr.sp.rarity) }, `${gr.items.length}× ${gr.sp.name}`), h('span', { style: { color: 'var(--dim)' } }, fmtWeight(gr.kg)), h('span', { class: 'money' }, fmtMoney(gr.val))))) : h('div', { class: 'note' }, 'Empty. Not even a sardine.'),
       h('div', { class: 'total' }, h('span', {}, 'Worth at market'), h('b', { class: 'money' }, fmtMoney(groups.reduce((a, gr) => a + gr.val, 0)))),
       h('div', { class: 'cont', style: { textAlign: 'center' } }, 'TAB / click to close'));
     this.layer.append(this.cargo);
@@ -566,14 +574,14 @@ export class Panels {
   // Volume, sound set, pixel size and screen shake: the same rows in the pause menu and on the start menu.
   _settingsRows() {
     const g = this.g, set = G.s.settings;
-    const slider = (label, key) => h('div', { class: 'rowx' }, h('label', {}, label), h('input', { type: 'range', min: 0, max: 100, value: Math.round(set[key] * 100), class: 'click', oninput: (e) => { set[key] = e.target.value / 100; g.applySettings(); } }));
+    const slider = (label, key) => h('div', { class: 'rowx' }, h('label', {}, label), h('input', { type: 'range', min: 0, max: 100, value: Math.round(set[key] * 100), class: 'click', oninput: (e) => { set[key] = e.target.value / 100; g.applySettings(); }, onchange: () => saveGame() }));
     const scaleBtns = h('div', { class: 'seg' });
-    const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
+    const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); saveGame(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
     drawScale();
     const soundBtns = h('div', { class: 'seg' });
-    const drawSounds = () => { soundBtns.innerHTML = ''; for (const [v, label] of [[1, 'Recorded'], [0, 'Synth']]) soundBtns.append(this._btn(label, () => { set.sounds = v; g.applySettings(); drawSounds(); audio.play('coin'); }, 'small' + ((set.sounds === 0 ? 0 : 1) === v ? ' gold' : ''))); };
+    const drawSounds = () => { soundBtns.innerHTML = ''; for (const [v, label] of [[1, 'Recorded'], [0, 'Synth']]) soundBtns.append(this._btn(label, () => { set.sounds = v; g.applySettings(); saveGame(); drawSounds(); audio.play('coin'); }, 'small' + ((set.sounds === 0 ? 0 : 1) === v ? ' gold' : ''))); };
     drawSounds();
-    const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; }, 'small');
+    const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; saveGame(); }, 'small');
     return [
       slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
       h('div', { class: 'rowx' }, h('label', {}, 'Sound set'), soundBtns),
@@ -587,7 +595,7 @@ export class Panels {
     const g = this.g;
     const ta = h('textarea', { class: 'click', placeholder: 'Paste a save code here and press Import…', spellcheck: 'false' });
     const msg = h('div', { class: 'msg' });
-    this.shadeP = h('div', { id: 'shade', class: 'click' });
+    this.shadeP = h('div', { id: 'shade', class: 'click', onclick: () => this.closePause() });
     this.pause = h('div', { id: 'pause', class: 'frame click' },
       h('h2', {}, g.coop.active ? 'Menu' : 'Paused'),
       this._settingsRows(),
@@ -604,6 +612,7 @@ export class Panels {
       keyGrid(),
       h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, this._btn('Resume', () => this.closePause(), 'gold')));
     this.layer.append(this.shadeP, this.pause);
+    root().classList.add('modal-open');
     audio.play('open');
   }
   // Co-op controls inside the pause menu: host a crew, or join one with a code.
@@ -640,5 +649,5 @@ export class Panels {
     return box;
   }
 
-  closePause() { this.pause?.remove(); this.shadeP?.remove(); this.pause = null; saveGame(); audio.play('close'); }
+  closePause() { this.pause?.remove(); this.shadeP?.remove(); this.pause = null; if (!this.journal) root().classList.remove('modal-open'); saveGame(); audio.play('close'); }
 }

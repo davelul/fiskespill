@@ -637,6 +637,7 @@ export function makeFlag(w, h, col, col2) {
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) { const c = pos.getY(i) > h * 0.5 ? c1 : c2; colors.push(c.r, c.g, c.b); }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('surf', new THREE.Float32BufferAttribute(new Float32Array(pos.count * 4), 4));
   const m = new THREE.Mesh(geo, MAT.main);
   m.userData.base = pos.array.slice();
   m.userData.w = w;

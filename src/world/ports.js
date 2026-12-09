@@ -30,8 +30,8 @@ const DORY_COL = { hull: 0x3f8f8a, bottom: 0x7a2b24, stripe: 0xf4efe2, deck: 0xc
 // The island with its quay, three houses, Marlow's stall, lemon trees and what is left of the old fort.
 function buildIsland(rnd) {
   const b = new Builder(), ctx = { smoke: [], flagAt: [], lamps: [], signs: [], doorLamps: [], gullSpots: [], seats: [], places: {} };
-  const sand = 0xe8d49a, grass = 0x7fc45a, n = 14;
-  const ring = (rad, y, wob) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; const rr = rad * (1 - wob / 2 + rnd() * wob); return [Math.cos(a) * rr, y, Math.sin(a) * rr]; });
+  const sand = 0xe8d49a, grass = 0x7fc45a, n = 28;
+  const ring = (rad, y, wob) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; const rr = rad * (1 + Math.sin(a * 3 + 0.7) * wob * 0.45 + Math.cos(a * 5 - 1.1) * wob * 0.25 + (rnd() - 0.5) * wob * 0.3); return [Math.cos(a) * rr, y, Math.sin(a) * rr]; });
   const r0 = ring(R, -0.9, 0.12), r1 = ring(R * 0.86, 0.5, 0.1), r2 = ring(R * 0.74, QY - 0.05, 0.06), r3 = ring(R * 0.3, QY, 0);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
@@ -112,7 +112,7 @@ export class Ports {
     const prop = { group: isl.group, x: p.x, z: p.z, r: R * 0.84, isle: 1, isleR: R, ph: 0, place: 'coralQuay' };
     // flamingos wading off the beach on the east side: Dr. Wren's problem
     const d6 = makeRng(99), birds = [];
-    for (let i = 0; i < 4; i++) { const f = flamingo(d6), a = -0.5 + i * 0.17; f.group.position.set(Math.cos(a) * (R - 1.2), 0, Math.sin(a) * (R - 1.2)); f.group.rotation.y = d6() * TAU; birds.push(f); }
+    for (let i = 0; i < 4; i++) { const f = flamingo(d6), a = -0.45 + i * 0.16; f.group.position.set(Math.cos(a) * (R * 0.88), 0.12, Math.sin(a) * (R * 0.88)); f.group.rotation.y = d6() * TAU; birds.push(f); }
     settle(prop, birds); prop.fauna = 'flamingo';
     this.props.push(prop);
     for (let z = JETTY.z0 + 2; z <= JETTY.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + z, r: 1.6, isle: null, ph: 0 });
@@ -152,7 +152,8 @@ export class Ports {
     this.moored = { x: p.x - JETTY.hw - def.B / 2 - 0.35, z: p.z + 21, h: Math.PI };
     this.tb = { x: 0, z: 0, h: 0, y: 0, v: 0, pitch: 0, roll: 0 };
     this.hull = { x: 0, z: 0, heading: 0, L: def.L * 0.96, B: def.B * 0.92, speed: 0, on: 1 };
-    this.col = { x: 0, z: 0, r: def.L * 0.34, soft: true };
+    this.col = { group: new THREE.Group(), x: 0, z: 0, r: 0, isle: null, ph: 0, soft: true };
+    this.props.push(this.col);
     const lm = new THREE.LineBasicMaterial({ color: 0xd9c79a });
     this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 9 }, () => new THREE.Vector3())), lm);
     this.rope.frustumCulled = false; this.rope.visible = false;
@@ -258,11 +259,18 @@ export class Ports {
   update(dt, t) {
     const g = this.g, ship = g.ship, sea = g.sea;
     if (g.quests.rev !== this._rev) this.refresh();
-    for (const id in this.people) {
-      const pp = this.people[id];
-      if (!pp.ch.group.visible) continue;
-      pp.ch.animate(dt, pp.pose);
-      if (pp.mark) { pp.mark.position.y = QY + 2.35 + Math.sin(t * 2.6 + pp.x) * 0.1; pp.mark.scale.setScalar(1 + Math.sin(t * 5.2) * 0.05); }
+    const nearPort = Math.hypot(ship.x - this.at.x, ship.z - this.at.z) < 180;
+    if (nearPort) {
+      for (const id in this.people) {
+        const pp = this.people[id];
+        if (!pp.ch.group.visible) continue;
+        pp.ch.animate(dt, pp.pose);
+        if (pp.mark) {
+          pp.mark.visible = !g.dialogue.open;
+          pp.mark.position.y = QY + 2.35 + Math.sin(t * 2.6 + pp.x) * 0.1;
+          pp.mark.scale.setScalar(1 + Math.sin(t * 5.2) * 0.05);
+        }
+      }
     }
     // tying up
     const atSea = g.mode === 'sea' && !g.sinking;
@@ -270,7 +278,7 @@ export class Ports {
     this.near = atSea && this.open && !this.docked && !ship.auto && Math.abs(ship.speed) < 2.6 && Math.hypot(ship.x - this.berth.x, ship.z - this.berth.z) < 20;
 
     // Dory's boat
-    if (!this.boatG.visible) return;
+    if (!this.boatG.visible) { this.col.r = 0; return; }
     const tb = this.tb;
     if (this.towing) {
       if (!atSea) { this._dropTow(g.sinking ? 'The tow line parted. She is back on the reef.' : null); return; }
@@ -289,6 +297,14 @@ export class Ports {
       for (let i = 0; i < 9; i++) { const k = i / 8; pos.setXYZ(i, lerp(sx, bx, k), lerp(y0, y1, k) - Math.sin(k * Math.PI) * sag, lerp(sz, bz, k)); }
       pos.needsUpdate = true; this.rope.visible = true;
     }
+    this.col.x = tb.x; this.col.z = tb.z;
+    this.col.r = this.towing ? 0 : this.def.L * 0.34;
+    const distBoat = Math.hypot(tb.x - ship.x, tb.z - ship.z);
+    if (!this.towing && distBoat > 180) {
+      const hulls = sea.hulls;
+      if (hulls.includes(this.hull)) hulls.splice(hulls.indexOf(this.hull), 1);
+      return;
+    }
     const fx = Math.sin(tb.h), fz = Math.cos(tb.h), px = fz, pz = -fx, hl = this.def.L * 0.38, hb = this.def.B * 0.42;
     const hBow = sea.height(tb.x + fx * hl, tb.z + fz * hl), hStern = sea.height(tb.x - fx * hl, tb.z - fz * hl);
     const hPort = sea.height(tb.x + px * hb, tb.z + pz * hb), hStbd = sea.height(tb.x - px * hb, tb.z - pz * hb);
@@ -300,7 +316,7 @@ export class Ports {
     this.boatG.rotation.set(tb.pitch, tb.h, tb.roll);
     this.dory.animate(dt, this.boatState === 'aground' ? 'cheer' : 'steer', 1);
     const h = this.hull; h.x = tb.x; h.z = tb.z; h.heading = tb.h; h.speed = this.towing ? tb.v : 0;
-    const hulls = sea.hulls, on = !ground && Math.hypot(tb.x - ship.x, tb.z - ship.z) < 110;
+    const hulls = sea.hulls, on = !ground && distBoat < 110;
     if (on && !hulls.includes(h)) hulls.push(h); else if (!on && hulls.includes(h)) hulls.splice(hulls.indexOf(h), 1);
   }
 }
