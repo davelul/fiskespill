@@ -320,14 +320,42 @@ function ladder(b, x, y0, y1, z, ry = 0) {
   for (let y = y0 + 0.25; y < y1; y += 0.32) b.box(0, y, 0, 0.44, 0.05, 0.05, 0x5a626a);
   b.pop();
 }
-function lampPost(b, ctx, x, y, z, h = 3.3) {
+function lampPost(b, ctx, x, y, z, h = 3.3, quest = false) {
   b.cyl(x, y, z, 0.17, 0.12, 0.36, C.lampIron, 6, { noBottom: true });
   b.cyl(x, y + 0.36, z, 0.065, 0.05, h - 0.36, C.lampIron, 5, { noBottom: true });
   b.box(x, y + h, z, 0.36, 0.06, 0.36, C.lampIron);
   b.box(x, y + h + 0.06, z, 0.26, 0.36, 0.26, 0x4c5550);   // dark glass; the lit panes are their own mesh, so a lamp can be out
   for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.box(x + dx * 0.135, y + h + 0.06, z + dz * 0.135, 0.04, 0.36, 0.04, C.lampIron); // the frame round the glass
   b.cyl(x, y + h + 0.44, z, 0.3, 0, 0.24, C.lampIron, 4, { phase: PI / 4 });
-  ctx.lamps.push(wp(b, x, y + h + 0.2, z));
+  const p = wp(b, x, y + h + 0.2, z); p.quest = quest; // quest lamps are the ones Amos asks you to light
+  ctx.lamps.push(p);
+}
+// A painted name board on a shop front, centred on local (x, y), its face at local z, facing local +Z.
+// The board is part of the merged mesh; the lettering is a textured plane laid on it after the build.
+function shopSign(b, ctx, text, x, y, z, w, h, o = {}) {
+  const bg = o.bg ?? 0x2f5f8a, frame = o.frame ?? C.dark;
+  if (!o.bare) { b.box(x, y - h / 2 - 0.06, z - 0.06, w + 0.16, h + 0.12, 0.12, frame); b.box(x, y - h / 2, z - 0.01, w, h, 0.04, bg); }
+  const p = wp(b, x, y, z + 0.035), dir = new THREE.Vector3(0, 0, 1).transformDirection(b.m);
+  ctx.signs.push({ text, p, ry: Math.atan2(dir.x, dir.z), w, h, bg: o.bare ? null : bg, ink: o.ink ?? 0xf6ecd2 });
+}
+function signMesh(sg) {
+  const W = 512, H = Math.max(64, Math.round(W * sg.h / sg.w)), cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d'), hex = (v) => '#' + v.toString(16).padStart(6, '0');
+  if (sg.bg != null) {
+    c.fillStyle = hex(sg.bg); c.fillRect(0, 0, W, H);
+    c.strokeStyle = hex(sg.ink); c.globalAlpha = 0.55; c.lineWidth = Math.max(3, H * 0.045); const m = H * 0.12; c.strokeRect(m, m, W - m * 2, H - m * 2); c.globalAlpha = 1;
+  }
+  let fs = H * 0.7;
+  c.font = `bold ${fs}px Georgia, 'Times New Roman', serif`;
+  const tw = c.measureText(sg.text).width, maxW = W * 0.86;
+  if (tw > maxW) { fs *= maxW / tw; c.font = `bold ${fs}px Georgia, 'Times New Roman', serif`; }
+  c.fillStyle = hex(sg.ink); c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(sg.text, W / 2, H / 2 + fs * 0.06);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sg.w, sg.h), toon(0xffffff, { map: tex, transparent: sg.bg == null, side: THREE.FrontSide }));
+  m.position.copy(sg.p); m.rotation.y = sg.ry; m.castShadow = false; m.receiveShadow = true;
+  return m;
 }
 function bench(b, x, y, z, ry = 0, col = 0x3f8f8a) {
   b.push().move(x, y, z).rotY(ry);
@@ -578,8 +606,8 @@ function fishMarket(b, ctx) {
   // sign board above the awning
   b.box(0, H + 0.15, d / 2 + 0.25, 5.6, 1.35, 0.14, 0x2f5f8a);
   b.box(0, H + 0.25, d / 2 + 0.3, 5.3, 1.15, 0.1, C.white);
-  b.push().move(-1.5, H + 0.82, d / 2 + 0.38); fishShape(b, 1.6, 0x2f7fb8, 0.08, 0x2a5f8a); b.pop();
-  for (let i = 0; i < 4; i++) b.box(0.55 + i * 0.52, H + 0.52, d / 2 + 0.37, 0.34, 0.6, 0.03, 0x2f5f8a), b.box(0.55 + i * 0.52, H + 0.7 + (i % 2) * 0.1, d / 2 + 0.39, 0.14, 0.16, 0.02, C.white);
+  b.push().move(-2.05, H + 0.82, d / 2 + 0.38); fishShape(b, 1.05, 0x2f7fb8, 0.08, 0x2a5f8a); b.pop();
+  shopSign(b, ctx, 'FISH MARKET', 0.6, H + 0.82, d / 2 + 0.36, 3.7, 0.9, { bare: true, ink: 0x2a5f8a });
   for (const x of [-2.3, 2.3]) b.box(x, H - 0.2, d / 2 + 0.2, 0.1, 0.5, 0.1, C.iron);
   // striped awning over the stalls
   awning(b, -w / 2 - 0.2, w / 2 + 0.2, H - 0.3, d / 2 + 0.05, 2.5, d / 2 + 2.7, C.red, C.white, 0.74);
@@ -628,8 +656,9 @@ function harbourOffice(b, ctx) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 2.3, 3.2, sz * 2.3, 0.24, 5.0, 0.24, navy, { noBottom: true });
   b.box(0, 8.2, 0, 5.6, 0.26, 5.6, navy);
   door(b, -0.9, 0, 2.6 + 0.1, { col: navy, trim: white, lampSide: -1, porch: navy, ctx });
+  shopSign(b, ctx, 'HARBOUR OFFICE', 0, 3.9, 2.3 + 0.1, 4.2, 0.72, { bg: navy });
   win(b, 1.2, 1.75, 2.7, 0.95, 1.3, { trim: white, shut: navy });
-  win(b, 0, 4.6, 2.3, 1.0, 1.3, { trim: navy, box: true, seed: 2 });
+  win(b, 0, 5.05, 2.3, 1.0, 1.3, { trim: navy, seed: 2 }); // above the name board
   clockFace(b, 0, 6.85, 2.3, 0.82);
   for (const sg of [-1, 1]) side(b, sg, 2.3, () => { win(b, 0, 4.6, 0, 1.0, 1.3, { trim: navy }); clockFace(b, 0, 6.85, 0, 0.82); });
   side(b, 1, 2.7, () => win(b, 0, 1.75, 0, 0.95, 1.3, { trim: white, shut: navy }));
@@ -717,6 +746,7 @@ function shipyard(b, ctx) {
   // skylights + forge chimney
   for (const z of [-2.2, 1.4]) { const y = H + rh * 0.5; b.layer('window').quad([3.0 + 0.02, y - 0.5, z - 0.9], [3.0 + 0.02, y - 0.5, z + 0.9], [1.6 + 0.02, y + 0.22, z + 0.9], [1.6 + 0.02, y + 0.22, z - 0.9], 0xffffff).layer('main'); }
   chimney(b, ctx, -4.2, H + 0.3, -3.2, 2.6, 0x8a8a86, true);
+  shopSign(b, ctx, 'SHIPYARD', 0, 4.55, d / 2 + 0.14, 4.6, 0.8, { bg: teal });
   ctx.places.shipyard = wp(b, 0, 0, d / 2 + 1.2);
   b.pop();
 
@@ -789,7 +819,7 @@ function tackleShop(b, ctx) {
     // goods in the window: reels + lures
     for (let i = 0; i < 4; i++) b.box(x - 0.8 + i * 0.52, 1.0 + (i % 2) * 0.5, d / 2 + 0.1, 0.22, 0.22, 0.03, [0xf2c230, 0xe8502e, 0x2f7fb8, 0xf08ab0][(i + (s > 0 ? 1 : 0)) % 4]);
   }
-  for (let i = 0; i < 3; i++) win(b, (i - 1) * 2.5, 0.3 + fh + 1.55, d / 2, 0.95, 1.25, { trim, shut: 0x2f6f4a, box: i !== 1, seed: i });
+  for (let i = 0; i < 3; i++) win(b, (i - 1) * 2.5, 0.3 + fh + 1.65, d / 2, 0.95, 1.25, { trim, shut: 0x2f6f4a, seed: i });
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => { for (const x of [-1.9, 1.9]) { win(b, x, 1.9, 0, 0.9, 1.2, { trim }); win(b, x, 0.3 + fh + 1.55, 0, 0.9, 1.2, { trim, shut: 0x2f6f4a }); } });
   awning(b, -w / 2 + 0.1, w / 2 - 0.1, 3.05, d / 2 + 0.05, 2.5, d / 2 + 1.7, 0x2f8f5a, 0xf7efd8, 0.65);
   // roof with the big wooden fish
@@ -814,6 +844,7 @@ function tackleShop(b, ctx) {
     for (let i = 0; i < 7; i++) for (let j = 0; j < 4; j++) { const x = -3.2 + i * 0.6, y = 3.2 - j * 0.6 - Math.sin(i * 0.5) * 0.25; b.quad([x, y - 0.56, 0.09], [x + 0.56, y - 0.56 - (Math.sin((i + 1) * 0.5) - Math.sin(i * 0.5)) * 0.25, 0.09], [x + 0.56, y - (Math.sin((i + 1) * 0.5) - Math.sin(i * 0.5)) * 0.25, 0.09], [x, y, 0.09], (i + j) % 2 ? C.net : C.net2); }
     for (let i = 0; i < 8; i++) b.box(-3.2 + i * 0.6, 3.1 - Math.sin(i * 0.5) * 0.25, 0.12, 0.16, 0.2, 0.12, 0xe8782e);
   });
+  shopSign(b, ctx, 'TACKLE SHOP', 0, 3.72, d / 2 + 0.14, 5.4, 0.78, { bg: 0x2f6f4a });
   ctx.places.tackle = wp(b, 0, 0, d / 2 + 1.2);
   b.pop();
 }
@@ -848,8 +879,8 @@ function tavern(b, ctx) {
   for (const x of [-2.9, 2.9]) dormer(b, x, H + rh * 0.1, d / 2 - 0.2, roofC, plaster, timber, SURF.PLASTER);
   b.with(SURF.STONE, () => b.box(w / 2 - 0.2, 0.3, -1.6, 1.3, H + 1.2, 1.5, C.warmA), 0.8); chimney(b, ctx, w / 2 - 0.2, H + 1.5, -1.6, rh + 0.2, C.warmB, true);
   // hanging sign: The Rusty Anchor
-  b.box(1.2, y1 + 0.75, d / 2 + o + 0.75, 0.08, 0.08, 1.5, C.iron); b.beam([1.2, y1 + 1.5, d / 2 + o], [1.2, y1 + 0.8, d / 2 + o + 1.3], 0.03, C.iron, 3);
-  b.push().move(1.2, y1 - 0.72, d / 2 + o + 0.95).rotY(HP);
+  b.box(-3.6, y1 + 0.75, d / 2 + o + 0.75, 0.08, 0.08, 1.5, C.iron); b.beam([-3.6, y1 + 1.5, d / 2 + o], [-3.6, y1 + 0.8, d / 2 + o + 1.3], 0.03, C.iron, 3);
+  b.push().move(-3.6, y1 - 0.72, d / 2 + o + 0.95).rotY(HP);
   b.box(0, 0, 0, 1.3, 1.4, 0.1, 0x2a2420); b.box(0, 0.08, 0, 1.14, 1.24, 0.12, 0xe9dfc8);
   b.push().move(0, 0.74, 0); anchorIcon(b, 1.0, C.rust, 0.16); b.pop();
   b.pop();
@@ -866,6 +897,7 @@ function tavern(b, ctx) {
   b.push().move(5.0, 0, d / 2 + 0.9).rotZ(0.22); b.box(0, 0, 0, 0.14, 2.3, 0.14, C.rust); b.box(0, 1.95, 0, 1.3, 0.12, 0.12, C.rust); b.box(0, 0.05, 0, 0.12, 0.12, 1.5, C.rust);
   for (const s of [-1, 1]) b.beam([0, 0.1, s * 0.7], [0, 0.65, s * 0.95], 0.08, C.rust, 4);
   b.cyl(0, 2.3, 0, 0.16, 0.16, 0.08, C.rust, 6); b.pop();
+  shopSign(b, ctx, 'THE RUSTY ANCHOR', 2.35, y1 + 0.6, d / 2 + o + 0.14, 4.1, 0.78, { bg: 0x7a2f2a });
   ctx.places.tavern = wp(b, -1.2, 0, d / 2 + 1.3);
   b.pop();
 }
@@ -1182,7 +1214,7 @@ export function buildHarbor() {
   const rng = makeRng(90210);
   const g = new Builder(); g.jit = 0.05;
   const b = new Builder();
-  const ctx = { smoke: [], flagAt: [], lamps: [], doorLamps: [], gullSpots: [], seats: [], places: {}, beamAt: null, sailAt: null };
+  const ctx = { smoke: [], flagAt: [], lamps: [], signs: [], doorLamps: [], gullSpots: [], seats: [], places: {}, beamAt: null, sailAt: null };
   const group = new THREE.Group();
   group.name = 'harbor';
 
@@ -1233,7 +1265,9 @@ export function buildHarbor() {
   planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
   roundTree(b, 30.2, QY, 4.5, 0.75, 2);
   // street lamps
-  for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [42.8, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54], [-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
+  // the ten along the edge of the basin are the quay lamps of "Lamps Before Dark"
+  for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [42.8, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54]]) lampPost(b, ctx, x, QY, z, 3.3, true);
+  for (const [x, z] of [[-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
   for (const c of [12, 22, 32.5, 43]) { lampPost(b, ctx, c, T2, -5, 3.0); lampPost(b, ctx, -5, T2, c, 3.0); }
   // bunting
   bunting(b, [13.2, QY + 3.7, 13.2], [20, QY + 3.7, 12.9]); bunting(b, [13.2, QY + 3.7, 13.2], [12.9, QY + 3.7, 20]);
@@ -1296,6 +1330,7 @@ export function buildHarbor() {
   // Animated extras
   // ------------------------------------------------------------------------
   // flags
+  if (typeof document !== 'undefined') for (const sg of ctx.signs) group.add(signMesh(sg));
   const flags = ctx.flagAt.map((f) => { const m = makeFlag(f.w, f.h, f.c1, f.c2); m.position.copy(f.p); group.add(m); return m; });
 
   // windmill sails
@@ -1523,7 +1558,7 @@ export function buildHarbor() {
   // really glow. The renderer picks the nearest ones to the view each frame.
   const r2 = (v) => +v.toFixed(2);
   const WARM = [0xffc27a, 0xffcb88, 0xffd294, 0xffd9a0];
-  const lampLights = ctx.lamps.map((p, i) => ({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1 }));
+  const lampLights = ctx.lamps.map((p, i) => ({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1, quest: !!p.quest }));
   const otherLights = [];
   ctx.doorLamps.forEach((p, i) => otherLights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 3 + 1) % 4], range: 5, power: 0.7 }));
   otherLights.push(

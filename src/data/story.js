@@ -9,7 +9,7 @@
 //   fetch    pick up everything in `items` (ids from PICKUPS)
 //   reach    get `dist` metres from the harbour in your boat
 //   kinds    sell `n` different species at the market
-//   lamps    light every street lamp in town (harbor.lamps)
+//   lamps    light the quay lamps along the basin (harbor.lamps with quest: true)
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -234,11 +234,11 @@ export const QUESTS = [
         then: { card: 'Amos boils, strains and mutters. Evening comes down over the harbour.', hour: 19.8 },
         lines2: [
           ['amos', 'Lamp oil. Smells like a cat\'s dream.'],
-          ['amos', 'Take the can and light every lamp in town. Along the quay, out the long pier, up the steps to the terrace. Every one.'],
-          ['amos', 'Miss one and somebody walks off the end of the pier in the dark. It has happened.'],
+          ['amos', 'Take the can and light the lamps along the quay, all round the basin. Ten of them. The rest of the town can follow once the quay is bright.'],
+          ['amos', 'Miss one and somebody walks off the quay edge in the dark. It has happened.'],
         ],
       },
-      { type: 'lamps', text: 'Light every street lamp in town' },
+      { type: 'lamps', text: 'Light the lamps along the quay' },
       {
         type: 'talk', npc: 'brine', text: 'Speak with Mayor Brine at the harbour office',
         lines: [

@@ -167,6 +167,40 @@ float lace(vec2 p, float t) {
 // A hard edge at th, one pixel wide whatever the zoom: the bands of colour meet in a line, never in a blur.
 float edge(float th, float v) { float w = max(fwidth(v), 1e-5) * 0.7; return smoothstep(th - w, th + w, v); }
 
+// Patterns made of random cells (glitter, the bars of a lamp's reflection) must not be cut on the pixel grid
+// itself: the pixel's size in metres changes on every frame of a zoom, and every cell would draw new dice each
+// frame, which is the snow seen while zooming. Instead they use cells of fixed sizes in metres, in steps of two,
+// and blend the two steps nearest the pixel size: zooming fades from one to the next and nothing jumps.
+// x, y: the two cell sizes; z: how much of the larger one.
+vec3 cellSteps(float want, float base) {
+  float lv = log2(max(want, base) / base);
+  float n = floor(lv);
+  float a = base * exp2(n);
+  return vec3(a, a * 2.0, smoothstep(0.3, 0.7, lv - n));   // mostly one size or the other: the blend stays short
+}
+float glitterAt(vec2 p, float cell, float fl, float storm, float sMid, float sLook2) {
+  vec2 gc = floor(p / cell);
+  float gate;
+  if (sMid > 0.5) {   // each glint sits still and swells and fades over about a second
+    float ph = sH(gc + 7.1);
+    float pulse = sin(uTime * (1.6 + ph * 1.4) + ph * 40.0);
+    gate = step(0.93 - 0.05 * uTune.x + 0.04 * storm, sH(gc)) * step(0.35, pulse);
+  } else {
+    gate = step(mix(0.94, 0.9, sLook2) - 0.07 * uTune.x + 0.12 * storm, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
+  }
+  return edge(mix(2.4, 2.0, sLook2) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
+}
+// A lamp's reflection broken into short bright bars by the ripples, rows of height rowH (metres) across the view.
+// Each bar drifts sideways and goes dark now and then, smoothly, never on a fixed tick.
+vec3 lampRows(vec2 r, float rowH) {
+  float rowId = floor(r.y / rowH);
+  float wob = (sN(vec2(rowId * 3.7, uTime * 2.2)) - 0.5) * 1.6 * (0.7 + uAmp * 0.8);
+  float broken = smoothstep(0.3, 0.42, sN(vec2(rowId * 2.3 + 3.0, uTime * 1.7 + rowId * 0.37)));
+  vec2 rs = vec2(r.x, (rowId + 0.5) * rowH);
+  vec3 rp = vec3((rs.x + rs.y) * 0.7071, 0.0, (rs.y - rs.x) * 0.7071);
+  return lampStreak(rp, 0.34 + uAmp * 0.25, wob) * broken;
+}
+
 // Distance to the nearest edge of a web of drifting cells (0 on the lines).
 float caust(vec2 q, float t) {
   vec2 ip = floor(q), fp = fract(q);
@@ -235,16 +269,9 @@ void main() {
     patchy = fbm(p * 0.016 + wd * uTime * 0.008 + 3.0);
     // glitter: tiny facets tipped hard toward the light flash white
     float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
-    vec2 gc = floor(p / max(uPix * 1.5, 0.05));
-    float gate;
-    if (sMid > 0.5) {   // each glint sits still and swells and fades over about a second
-      float ph = sH(gc + 7.1);
-      float pulse = sin(uTime * (1.6 + ph * 1.4) + ph * 40.0);
-      gate = step(0.93 - 0.05 * uTune.x + 0.04 * storm, sH(gc)) * step(0.35, pulse);
-    } else {
-      gate = step(mix(0.94, 0.9, sLook2) - 0.07 * uTune.x + 0.12 * storm, sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
-    }
-    spark = edge(mix(2.4, 2.0, sLook2) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
+    vec3 gs = cellSteps(uPix * 1.5, 0.05);
+    spark = glitterAt(p, gs.x, fl, storm, sMid, sLook2);
+    if (gs.z > 0.001) spark = mix(spark, glitterAt(p, gs.y, fl, storm, sMid, sLook2), gs.z);
     // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
@@ -469,14 +496,10 @@ void main() {
 
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
   {
-    float rowH = uPix * 2.0;
-    float rowId = floor(r.y / rowH);
-    float tick = floor(uTime * 3.0);
-    float wob = (sH(vec2(rowId, tick)) - 0.5) * (0.7 + uAmp * 0.8);
-    float broken = step(0.3, sH(vec2(rowId * 1.7 + 3.0, floor(uTime * 2.0 + rowId * 0.37))));
-    vec2 rs = vec2(r.x, (rowId + 0.5) * rowH);
-    vec3 rp = vec3((rs.x + rs.y) * 0.7071, 0.0, (rs.y - rs.x) * 0.7071);
-    col += lampStreak(rp, 0.34 + uAmp * 0.25, wob) * broken * 0.5 * (1.0 - foam);
+    vec3 rh = cellSteps(uPix * 2.0, 0.02);
+    vec3 rl = lampRows(r, rh.x);
+    if (rh.z > 0.001) rl = mix(rl, lampRows(r, rh.y), rh.z);
+    col += rl * 0.5 * (1.0 - foam);
   }
 
   gl_FragColor = vec4(col, 1.0);
@@ -565,9 +588,10 @@ export class Sea {
     this._refresh();
   }
 
-  setWind(dir) {
+  // dir: where the wind blows now; goal: where it is turning to (the waves turn there in one go)
+  setWind(dir, goal = dir) {
     this.windDir = dir;
-    for (const w of this.waves) w.target = dir + w.off;
+    for (const w of this.waves) w.target = goal + w.off;
   }
 
   // A long travelling breaker. Returns the packet so gameplay can track it.
@@ -585,12 +609,18 @@ export class Sea {
       w.phase -= Math.sqrt(9.81 * w.k) * WATER.waveSpeed * dt;
       if (w.phase < -TAU) w.phase += TAU;
     }
+    // When the wind turns, a wave cannot simply be turned with it (far from the origin its crests would sweep
+    // sideways), so it fades out, turns, and fades back in. One wave at a time, and only once the wind has moved
+    // a good way from it: when every wave faded at once, the sea went flat over and over for as long as the wind
+    // was turning, and the shading, which reads the sea in its own measure, raced to make up for it.
+    let busy = this.waves.some((w) => w.turning);
     for (const w of this.waves) {
-      if (Math.abs(angDiff(w.angle, w.target)) > 0.08) {
-        w.fade = Math.max(0, w.fade - dt * 0.22);
-        if (w.fade === 0) w.angle = w.target;
+      if (w.turning) {
+        w.fade = Math.max(0, w.fade - dt * 0.5);
+        if (w.fade === 0) { w.angle = w.target; w.turning = false; }
       } else {
-        w.fade = Math.min(1, w.fade + dt * 0.22);
+        w.fade = Math.min(1, w.fade + dt * 0.5);
+        if (!busy && w.fade === 1 && Math.abs(angDiff(w.angle, w.target)) > 0.3) { w.turning = true; busy = true; }
       }
     }
     for (let i = this.packets.length - 1; i >= 0; i--) {
@@ -616,7 +646,8 @@ export class Sea {
       const full = (this.amp * w.share + w.floor * this.chop * WATER.calmWaves) * WATER.waveAmplitude;
       w.a = full * w.fade;
       hsq += full * full;
-      steep += (w.a * w.k) ** 2; steepSum += w.a * w.k;
+      // measured on the full sea, not the faded one: a wave turning with the wind must not change how the rest is drawn
+      steep += (full * w.k) ** 2; steepSum += full * w.k;
       w.ph = w.phase;
       u.uWaveA.value[i].set(w.dx, w.dz, w.k, w.ph);
       u.uWaveB.value[i].set(w.a, 0, 0, 0);

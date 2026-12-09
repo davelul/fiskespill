@@ -51,7 +51,7 @@ export class Quests {
     const st = this.step, s = G.s, out = [];
     if (!st) return out;
     if (st.type === 'fetch') { for (const id of st.items) { const p = this.g.town.pickups[id]; if (p && !s.quest.got[id]) out.push(p); } }
-    else if (st.type === 'lamps') this.g.harbor.lamps.forEach(({ x, z }, i) => { if (!s.lamps[i]) out.push({ x, z }); });
+    else if (st.type === 'lamps') this.g.harbor.lamps.forEach(({ x, z, quest }, i) => { if (quest && !s.lamps[i]) out.push({ x, z }); });
     return out;
   }
 
@@ -74,7 +74,7 @@ export class Quests {
       if (left.length && left.length <= 2) o.text = 'Still missing: ' + left.map((id) => PICKUPS[id].hint).join(', and ');
     }
     else if (st.type === 'kinds') { o.n = Object.keys(s.quest.got).length; o.of = st.n; }
-    else if (st.type === 'lamps') { const all = this.g.harbor.lamps; o.n = all.filter((_, i) => s.lamps[i]).length; o.of = all.length; }
+    else if (st.type === 'lamps') { const all = this.g.harbor.lamps.filter((l) => l.quest); o.n = all.filter((l) => s.lamps[this.g.harbor.lamps.indexOf(l)]).length; o.of = all.length; }
     return o;
   }
 
@@ -193,10 +193,10 @@ export class Quests {
   wants(id) { const st = this.step; return !!st && st.type === 'fetch' && st.items.includes(id) && !G.s.quest.got[id]; }
   get lighting() { return this.step?.type === 'lamps'; }
   lamp(i) {
-    if (!this.lighting || G.s.lamps[i]) return false;
+    if (!this.lighting || G.s.lamps[i] || !this.g.harbor.lamps[i]?.quest) return false;
     G.s.lamps[i] = true; this.rev++; G.dirty = true;
     audio.play('equip'); audio.play('unlock', { volume: 0.35, delay: 0.1 });
-    if (this.g.harbor.lamps.every((_, k) => G.s.lamps[k])) this._advance();
+    if (this.g.harbor.lamps.every((l, k) => !l.quest || G.s.lamps[k])) this._advance();
     return true;
   }
 

@@ -30,6 +30,9 @@ away. The story ends with a choice: kill it or let it sleep.
   flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style. The owner chose it
   from trials; ask before changing it. Small weed and sticks drift on open water (`src/world/drift.js`) so
   speed reads at sea; keep them sparse.
+- **People stay blocky** (owner's call, 9 Dec 2026, after trying rounded and smooth-mesh versions): the
+  boxes in `src/models/character.js`, with knees and elbows, feet planted by the walk. Improve motion and
+  clipping, not the shape. `tools/poses.html` shows every pose side by side.
 - **Saves may be wiped** whenever a change needs it (only the owner and a friend play).
 - **Sound** is recorded audio made with the owner's Higgsfield subscription (`assets/sfx`, `assets/amb`,
   `assets/music`; the synthesised set stays as "Synth" and fallback). **Never generate anything with
@@ -76,11 +79,12 @@ away. The story ends with a choice: kill it or let it sleep.
   `HARBOUR_FISH` bite (`src/data/fish.js`). They bite more slowly and fetch half price. Everything else in
   zone 1 is out past the pier head. Nell (quest 5) and Amos (quest 7) want fish from open water
   (`sea: true` on a deliver step).
-- Lamps Before Dark: light **every** street lamp in town (30). The lamp panes glow warm from dusk.
+- Lamps Before Dark: light the 10 quay lamps round the basin (`quest: true` in `harbor.lamps`; the owner found all 30 too many). The lamp panes glow warm from dusk.
+- Every shop has a painted name board on its front (`shopSign` in `src/models/harbor.js`) and a coloured badge with its icon on the minimap (`SHOP_BADGES` in `src/ui/hud.js`), grey while closed.
 - The catch is visible on board: buckets (two in the dinghy), baskets, crates, and the open hatch on the
   bigger ships (`src/models/catchpile.js`).
 
-The owner has not yet confirmed the last round of fixes in play (docking, harbour fish, 30 lamps, lamp
+The owner has not yet confirmed the last round of fixes in play (docking, harbour fish, quay lamps, lamp
 glow, buckets). Ask how they feel before building on them.
 
 **Known limitations (told to the owner):**

@@ -5,7 +5,7 @@ import { G, boatStats, holdUsed, holdValue, sizeClass, salePrice } from '../game
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb } from './thumbs.js';
-import { icon, ico } from './icons.js';
+import { icon, ico, iconPath } from './icons.js';
 import { bus } from '../game/bus.js';
 import { audio } from '../audio/audio.js';
 import { fmtMoney, fmtWeight, clamp, lerp, cssHex } from '../util.js';
@@ -38,6 +38,14 @@ const rr = (c, x, y, w, hgt, r) => { c.beginPath(); if (c.roundRect) c.roundRect
 const disc = (c, x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fillStyle = fill; c.fill(); };
 const WX_ICON = { clear: 'sun', cloudy: 'cloudsun', fog: 'fog', rain: 'rain', storm: 'storm', snow: 'snow' };
 const MAP = 170;
+// shop badges on the minimap: the colour of the shop's sign and an icon for what it sells
+const SHOP_BADGES = {
+  market: { icon: 'fish', col: '#2f7fb8' },
+  shipyard: { icon: 'mallet', col: '#2f7f86' },
+  tackle: { icon: 'rod', col: '#2f6f4a' },
+  tavern: { icon: 'mug', col: '#9a3a32' },
+  office: { icon: 'scroll', col: '#34506b' },
+};
 
 export class Hud {
   constructor(game) {
@@ -377,7 +385,7 @@ export class Hud {
   // ---- minimap ------------------------------------------------------------------------
   _minimap() {
     const g = this.g, ship = g.at, ashore = g.mode === 'town', c = this.mapCtx, S = MAP, C = S / 2, st = g.ship.stats;
-    const range = ashore ? 75 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
+    const range = ashore ? 58 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
     const k = C / range;
     // isometric-aligned: rotate world by 45deg so the map matches the screen
     const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [C + (dx - dz) * 0.7071 * k, C + (dx + dz) * 0.7071 * k]; };
@@ -425,6 +433,16 @@ export class Hud {
       c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
       c.restore();
     };
+    // the shops in town: a coloured badge with the shop's icon, greyed while it is still closed
+    if (range < 200) for (const id in SHOP_BADGES) {
+      const pl = g.harbor.places[id]; if (!pl) continue;
+      const [x, y] = P(pl.x, pl.z); if (x < 6 || y < 6 || x > S - 6 || y > S - 6) continue;
+      const bd = SHOP_BADGES[id], open = !!G.s.open[id], r = ashore ? 7 : 5;
+      disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, open ? bd.col : '#7a8088');
+      c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
+      c.strokeStyle = open ? '#fff8e6' : '#d4d8dc'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath(bd.icon));
+      c.restore();
+    }
     if (ashore) {
       // on foot: the person the story is waiting on, and your boat
       const tg = g.quests.target(), n = tg ? g.town.npcs[tg] : null;
