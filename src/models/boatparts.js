@@ -293,7 +293,7 @@ function netPile(c, col) {
 
 // ---------------------------------------------------------------------------
 const HOLD = [
-  (c) => { const p = c.lay.holdPos; c.b.cyl(p.x, p.y, p.z, 0.16, 0.2, 0.34, 0x8c9aa3, 7, { topColor: 0x3f6f8c }); },
+  (c) => { const p = c.lay.holdPos, q = c.lay.bucket2; c.b.cyl(p.x, p.y, p.z, 0.16, 0.2, 0.34, 0x8c9aa3, 7, { topColor: 0x3f6f8c }); if (q) c.b.cyl(q.x, p.y, q.z, 0.16, 0.2, 0.34, 0x8c9aa3, 7, { topColor: 0x3f6f8c }); },
   (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dz] of [[0, 0], [0.1, 0.55]]) { b.cyl(p.x + dx, p.y, p.z + dz, 0.2, 0.26, 0.3, 0xc9a35a, 7, { topColor: 0x6e5630 }); } },
   (c) => { const p = c.lay.holdPos, b = c.b; for (const [dx, dy, dz, col] of [[0, 0, 0, 0xb5844c], [0, 0, 0.62, 0x9a7a4a], [0, 0.42, 0.3, 0xc49a5a]]) b.with(SURF.PLANK_H, () => { b.box(p.x + dx, p.y + dy, p.z + dz, 0.55, 0.38, 0.55, col); b.box(p.x + dx, p.y + dy + 0.38, p.z + dz, 0.59, 0.04, 0.59, shade(col, 0.75)); }); b.box(p.x, p.y + 0.8, p.z + 0.3, 0.47, 0.03, 0.47, 0x2a2018); },   // the top crate stands open
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.7 * k, 0.5 * k, 1.1 * k, 0xf2f6f8); b.box(p.x, p.y + 0.5 * k, p.z, 0.74 * k, 0.12 * k, 1.14 * k, 0x2f7fb8); b.box(p.x, p.y + 0.3 * k, p.z + 0.56 * k, 0.2 * k, 0.07, 0.04, IRON); },

@@ -287,6 +287,11 @@ const METHODS = { r: 'rod', n: 'net', h: 'harpoon' };
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
+// What you can catch inside the harbour since the Howl: tiddlers off the quay wall, worth half a sea fish,
+// and the one old fish that never left. Everything else lives out past the pier head.
+export const HARBOUR_FISH = new Set(['rock_goby', 'sand_smelt', 'shanny', 'corkwing_wrasse', 'tompot_blenny', 'old_harbourmaster']);
+export const harbourFish = (id) => HARBOUR_FISH.has(id);
+
 export const RARITY_NAMES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
 
 export const FISH = ROWS.map(([name, zone, rarity, method, shape, kgMin, kgMax, colA, colB, pattern, opts, desc]) => ({

@@ -88,6 +88,33 @@ export class PlayerShip {
     if (instant) { this.pl.x = h.x; this.pl.z = h.z; this.pl.face = h.face; this.pl.mode = 'helm'; this.pl.target = null; }
     else this.walkTo(h.x, h.z, () => { this.pl.mode = 'helm'; this.pl.face = h.face; });
   }
+  // Let the boat bring herself in along a planned way (see game/autodock.js), then call onDone.
+  startAuto(plan, cruise, onDone) {
+    this.auto = { plan, cruise, onDone, s: 0, v: Math.max(0, Math.abs(this.speed)), i: 0, done: false };
+    this.vx = this.vz = 0; this.anchored = false; this.frozen = false;
+  }
+  _autoStep(dt) {
+    const a = this.auto, { pts, len } = a.plan, total = len[len.length - 1];
+    const rem = total - a.s;
+    // ease up to cruising speed, then come in gently and stop alongside
+    const want = Math.min(a.cruise, Math.sqrt(2 * 0.9 * Math.max(0, rem)) + 0.12);
+    a.v = want > a.v ? Math.min(want, a.v + 1.6 * dt) : want;
+    a.s = Math.min(total, a.s + a.v * dt);
+    while (a.i < len.length - 2 && len[a.i + 1] < a.s) a.i++;
+    const k = clamp((a.s - len[a.i]) / ((len[a.i + 1] - len[a.i]) || 1), 0, 1);
+    const p = pts[a.i], q = pts[a.i + 1];
+    this.x = p[0] + (q[0] - p[0]) * k; this.z = p[1] + (q[1] - p[1]) * k;
+    // face along the way a little ahead; at the berth, square up with the quay
+    let j = a.i; while (j < len.length - 1 && len[j] < a.s + 1.2) j++;
+    const tx = pts[j][0] - this.x, tz = pts[j][1] - this.z;
+    const want_h = rem < 0.6 || Math.hypot(tx, tz) < 0.05 ? a.plan.heading : Math.atan2(tx, tz);
+    const turn = angDiff(this.heading, want_h), rate = clamp(turn * 3, -1.8, 1.8) * dt;
+    this.heading += Math.abs(rate) > Math.abs(turn) ? turn : rate;
+    this.speed = a.v;
+    this.throttle = damp(this.throttle, rem > 0.3 ? 1 : 0, 3, dt);
+    this.rudder = damp(this.rudder, clamp(turn * 1.5, -1, 1), 4, dt);
+    if (rem <= 0.01 && !a.done) { a.done = true; this.speed = 0; this.auto = null; a.onDone?.(); }
+  }
   walkTo(x, z, onArrive) { this.pl.mode = 'auto'; this.pl.target = { x, z }; this.pl.onArrive = onArrive; this.pl.autoT = 0; }
 
   // Boat-local point -> world
@@ -101,7 +128,7 @@ export class PlayerShip {
   }
 
   damage(amount, kind = 'hit') {
-    if (this.frozen || amount <= 0) return;
+    if (this.frozen || this.auto || amount <= 0) return;
     const s = G.s;
     s.hp = Math.max(0, s.hp - amount / this.stats.hpMax);
     this.onDamage?.(amount, kind);
@@ -110,10 +137,12 @@ export class PlayerShip {
 
   update(dt, input, weather, t) {
     const st = this.stats, sea = this.sea;
-    const ctrl = !this.frozen && this.pl.mode === 'helm' && !input.locked;
+    const ctrl = !this.frozen && !this.auto && this.pl.mode === 'helm' && !input.locked;
     // --- controls ---
     const thr = ctrl ? (input.up ? 1 : 0) - (input.down ? 0.45 : 0) : 0;
     const rud = ctrl ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
+    if (this.auto) this._autoStep(dt);
+    else {
     this.throttle = damp(this.throttle, thr, 2.2, dt);
     this.rudder = damp(this.rudder, rud, 4, dt);
     let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
@@ -122,6 +151,7 @@ export class PlayerShip {
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));
     const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);
     this.heading += this.rudder * st.turn * steer * dt * (thr !== 0 || Math.abs(this.speed) > 0.5 ? 1 : 0.5);
+    }
 
     // --- waves ---
     const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading);
@@ -202,7 +232,8 @@ export class PlayerShip {
 
     // --- integrate + collide ---
     let nx = this.x + (fx_ * this.speed + this.vx) * dt, nz = this.z + (fz_ * this.speed + this.vz) * dt;
-    if (!this.frozen) {
+    if (this.auto) { nx = this.x; nz = this.z; this.vx = this.vz = 0; }
+    else if (!this.frozen) {
       this.kelpDrag = false;
       const r = this.B * 0.5;
       for (const off of [this.L * 0.34, 0, -this.L * 0.34]) {

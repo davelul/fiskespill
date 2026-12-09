@@ -51,7 +51,7 @@ function lying(sp) {
 // Where fish can lie on this boat. `share` is how much of the hold a bed stands for.
 function bedsFor(model, lvl) {
   const lay = model.lay, p = lay.holdPos, beds = [];
-  if (lvl === 0) beds.push({ x: p.x, z: p.z, y: p.y + 0.2, w: 0.32, l: 0.32, cell: 0.16, T: 0.26, len: 0.34, real: 1, round: true, share: 1, f1: 0.6 });
+  if (lvl === 0) for (const q of [p, lay.bucket2]) { if (q) beds.push({ x: q.x, z: q.z, y: p.y + 0.2, w: 0.32, l: 0.32, cell: 0.16, T: 0.26, len: 0.34, real: 1, round: true, share: 1, f1: 0.6 }); }
   else if (lvl === 1) for (const [dx, dz] of [[0, 0], [0.1, 0.55]]) beds.push({ x: p.x + dx, z: p.z + dz, y: p.y + 0.2, w: 0.44, l: 0.44, cell: 0.2, T: 0.28, len: 0.36, real: 1, round: true, share: 1, f1: 0.6 });
   else if (lvl === 2) beds.push({ x: p.x, z: p.z + 0.3, y: p.y + 0.8, w: 0.44, l: 0.44, cell: 0.2, T: 0.3, len: 0.38, real: 1, share: 1.5, f1: 0.6 });
   const h = lay.hatch, fl = lay.floor;

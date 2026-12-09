@@ -2,7 +2,8 @@
 // short list of steps; the people in town start and finish them.
 
 import { G, saveGame } from './state.js';
-import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, LAMPS, SHOPS, STORY_END } from '../data/story.js';
+import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END } from '../data/story.js';
+import { harbourFish } from '../data/fish.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
@@ -29,11 +30,14 @@ export class Quests {
   // What hangs over a person's head: '!' has a quest for you, '?' is waiting for you.
   marker(npc) {
     const st = this.step;
-    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver')) return { ch: '?', ready: st.type !== 'deliver' || G.s.hold.length >= st.n };
+    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver')) return { ch: '?', ready: st.type !== 'deliver' || this.have(st) >= st.n };
     const nx = this.next;
     if (nx && nx.giver === npc) return { ch: '!', ready: true };
     return null;
   }
+
+  // How many of the fish in the hold a delivery step will take (some want fish from out past the harbour).
+  have(st) { return st.sea ? G.s.hold.filter((h) => !harbourFish(h.id)).length : G.s.hold.length; }
 
   // Where the story wants you next (a person), or null.
   target() {
@@ -47,7 +51,7 @@ export class Quests {
     const st = this.step, s = G.s, out = [];
     if (!st) return out;
     if (st.type === 'fetch') { for (const id of st.items) { const p = this.g.town.pickups[id]; if (p && !s.quest.got[id]) out.push(p); } }
-    else if (st.type === 'lamps') LAMPS.forEach(([x, z], i) => { if (!s.lamps[i]) out.push({ x, z }); });
+    else if (st.type === 'lamps') this.g.harbor.lamps.forEach(({ x, z }, i) => { if (!s.lamps[i]) out.push({ x, z }); });
     return out;
   }
 
@@ -62,7 +66,7 @@ export class Quests {
     }
     const o = { title: q.title, text: st.text };
     if (st.type === 'catch') { o.n = s.quest.n; o.of = st.n; }
-    else if (st.type === 'deliver') { o.n = Math.min(s.hold.length, st.n); o.of = st.n; }
+    else if (st.type === 'deliver') { o.n = Math.min(this.have(st), st.n); o.of = st.n; }
     else if (st.type === 'fetch') {
       const left = st.items.filter((id) => !s.quest.got[id]);
       o.n = st.items.length - left.length; o.of = st.items.length;
@@ -70,7 +74,7 @@ export class Quests {
       if (left.length && left.length <= 2) o.text = 'Still missing: ' + left.map((id) => PICKUPS[id].hint).join(', and ');
     }
     else if (st.type === 'kinds') { o.n = Object.keys(s.quest.got).length; o.of = st.n; }
-    else if (st.type === 'lamps') { o.n = LAMPS.filter((_, i) => s.lamps[i]).length; o.of = LAMPS.length; }
+    else if (st.type === 'lamps') { const all = this.g.harbor.lamps; o.n = all.filter((_, i) => s.lamps[i]).length; o.of = all.length; }
     return o;
   }
 
@@ -83,8 +87,8 @@ export class Quests {
       const st = this.step;
       if (st && st.npc === id && (st.type === 'talk' || st.type === 'deliver')) {
         if (st.type === 'deliver') {
-          if (G.s.hold.length < st.n) { await D.say(st.short); return; }
-          this._take(st.n);
+          if (this.have(st) < st.n) { await D.say(st.small && G.s.hold.some((h) => harbourFish(h.id)) ? st.small : st.short); return; }
+          this._take(st.n, st.sea);
         }
         await D.say(st.lines);
         if (st.then) await this._card(st.then);
@@ -114,8 +118,8 @@ export class Quests {
   }
 
   // Hand over the n cheapest fish.
-  _take(n) {
-    const s = G.s, out = s.hold.slice().sort((a, b) => a.val - b.val).slice(0, n);
+  _take(n, sea = false) {
+    const s = G.s, out = s.hold.filter((h) => !sea || !harbourFish(h.id)).sort((a, b) => a.val - b.val).slice(0, n);
     s.hold = s.hold.filter((h) => !out.includes(h));
     G.dirty = true;
   }
@@ -192,7 +196,7 @@ export class Quests {
     if (!this.lighting || G.s.lamps[i]) return false;
     G.s.lamps[i] = true; this.rev++; G.dirty = true;
     audio.play('equip'); audio.play('unlock', { volume: 0.35, delay: 0.1 });
-    if (LAMPS.every((_, k) => G.s.lamps[k])) this._advance();
+    if (this.g.harbor.lamps.every((_, k) => G.s.lamps[k])) this._advance();
     return true;
   }
 

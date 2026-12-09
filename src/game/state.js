@@ -1,6 +1,6 @@
 // Persistent game state, derived boat stats and all the economy rules.
 
-import { FISH, FISH_BY_ID } from '../data/fish.js';
+import { FISH, FISH_BY_ID, harbourFish } from '../data/fish.js';
 import { SHIPS, SHIP_BY_ID } from '../data/ships.js';
 import { UPGRADES, UPGRADE_BY_ID, tierOf } from '../data/upgrades.js';
 import { CREW_BY_ID, CREW_ROLES, MAX_CREW_LEVEL, trainCost, crewName } from '../data/crew.js';
@@ -117,7 +117,7 @@ const METHOD_VALUE = { rod: 1, net: 0.25, harpoon: 3.2 };
 
 export function fishValue(sp, kg) {
   const q = clamp((kg - sp.kg[0]) / (sp.kg[1] - sp.kg[0]), 0, 1);
-  const v = ZONES[sp.zone].value * RARITY[sp.rarity].mult * METHOD_VALUE[sp.method] * (0.75 + 0.75 * q);
+  const v = ZONES[sp.zone].value * RARITY[sp.rarity].mult * METHOD_VALUE[sp.method] * (0.75 + 0.75 * q) * (harbourFish(sp.id) && sp.rarity < 4 ? 0.5 : 1);
   return Math.max(1, Math.round(v));
 }
 export function fishUnits(sp, kg) {
@@ -162,7 +162,9 @@ export function rollSpecies(o, rnd = Math.random) {
   let zone = o.zone;
   // Now and then something from the neighbouring inner zone wanders out.
   if (zone > 1 && rnd() < 0.12) zone -= 1;
-  const pool = speciesIn(zone, o.method).filter((f) => hourMatches(f.when, o.hour) && weatherMatches(f.weather, o.weather) && f.rarity <= (o.maxRarity ?? 5));
+  let pool = speciesIn(zone, o.method).filter((f) => hourMatches(f.when, o.hour) && weatherMatches(f.weather, o.weather) && f.rarity <= (o.maxRarity ?? 5));
+  // with a rod in home waters: the harbour has only its own small fish left, and they are not found outside
+  if (o.harbour != null && zone === 1 && o.method === 'rod') pool = pool.filter((f) => harbourFish(f.id) === o.harbour);
   if (!pool.length) return null;
   const luck = o.luck ?? 0;
   return weightedPick(pool, (f) => {

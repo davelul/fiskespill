@@ -17,6 +17,7 @@ import { buildHarbor } from './models/harbor.js';
 import { Fishing } from './game/fishing.js';
 import { Hunt } from './game/hunt.js';
 import { Nets } from './game/nets.js';
+import { planDock } from './game/autodock.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { audio } from './audio/audio.js';
@@ -216,6 +217,20 @@ class Game {
     catch (e) { this.hud.toast(`${ico('warn')} ${e.message}`, 7); throw e; }
   }
 
+  // Bring her in alongside by herself, then tie up and step ashore.
+  _autoDock() {
+    const ship = this.ship, d = this.harbor.dock;
+    if (ship.auto || this.docking || this.sinking) return;
+    this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
+    if (this.nets.state === 'hauling') this.nets._finish(1); else if (this.nets.state === 'out') this.nets.haul(true);
+    ship.toHelm(true);
+    const plan = planDock(this.world, ship, d);
+    if (!plan) { this._dock(); return; }
+    const cruise = clamp(ship.stats.speed * 0.7, 2.4, 7);
+    this.docking = true;
+    ship.startAuto(plan, cruise, () => this._later(0.45, () => { this.docking = false; if (this.mode === 'sea' && !this.sinking) this._dock(); }));
+  }
+
   // Tie the boat up at the berth. Unless silent, you step off onto the landing stage.
   _dock(silent = false) {
     const d = this.harbor.dock, ship = this.ship;
@@ -369,7 +384,7 @@ class Game {
         else if ((code === 'Digit1' || code === 'KeyR' || code === 'KeyF') && !busy) { if (this.fishing.active) this.fishing.stop(); else this._shoreRod(); }
         continue;
       }
-      if (this.mode !== 'sea') continue;
+      if (this.mode !== 'sea' || this.ship.auto || this.docking) continue;
       const fightBusy = this.fishing.state === 'reel' || this.fishing.state === 'landing' || this.hunt.state === 'fight' || this.hunt.state === 'flying' || !!this.nets.mg;
       switch (code) {
         case 'KeyF':
@@ -391,7 +406,7 @@ class Game {
           break;
         case 'KeyE': {
           const d = this.harbor.dock;
-          if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 6) { if (fightBusy) break; if (Math.abs(ship.speed) > 5) { hud.showHint('Slow down before you dock!'); break; } this._dock(); }
+          if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18) { if (fightBusy) break; this._autoDock(); }
           break;
         }
       }
@@ -624,7 +639,7 @@ class Game {
       return;
     }
     if (this.mode !== 'sea') { hud.setPrompt(''); return; }
-    const d = this.harbor.dock, nearDock = Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 6;
+    const d = this.harbor.dock, nearDock = Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18;
     let p = '';
     if (this.nets.mg) p = '';
     else if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
@@ -633,6 +648,7 @@ class Game {
     else if (f.state === 'ready') p = 'Aim with the mouse · hold <kbd>SPACE</kbd> to cast · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
+    else if (ship.auto || this.docking) p = 'Bringing her in alongside…';
     else if (nearDock) p = '<kbd>E</kbd> Tie up at Saltwhistle Harbour';
     else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';

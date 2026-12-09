@@ -55,10 +55,10 @@ function check(stage) {
   };
   const spots = t._spots().map((p) => ({ name: p.label, x: p.x, z: p.z, r: p.r }));
   for (const id in t.pickups) spots.push({ name: 'item ' + id, x: t.pickups[id].x, z: t.pickups[id].z, r: 1.9 });
-  window.STORY.LAMPS.forEach(([x, z], i) => spots.push({ name: 'lamp ' + i, x, z, r: 2.2 }));
+  g.harbor.lamps.forEach(({ x, z }, i) => spots.push({ name: 'lamp ' + i, x, z, r: 2.8 }));
   return spots.map((p) => {
     const walk = walkTo(p.x, p.z, p.r), straight = Math.hypot(p.x - start.x, p.z - start.z);
-    const verdict = walk === Infinity ? 'FAIL' : walk > straight * 1.5 + 12 ? 'LONG' : 'ok';
+    const verdict = walk === Infinity ? 'FAIL' : walk > straight * 2.5 + 25 ? 'LONG' : 'ok';   // (up a hill and round by the steps is fine; round the whole shipyard is not)
     return { ...p, walk: walk === Infinity ? null : walk, straight, verdict };
   });
 }

@@ -9,7 +9,7 @@
 //   fetch    pick up everything in `items` (ids from PICKUPS)
 //   reach    get `dist` metres from the harbour in your boat
 //   kinds    sell `n` different species at the market
-//   lamps    light every lamp in LAMPS
+//   lamps    light every street lamp in town (harbor.lamps)
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -80,8 +80,6 @@ export const PICKUPS = {
   tar: { kind: 'tar', name: 'bucket of tar', at: [40.2, 21.0], hint: 'the tar a little way out along the long pier' },
 };
 
-// The quay lamps Amos asks you to light.
-export const LAMPS = [[13.2, 13.2], [20, 12.9], [31, 12.9], [12.9, 20], [12.9, 28]];
 
 export const SHOPS = {
   market: { name: 'the fish market', closed: 'The slab is bare and the scales are covered. Nell has nothing to sell.' },
@@ -189,8 +187,9 @@ export const QUESTS = [
     steps: [
       { type: 'reach', dist: 110, text: 'Board your dinghy at the end of the pier and row out of the harbour' },
       {
-        type: 'deliver', npc: 'nell', n: 6, text: 'Bring 6 fish to Nell at the fish market',
-        short: [['nell', 'Is that all? I cannot open a market on that. Six fish. Then we talk.']],
+        type: 'deliver', npc: 'nell', n: 6, sea: true, text: 'Bring Nell 6 fish caught out past the harbour',
+        short: [['nell', 'Is that all? I cannot open a market on that. Six proper fish. Then we talk.']],
+        small: [['nell', 'Gobies and smelt? Folk can catch those off the quay with a bent pin. Nobody pays for them.'], ['nell', 'Bring me six proper fish from out past the pier head. The deep water has them.']],
         lines: [
           ['nell', 'Are those... are those for sale? Do not move. Do not let anyone else see them.'],
           ['nell', 'Nell Gullsworth. I have been polishing an empty slab for three weeks.'],
@@ -224,20 +223,22 @@ export const QUESTS = [
     offer: [
       ['amos', 'You are the one who has been catching. Good. I need fish, and not for eating.'],
       ['amos', 'The quay lamps have been dark since the Howl. No oil. Boats that might come home cannot find the harbour mouth, and folk will not walk the quay at night.'],
-      ['amos', 'I can boil lamp oil out of fish. It is not pretty work. Bring me four, the fatter the better.'],
+      ['amos', 'I can boil lamp oil out of fish. It is not pretty work. Bring me four from open water, the fatter the better. Harbour tiddlers are all skin.'],
     ],
     steps: [
       {
-        type: 'deliver', npc: 'amos', n: 4, text: 'Bring 4 fish to Amos at the lighthouse',
+        type: 'deliver', npc: 'amos', n: 4, sea: true, text: 'Bring Amos 4 fish from open water',
         short: [['amos', 'Four. I cannot light a quay on less.']],
+        small: [['amos', 'There is no oil in a goby. Four fat fish from open water, not harbour tiddlers.']],
         lines: [['amos', 'These will do. Stand back. Further than that.']],
         then: { card: 'Amos boils, strains and mutters. Evening comes down over the harbour.', hour: 19.8 },
         lines2: [
           ['amos', 'Lamp oil. Smells like a cat\'s dream.'],
-          ['amos', 'Take the can and light the lamps along the waterfront. Five of them, from the market round to the tavern. I will see to the rest.'],
+          ['amos', 'Take the can and light every lamp in town. Along the quay, out the long pier, up the steps to the terrace. Every one.'],
+          ['amos', 'Miss one and somebody walks off the end of the pier in the dark. It has happened.'],
         ],
       },
-      { type: 'lamps', text: 'Light the 5 quay lamps along the waterfront' },
+      { type: 'lamps', text: 'Light every street lamp in town' },
       {
         type: 'talk', npc: 'brine', text: 'Speak with Mayor Brine at the harbour office',
         lines: [

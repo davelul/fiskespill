@@ -23,6 +23,8 @@ export const ZONES = [
 ];
 export const ZONE_COUNT = 9;
 export const WORLD_EDGE = 4600;
+// Inside this distance from home you are in the harbour, where only the small fish are left (see HARBOUR_FISH).
+export const HARBOUR_R = 100;
 const BLEND = 70; // metres over which zones mix
 
 function wobbleDist(x, z) {

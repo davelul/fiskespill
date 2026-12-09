@@ -9,7 +9,7 @@ import { MAT } from '../render/materials.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { buildRod } from '../models/boatparts.js';
 import { G } from '../game/state.js';
-import { NPCS, PICKUPS, LAMPS, SHOPS } from '../data/story.js';
+import { NPCS, PICKUPS, SHOPS } from '../data/story.js';
 import { audio } from '../audio/audio.js';
 import { clamp, damp, angDiff, shade } from '../util.js';
 
@@ -135,8 +135,7 @@ export class Town {
       this.pickups[id] = { id, d, m, x: at.x, z: at.z, spark: mark };
     }
     // each quest lamp is one of the harbour's street lamps
-    this.lampIdx = LAMPS.map(([x, z]) => { let best = -1, bd = 9; this.harbor.lamps.forEach((l, i) => { const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; best = i; } }); return best; });
-    this.lampMarks = LAMPS.map(([x, z], i) => { const m = glyph('!', GOLD); m.scale.setScalar(0.7); m.position.set(x, this.gy(x, z) + 4.4, z); m.visible = false; this.group.add(m); return m; });
+    this.lampMarks = this.harbor.lamps.map((l) => { const m = glyph('!', GOLD); m.scale.setScalar(0.7); m.position.set(l.x, l.y + 1.1, l.z); m.visible = false; this.group.add(m); return m; });
     this.boards = {};
     for (const id of Object.keys(SHOPS)) {
       const p = this.harbor.places[id], b = new Builder();
@@ -268,8 +267,7 @@ export class Town {
     const s = G.s, q = this.g.quests;
     this.rev = q?.rev ?? -1;
     for (const id in this.boards) this.boards[id].m.visible = !s.open[id];
-    const lit = new Set(LAMPS.map((_, i) => (s.lamps[i] ? this.lampIdx[i] : -1)));
-    this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => lit.has(i));
+    this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
     for (const id in this.pickups) this.pickups[id].m.visible = !!q?.wants(id);
     this.lampMarks.forEach((m, i) => { m.visible = !!q?.lighting && !s.lamps[i]; });
     for (const id in this.npcs) {
@@ -306,7 +304,7 @@ export class Town {
       else out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 3.4 });
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible) out.push({ x: p.x, z: p.z, r: 1.9, pri: -1, label: `Pick up the ${p.d.name}`, act: () => { if (q.pickup(id)) { g.hud.toast(`Picked up: <b>${p.d.name}</b>`, 3); this.refresh(); } } }); }
-    if (q.lighting) LAMPS.forEach(([x, z], i) => { if (!s.lamps[i]) out.push({ x, z, r: 2.2, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, this.gy(x, z) + 3.6, z); this.refresh(); } } }); });
+    if (q.lighting) this.harbor.lamps.forEach(({ x, y, z }, i) => { if (!s.lamps[i]) out.push({ x, z, r: 2.8, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, y, z); this.refresh(); } } }); });
     return out;
   }
   interact() {
@@ -332,7 +330,7 @@ export class Town {
       if (n.mark) { n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1; n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05); }
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = MARK_Y + Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
-    this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.gy(LAMPS[i][0], LAMPS[i][1]) + 4.4 + Math.sin(t * 2.6 + i) * 0.1; });
+    this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.harbor.lamps[i].y + 1.1 + Math.sin(t * 2.6 + i) * 0.1; });
     if (!ashore) return;
 
     // ---- you ----

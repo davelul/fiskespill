@@ -254,7 +254,6 @@ const STRUCT = {
     for (const z of [-0.75, 0.55]) b.box(0, y + 0.2, z, deckW(s, st, z) * 2 + 0.2, 0.07, 0.34, shade(c.deck, 0.82));
     b.box(0, y + 0.22, 1.5, 0.7, 0.06, 0.5, shade(c.deck, 0.82));
     b.surf(0);
-    b.cyl(0.5, y, -0.15, 0.14, 0.17, 0.3, 0x8c9aa3, 7, { topColor: 0x4a6a80 }); // bailing bucket
     ropeCoil(b, -0.35, y, 1.05, 0.17);
     b.with(WOOD, () => {
       b.box(0.55, y + 0.02, -1.6, 0.5, 0.03, 0.3, 0x7a5a3a); // patch
@@ -265,7 +264,8 @@ const STRUCT = {
       stack: { x: 0, y: y, z: -1.6 }, bow: { x: 0, y: y + 0.25, z: 1.45 }, stern: { x: 0, y, z: -1.75 },
       holdPos: { x: -0.45, y, z: -0.2 }, rodPos: { x: 0.55, z: 0.1, side: 1 }, lightPos: { x: -0.6, y: s.free, z: -1.7 },
       sonarPos: { x: 0.62, y: s.free, z: -1.2 }, pole: { x: 0, y, z: 1.2 }, crew: [], seated: true,
-      floor: [{ x: 0.14, z: 0.98, w: 0.56, l: 0.5 }],   // where the catch lies once the bucket is full
+      bucket2: { x: 0.5, z: -0.15 },                     // a second fish bucket across the boat
+      floor: [{ x: 0.14, z: 0.98, w: 0.56, l: 0.5 }],   // where the catch lies once the buckets are full
     };
   },
 

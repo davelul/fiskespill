@@ -6,6 +6,7 @@ import { MAT } from '../render/materials.js';
 import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
 import { G, rollSpecies, rollWeight, addCatch, fishLevel, sizeClass } from './state.js';
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
+import { HARBOUR_R } from '../data/zones.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, rand, hashStr, TAU } from '../util.js';
@@ -165,7 +166,8 @@ export class Fishing {
           audio.play('plop');
           this.spot = g.world.hotspotAt(this.bob.x, this.bob.z);
           const night = g.weather.night > 0.6 ? st.nightBonus : 1;
-          const mult = st.bite * (this.spot ? 2.4 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1);
+          this.harbour = Math.hypot(this.bob.x, this.bob.z) < HARBOUR_R;
+          const mult = st.bite * (this.spot ? 2.4 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1) / (this.harbour ? 1.35 : 1);
           this.wait = rand(4.5, 10.5) / mult;
           this.nibbles = Math.random() < 0.55 ? (Math.random() < 0.3 ? 2 : 1) : 0;
           this.nibT = this.wait * rand(0.35, 0.6);
@@ -190,7 +192,7 @@ export class Fishing {
           g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7);
         }
         if (this.t >= this.wait) {
-          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0) });
+          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0) });
           if (!sp) { this.wait = this.t + 4; break; }
           this.hook = { sp, kg: rollWeight(sp) };
           this.state = 'bite'; this.t = 0;
@@ -227,6 +229,7 @@ export class Fishing {
           const res = addCatch(this.hook.sp, this.hook.kg);
           if (this.spot) g.world.useHotspot(this.spot);
           bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod' });
+          if (this.harbour && G.s.boat && !G.s.flags.tHarbourFish) { G.s.flags.tHarbourFish = true; bus.emit('hint', 'Harbour fish run small and fetch half price. The real fish are out past the pier head.'); }
           pl.poseOverride = 'cheer';
           this.state = 'cheer'; this.t = 0;
         }

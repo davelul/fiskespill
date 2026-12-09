@@ -324,7 +324,8 @@ function lampPost(b, ctx, x, y, z, h = 3.3) {
   b.cyl(x, y, z, 0.17, 0.12, 0.36, C.lampIron, 6, { noBottom: true });
   b.cyl(x, y + 0.36, z, 0.065, 0.05, h - 0.36, C.lampIron, 5, { noBottom: true });
   b.box(x, y + h, z, 0.36, 0.06, 0.36, C.lampIron);
-  b.box(x, y + h + 0.06, z, 0.26, 0.36, 0.26, 0x4c5550);   // dark glass; the flame is its own mesh, so a lamp can be out
+  b.box(x, y + h + 0.06, z, 0.26, 0.36, 0.26, 0x4c5550);   // dark glass; the lit panes are their own mesh, so a lamp can be out
+  for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.box(x + dx * 0.135, y + h + 0.06, z + dz * 0.135, 0.04, 0.36, 0.04, C.lampIron); // the frame round the glass
   b.cyl(x, y + h + 0.44, z, 0.3, 0, 0.24, C.lampIron, 4, { phase: PI / 4 });
   ctx.lamps.push(wp(b, x, y + h + 0.2, z));
 }
@@ -1092,8 +1093,9 @@ function mainPier(b, ctx) {
   barrel(b, x1 - 0.6, y, 37.5, 0.34, 0.9, 0x2f7fb8); ropeCoil(b, x1 - 0.7, y, 47.3, 0.32); crate(b, x0 + 0.65, y, 47.5, 0.65, 0x4f8fc0);
   lobsterPot(b, x0 + 0.7, y, 54.5, HP); lobsterPot(b, x0 + 0.7, y, 55.4, HP + 0.2);
   // pier head: cargo, bench, net heap, beacon, flag
-  crate(b, hx0 + 1.0, y, hz0 + 1.6, 0.85); crate(b, hx0 + 1.95, y, hz0 + 1.5, 0.7, 0x9a7a4a); crate(b, hx0 + 1.3, y + 0.68, hz0 + 1.6, 0.6, 0xc49a5a); barrel(b, hx0 + 0.8, y, hz0 + 2.7);
-  fishCrate(b, hx0 + 2.9, y, hz0 + 1.3, 3); fishCrate(b, hx0 + 2.95, y + 0.36, hz0 + 1.35, 0);
+  // (set back from the edge, so the way round the bench to the corner lamp stays open)
+  crate(b, hx0 + 1.0, y, hz0 + 2.5, 0.85); crate(b, hx0 + 1.95, y, hz0 + 2.4, 0.7, 0x9a7a4a); crate(b, hx0 + 1.3, y + 0.68, hz0 + 2.5, 0.6, 0xc49a5a); barrel(b, hx0 + 0.8, y, hz0 + 3.6);
+  fishCrate(b, hx0 + 2.9, y, hz0 + 2.2, 3); fishCrate(b, hx0 + 2.95, y + 0.36, hz0 + 2.25, 0);
   bench(b, x0 - 1.3, y, hz0 + 0.75, 0, 0xc4573a);
   b.sphere(hx0 + 1.4, y + 0.2, z1 - 3.4, 0.9, C.net, 6, 0.32, 0.7, { rings: 3, botColor: C.net2 });
   for (let i = 0; i < 6; i++) b.sphere(hx0 + 0.9 + (i % 3) * 0.45, y + 0.42 + (i % 2) * 0.08, z1 - 3.7 + (i % 2) * 0.5, 0.12, i % 2 ? 0xe8782e : 0xf2c230, 4);
@@ -1231,7 +1233,7 @@ export function buildHarbor() {
   planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
   roundTree(b, 30.2, QY, 4.5, 0.75, 2);
   // street lamps
-  for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [44.5, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54], [-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
+  for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [42.8, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54], [-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
   for (const c of [12, 22, 32.5, 43]) { lampPost(b, ctx, c, T2, -5, 3.0); lampPost(b, ctx, -5, T2, c, 3.0); }
   // bunting
   bunting(b, [13.2, QY + 3.7, 13.2], [20, QY + 3.7, 12.9]); bunting(b, [13.2, QY + 3.7, 13.2], [12.9, QY + 3.7, 20]);
@@ -1428,6 +1430,8 @@ export function buildHarbor() {
   // ------------------------------------------------------------------------
   function update(dt, t, env = {}) {
     const sea = env.sea, night = env.night ?? 0, windDir = env.windDir ?? 0.6, wind = env.wind ?? 0.3;
+    const dusk = night > 0.2;
+    for (let i = 0; i < flames.length; i++) flames[i].visible = flameOn[i] && dusk;
     const wx = Math.sin(windDir), wz = Math.cos(windDir);
 
     for (const p of people) {
@@ -1531,14 +1535,19 @@ export function buildHarbor() {
     { x: PIER.hx0 + 0.55, y: QY + 2.75, z: PIER.z1 - 1.4, color: 0x8dffb0, range: 6, power: 0.6 }, // pier-head beacon
     { x: r2(ctx.beamAt.x), y: r2(ctx.beamAt.y), z: r2(ctx.beamAt.z), color: 0xffe9a0, range: 20, power: 1.1 }, // lighthouse lantern
   );
-  // the flames in the street lamps: one small mesh each, so a lamp can stand dark
-  const flameGeo = new THREE.BoxGeometry(0.28, 0.38, 0.28);
-  const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y + 0.05, p.z); m.castShadow = false; group.add(m); return m; });
+  // the lit panes of the street lamps: one small mesh each, so a lamp can stand dark (and they burn only after dusk)
+  const fl = new Builder();
+  fl.layer('glow');
+  fl.box(0, -0.135, 0, 0.264, 0.2, 0.264, 0xffd98a);          // brightest low down, round the wick
+  fl.box(0, 0.065, 0, 0.264, 0.15, 0.264, 0xffbf5e);
+  const flameGeo = fl.build({ castShadow: false }).children[0].geometry;
+  const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y, p.z); m.castShadow = false; group.add(m); return m; });
+  const flameOn = flames.map(() => true);
   const lights = [];
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
   function setStage(n = 9, lit = null) {
     lights.length = 0;
-    lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flames[i].visible = on; if (on) lights.push(l); });
+    lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });
     for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
     for (const p of people) p.ch.group.visible = p.st <= n;
     puffs.forEach((s, i) => { s.m.visible = n >= 1 || i < 4; });

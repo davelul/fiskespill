@@ -42,7 +42,7 @@ built for desktop with keyboard and mouse.
 | `F` | Leave the helm and walk the deck / take the helm again |
 | `2` | Harpoon (hold `Space` to charge, release to fire) |
 | `N` | Put the net out / haul it in |
-| `E` | Talk to people, open shop doors, pick things up, board your boat, dock at the pier |
+| `E` | Talk to people, open shop doors, pick things up, board your boat; near the harbour, bring her in alongside |
 | `Space` / `E` / click | Next line in a conversation (`Esc` skips it) |
 | `R` | Put the rod away when fishing from the pier |
 | `J` | Fishing journal |
@@ -110,7 +110,9 @@ host leaves, the crew is dissolved and everybody carries on alone.
   minimap and fishing meters that stay sharp on any screen.
 - **A story told in quests** (`src/data/story.js`, `src/game/quests.js`): the
   first chapter, *Empty Nets*, is seven quests long. Talk to the townsfolk,
-  fish for supper from the pier, patch up a dinghy, and light the quay lamps.
+  fish for supper from the pier, patch up a dinghy, and light every lamp in town.
+  The harbour has only small, half-price fish left since the storm; the real
+  fish (and the ones Nell and Amos ask for) are out past the pier head.
   A tracker and a marker on the minimap show where to go next.
 - **Harbour town on foot**: walk the quays, piers, streets and the hill, and
   step up to each door: fish market, shipyard, tackle shop, tavern and
