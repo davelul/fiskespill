@@ -2,7 +2,7 @@
 // short list of steps; the people in town start and finish them.
 
 import { G, saveGame } from './state.js';
-import { QUESTS, QUEST_BY_ID, NPCS, LAMPS, SHOPS, STORY_END } from '../data/story.js';
+import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, LAMPS, SHOPS, STORY_END } from '../data/story.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
@@ -42,6 +42,15 @@ export class Quests {
     return this.next?.giver ?? null;
   }
 
+  // Places the current step sends you to that are not people: things to pick up, lamps to light.
+  points() {
+    const st = this.step, s = G.s, out = [];
+    if (!st) return out;
+    if (st.type === 'fetch') { for (const id of st.items) { const p = this.g.town.pickups[id]; if (p && !s.quest.got[id]) out.push(p); } }
+    else if (st.type === 'lamps') LAMPS.forEach(([x, z], i) => { if (!s.lamps[i]) out.push({ x, z }); });
+    return out;
+  }
+
   // The lines for the tracker in the corner: { title, text, n, of }
   objective() {
     const s = G.s, q = this.q, st = this.step;
@@ -54,7 +63,12 @@ export class Quests {
     const o = { title: q.title, text: st.text };
     if (st.type === 'catch') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'deliver') { o.n = Math.min(s.hold.length, st.n); o.of = st.n; }
-    else if (st.type === 'fetch') { o.n = st.items.filter((id) => s.quest.got[id]).length; o.of = st.items.length; }
+    else if (st.type === 'fetch') {
+      const left = st.items.filter((id) => !s.quest.got[id]);
+      o.n = st.items.length - left.length; o.of = st.items.length;
+      // down to the last one or two: say where they are
+      if (left.length && left.length <= 2) o.text = 'Still missing: ' + left.map((id) => PICKUPS[id].hint).join(', and ');
+    }
     else if (st.type === 'kinds') { o.n = Object.keys(s.quest.got).length; o.of = st.n; }
     else if (st.type === 'lamps') { o.n = LAMPS.filter((_, i) => s.lamps[i]).length; o.of = LAMPS.length; }
     return o;

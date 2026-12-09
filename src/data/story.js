@@ -74,10 +74,10 @@ export const NPCS = {
 
 // Things lying about town that a quest sends you to pick up.
 export const PICKUPS = {
-  plank1: { kind: 'plank', name: 'storm-tossed plank', at: [9.6, 50.2] },
-  plank2: { kind: 'plank', name: 'loose plank', at: [8.6, 3.2] },
-  plank3: { kind: 'plank', name: 'driftwood plank', at: [30.6, 10.2] },
-  tar: { kind: 'tar', name: 'bucket of tar', at: [44.0, 9.4] },
+  plank1: { kind: 'plank', name: 'storm-tossed plank', at: [12.0, 51.8], hint: 'a plank by the net racks on the west quay' },
+  plank2: { kind: 'plank', name: 'loose plank', at: [8.6, 3.2], hint: 'a plank by the fountain' },
+  plank3: { kind: 'plank', name: 'driftwood plank', at: [30.6, 10.2], hint: 'a plank on the quay by the harbour office' },
+  tar: { kind: 'tar', name: 'bucket of tar', at: [41.4, 10.4], hint: 'the tar by the timber stack at the shipyard' },
 };
 
 // The quay lamps Amos asks you to light.

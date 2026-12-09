@@ -11,7 +11,7 @@ import { buildRod } from '../models/boatparts.js';
 import { G } from '../game/state.js';
 import { NPCS, PICKUPS, LAMPS, SHOPS } from '../data/story.js';
 import { audio } from '../audio/audio.js';
-import { clamp, damp, angDiff } from '../util.js';
+import { clamp, damp, angDiff, shade } from '../util.js';
 
 const CELL = 0.4, X0 = -62, Z0 = -62, N = 340;           // the walk grid covers the whole island and its piers
 const STEP = 0.55;                                        // tallest step a person takes without a stair
@@ -21,6 +21,8 @@ const SCREEN_UP = [-Math.SQRT1_2, -Math.SQRT1_2], SCREEN_RIGHT = [Math.SQRT1_2, 
 const BERTH = { x: 41.5, z: 56 };                         // where you step on and off your boat
 const ARRIVE = { x: 38.9, z: 11.4, face: -2.4 };           // where the mail boat leaves you
 const GOLD = 0xffcf5c;
+const MARK_Y = 1.35;                                       // how high the marker floats over a thing to pick up
+const MARK_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
 
 const ci = (v, o) => Math.floor((v - o) / CELL);
 
@@ -121,11 +123,16 @@ export class Town {
       const at = this.snap(d.at[0], d.at[1]), b = new Builder();
       if (d.kind === 'plank') { b.push().rotY(id.charCodeAt(5) * 1.3); b.box(0, 0.02, 0, 1.7, 0.07, 0.24, 0xc9a66b); b.box(0.1, 0.09, 0.05, 1.5, 0.06, 0.22, 0xb5925a); b.pop(); }
       else { b.cyl(0, 0, 0, 0.2, 0.25, 0.36, 0x3a3f45, 7, { topColor: 0x14161a }); b.beam([-0.24, 0.34, 0], [0, 0.56, 0], 0.018, 0x8a8f96, 3); b.beam([0.24, 0.34, 0], [0, 0.56, 0], 0.018, 0x8a8f96, 3); }
-      b.layer('glow').box(0, 1.15, 0, 0.16, 0.16, 0.16, GOLD);
       const m = b.build();
       m.position.set(at.x, this.gy(at.x, at.z), at.z); m.visible = false;
+      // a gold marker that turns above it and shows through walls, so nothing is ever lost behind a house
+      const mb = new Builder();
+      mb.cyl(0, 0, 0, 0.012, 0.21, 0.27, shade(GOLD, 0.78), 4); mb.cyl(0, 0.27, 0, 0.21, 0.012, 0.27, GOLD, 4);
+      const mark = mb.mesh(MARK_MAT, false);
+      mark.renderOrder = 10; mark.position.y = MARK_Y;
+      m.add(mark);
       this.group.add(m);
-      this.pickups[id] = { id, d, m, x: at.x, z: at.z, spark: m.children.find((c) => c.name === 'glow') };
+      this.pickups[id] = { id, d, m, x: at.x, z: at.z, spark: mark };
     }
     // each quest lamp is one of the harbour's street lamps
     this.lampIdx = LAMPS.map(([x, z]) => { let best = -1, bd = 9; this.harbor.lamps.forEach((l, i) => { const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; best = i; } }); return best; });
@@ -300,7 +307,7 @@ export class Town {
       n.ch.animate(dt, talking ? (this.speaker === id ? 'idle' : 'idle') : n.pose);
       if (n.mark) { n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1; n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05); }
     }
-    for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
+    for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = MARK_Y + Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
     this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.gy(LAMPS[i][0], LAMPS[i][1]) + 4.4 + Math.sin(t * 2.6 + i) * 0.1; });
     if (!ashore) return;
 

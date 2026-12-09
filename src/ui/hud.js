@@ -429,6 +429,16 @@ export class Hud {
       // on foot: the person the story is waiting on, and your boat
       const tg = g.quests.target(), n = tg ? g.town.npcs[tg] : null;
       if (g.ship.group.visible) { const [bx, by] = P(g.ship.x, g.ship.z); disc(c, bx, by, 4.5, 'rgba(6,13,24,0.85)'); disc(c, bx, by, 3.2, '#ffffff'); }
+      // things to pick up and lamps to light: a gold dot each, or one pointer on the rim to the nearest
+      const pts = g.quests.points();
+      let far = null, farD = 1e9, seen = 0;
+      for (const p of pts) {
+        const [x, y] = P(p.x, p.z), dd = Math.hypot(x - C, y - C);
+        if (dd > C - 10) { if (dd < farD) { farD = dd; far = [x, y]; } continue; }
+        seen++;
+        disc(c, x, y, 4.5 + pulse * 2.5, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 4.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, 3.1, '#ffcf5c');
+      }
+      if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
       if (n) {
         let [x, y] = P(n.x, n.z);
         const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
