@@ -271,7 +271,7 @@ export class Town {
     for (const id in this.boards) this.boards[id].m.visible = !s.open[id];
     this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
     for (const id in this.pickups) this.pickups[id].m.visible = !!q?.wants(id);
-    this.lampMarks.forEach((m, i) => { m.visible = !!q?.lighting && !s.lamps[i]; });
+    this.lampMarks.forEach((m, i) => { m.visible = !!q?.lighting && this.harbor.lamps[i].quest && !s.lamps[i]; });
     for (const id in this.npcs) {
       const n = this.npcs[id], mk = q?.marker(id), key = mk ? (mk.ch === '?' && !mk.ready ? '?w' : mk.ch) : null;
       for (const k in n.marks) n.marks[k].visible = k === key;
@@ -306,7 +306,7 @@ export class Town {
       else out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 3.4 });
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible) out.push({ x: p.x, z: p.z, r: 1.9, pri: -1, label: `Pick up the ${p.d.name}`, act: () => { if (q.pickup(id)) { g.hud.toast(`Picked up: <b>${p.d.name}</b>`, 3); this.refresh(); } } }); }
-    if (q.lighting) this.harbor.lamps.forEach(({ x, y, z }, i) => { if (!s.lamps[i]) out.push({ x, z, r: 2.8, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, y, z); this.refresh(); } } }); });
+    if (q.lighting) this.harbor.lamps.forEach(({ x, y, z, quest }, i) => { if (quest && !s.lamps[i]) out.push({ x, z, r: 2.8, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, y, z); this.refresh(); } } }); });
     return out;
   }
   interact() {

@@ -79,11 +79,12 @@ away. The story ends with a choice: kill it or let it sleep.
   `HARBOUR_FISH` bite (`src/data/fish.js`). They bite more slowly and fetch half price. Everything else in
   zone 1 is out past the pier head. Nell (quest 5) and Amos (quest 7) want fish from open water
   (`sea: true` on a deliver step).
-- Lamps Before Dark: light **every** street lamp in town (30). The lamp panes glow warm from dusk.
+- Lamps Before Dark: light the 10 quay lamps round the basin (`quest: true` in `harbor.lamps`; the owner found all 30 too many). The lamp panes glow warm from dusk.
+- Every shop has a painted name board on its front (`shopSign` in `src/models/harbor.js`) and a coloured badge with its icon on the minimap (`SHOP_BADGES` in `src/ui/hud.js`), grey while closed.
 - The catch is visible on board: buckets (two in the dinghy), baskets, crates, and the open hatch on the
   bigger ships (`src/models/catchpile.js`).
 
-The owner has not yet confirmed the last round of fixes in play (docking, harbour fish, 30 lamps, lamp
+The owner has not yet confirmed the last round of fixes in play (docking, harbour fish, quay lamps, lamp
 glow, buckets). Ask how they feel before building on them.
 
 **Known limitations (told to the owner):**
