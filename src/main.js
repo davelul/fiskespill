@@ -476,7 +476,7 @@ class Game {
     const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
     sea.amp = damp(sea.amp, ampT, 0.45, dt);
     sea.chop = lerp(0.75, 1, smoothstep(40, 200, distHome));     // the harbour is sheltered, never still
-    sea.setWind(weather.windDir);
+    sea.setWind(weather.windDir, weather.windTarget);
     sea.setPalette(zonePalette(info), 1 - Math.exp(-dt * 1.5));
     sea.update(dt);
 
@@ -542,6 +542,7 @@ class Game {
     if (draw) {
       this._lights();
       this.gfx.updateCamera();
+      sea.updateWake(this.gfx.renderer);
       this.gfx.render(this.time);
     }
 
