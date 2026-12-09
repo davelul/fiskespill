@@ -1,7 +1,7 @@
 // Fiskespill – WebAudio sound engine.
 // Ambience, music and a full set of one-shots are procedural: oscillators, noise buffers, filters, envelopes,
-// a generated-impulse convolver reverb and a compressor + soft clipper on the master. The one-shots also have
-// recorded-style takes in assets/sfx, which replace the synth voices as they load (see "recorded one-shots").
+// a generated-impulse convolver reverb and a compressor + soft clipper on the master. On top of that come
+// recorded-style clips, which take over as they load: every one-shot (assets/sfx) and the sea and rain (assets/amb).
 //
 //   voice -> per-sound gain -> bus (sfx | music | ambience) -> master -> compressor -> soft clip -> out
 //                           -> wet send (mirrors bus volume) -> reverb ----^
@@ -29,6 +29,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const lerp = (r, k) => r[0] + (r[1] - r[0]) * k;
+const step = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };   // smoothstep
 const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
 let warned = false;         // audio must never break the game loop: report the first failure once, then stay quiet
 const fail = (e) => { if (!warned && typeof console !== 'undefined') { warned = true; console.warn('[audio]', e); } };
@@ -450,7 +451,7 @@ def('_buoy', 0.5, 0.6, (S) => { const f = rand(300, 340); tone(S, { f, d: 2.2, v
 // take at the loudness of the synth voice it replaces.
 const REC = {
   click: 0.55, hover: 0.1, open: 0.18, close: 0.17, buy: 0.42, coin: 0.32, sell: 0.3, error: 0.24, equip: 0.14,
-  quest: 0.12, levelup: 0.24, unlock: 0.24, cast: 0.14, plop: 0.13, nibble: 0.09, bite: 0.34, hook: 0.22, reel: 0.06,
+  quest: 0.12, levelup: 0.24, unlock: 0.24, cast: 0.14, plop: 0.3, nibble: 0.09, bite: 0.34, hook: 0.22, reel: 0.06,
   strain: 0.15, snap: 0.54, escape: 0.61, splash: 0.22, bigsplash: 0.25, qte_ok: 0.12, qte_fail: 0.62, winch: 0.11, net: 0.17,
   catch0: 0.32, catch1: 0.13, catch2: 0.35, catch3: 0.36, catch4: 0.48, catch5: 0.82, newspecies: 0.1, record: 0.15, thud: 0.42,
   crunch: 0.22, creak: 0.07, spray: 0.16, horn: 0.31, bell: 0.3, gull: 0.23, thunder: 0.47, harpoon: 0.24, hit: 0.2,
@@ -458,19 +459,47 @@ const REC = {
 };
 const bank = {};            // name -> AudioBuffer
 let recOn = true, recAsked = null;
+// Recorded ambience beds: seamless loops in assets/amb for the sea (calm lapping, open-sea swell, rough water) and
+// for rain. They take over from the synthesised sea and rain once all four have loaded. Each file carries a little
+// of the loop repeated at both ends, so the loop points sit inside the audio whatever a decoder trims off; the
+// number is the loop length in seconds. Every bed plays twice, at two speeds and panned apart, so the water never
+// lines up with itself and the loop is not heard as one.
+const BEDS = { sea_calm: 7.9, sea_open: 7.9, sea_rough: 7.9, rain: 7.9 };
+const beds = {};            // name -> AudioBuffer
+function startBeds() {
+  if (!ctx || !A || A.bed) return;
+  for (const n in BEDS) if (!beds[n]) return;
+  A.bed = {};
+  for (const n in BEDS) {
+    const g = G(0); g.connect(ambBus); A.bed[n] = g;
+    for (const [rate, pan] of [[1, -0.55], [0.88, 0.55]]) {
+      const src = ctx.createBufferSource(), v = G(0.7);
+      src.buffer = beds[n]; src.loop = true; src.loopStart = 0.15; src.loopEnd = 0.15 + BEDS[n];
+      src.playbackRate.value = rate;
+      let tail = chain(src, v);
+      if (ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = pan; tail = chain(v, pn); }
+      tail.connect(g);
+      src.start(0, 0.15 + rand(BEDS[n]));
+    }
+  }
+  ambDirty = true;
+}
 function loadBank() {
   if (recAsked) return recAsked;
   if (!ctx || typeof fetch !== 'function' || typeof document === 'undefined') return Promise.resolve();
-  const c = ctx, names = Object.keys(REC), base = new URL('assets/sfx/', document.baseURI);   // not in the versioned folder
+  const c = ctx, root = new URL('assets/', document.baseURI);                                  // not in the versioned folder
   const meta = document.querySelector('meta[name="build"]'), v = meta && meta.content ? '?v=' + meta.content : '';
+  const jobs = [];                                                                               // the beds first: they are heard at once
+  for (const n in BEDS) jobs.push(['amb/' + n, (buf) => { beds[n] = buf; startBeds(); }]);
+  for (const n in REC) jobs.push(['sfx/' + n, (buf) => { bank[n] = buf; }]);
   let i = 0;
   const one = () => {
-    if (i >= names.length) return Promise.resolve();
-    const n = names[i++];
-    return fetch(new URL(n + '.mp3' + v, base))
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('sfx ' + r.status))))
+    if (i >= jobs.length) return Promise.resolve();
+    const [path, keep] = jobs[i++];
+    return fetch(new URL(path + '.mp3' + v, root))
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('audio ' + r.status))))
       .then((b) => new Promise((ok, no) => { c.decodeAudioData(b, ok, no); }))
-      .then((buf) => { bank[n] = buf; }, () => { /* keep the synth voice for this one */ })
+      .then(keep, () => { /* keep the synth voice for this one */ })
       .then(one);
   };
   return (recAsked = Promise.all([one(), one(), one(), one(), one(), one()]));
@@ -576,14 +605,23 @@ function buildAmbience() {
 function applyAmbience() {
   const now = ctx.currentTime, set = (p, v, tc = 0.3) => p.setTargetAtTime(v, now, tc);
   const s = amb.sea, w = amb.wind, r = amb.rain, h = amb.harbor;
-  set(A.seaBody.gain, 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
-  set(A.wash.gain, 0.09 * Math.pow(s, 0.85) + 0.08 * s * s); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
+  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded sea and rain, or the synthesised ones
+  set(A.seaBody.gain, syn * 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
+  set(A.wash.gain, syn * (0.09 * Math.pow(s, 0.85) + 0.08 * s * s)); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
+  if (A.bed) {
+    // the game keeps the sea at 0.25 or more: 0.25 is flat calm at the quay, 1 a storm
+    const t = clamp((s - 0.25) / 0.75, 0, 1), on = bed * clamp(s / 0.25, 0, 1);
+    set(A.bed.sea_calm.gain, on * 0.32 * (1 - step(0.1, 0.5, t)), 0.8);
+    set(A.bed.sea_open.gain, on * 0.7 * step(0.05, 0.4, t) * (1 - 0.6 * step(0.6, 1, t)), 0.8);
+    set(A.bed.sea_rough.gain, on * 1.0 * step(0.45, 1, t), 0.8);
+    set(A.bed.rain.gain, bed * 0.8 * r, 0.6);
+  }
   set(A.sw1.frequency, 0.09 + 0.08 * s); set(A.sw2.frequency, 0.14 + 0.12 * s);
   const wl = 0.2 * Math.pow(w, 0.85), hl = 0.5 * Math.pow(w, 2.5);
   set(A.wind.gain, wl); set(A.gustA.gain, wl * (0.3 + 0.4 * w)); set(A.windBP.frequency, 280 + 700 * w); set(A.windBP.Q, 1.2 + 2.5 * w);
   set(A.whis.gain, hl); set(A.gustW.gain, hl * 0.8); set(A.whisBP.frequency, 700 + 1500 * w); set(A.gustF.gain, 60 + 320 * w);
   set(A.g1.frequency, 0.1 + 0.2 * w); set(A.g2.frequency, 0.23 + 0.5 * w);
-  set(A.rainHiss.gain, 0.08 * r); set(A.rainPat.gain, 0.2 * r); set(A.rainHP.frequency, 6000 - 2500 * r);
+  set(A.rainHiss.gain, syn * 0.08 * r); set(A.rainPat.gain, syn * 0.2 * r); set(A.rainHP.frequency, 6000 - 2500 * r);
   const e = ENG[Math.round(clamp(amb.engineType, 0, 3))], thr = amb.engine;
   if (!e) set(A.eng.gain, 0);
   else {
@@ -790,7 +828,7 @@ export const audio = {
     set(ambBus, vol.ambience); set(ambSend, vol.ambience);
   },
   // 'recorded' (default): the takes in assets/sfx. 'synth': the original synthesised voices.
-  setSoundSet(name) { recOn = name !== 'synth'; },
+  setSoundSet(name) { recOn = name !== 'synth'; ambDirty = true; },
   loadSamples() { try { return loadBank(); } catch (e) { fail(e); return Promise.resolve(); } },
   play(name, opts) { try { play(name, opts); } catch (e) { fail(e); } },
   setAmbience(p) {

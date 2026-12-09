@@ -2,8 +2,9 @@
 
 A deep sea fishing adventure for the browser. Real 3D rendered as crisp,
 high-resolution pixel art from a 45° isometric camera. Every model and texture
-is generated in code, and so are the music and the ambience; the sound effects
-are short recorded-style clips with a synthesised set to fall back on.
+is generated in code, and so are the music, the wind and the engines; the sound
+effects, the sea and the rain are recorded-style clips with a synthesised set to
+fall back on.
 
 You start with a leaky dinghy and a bamboo pole in Saltwhistle Harbour. Catch
 fish, sell them, and work your way out through nine seas to the Abyssal Maw.
@@ -117,4 +118,5 @@ tools/viewer.html         model viewer used during development
 vendor/                   three.js (MIT), PeerJS (MIT)
 assets/fonts/             Nunito and Bree Serif (SIL Open Font License)
 assets/sfx/               the 54 sound effects (see the README there)
+assets/amb/               looping sea and rain
 ```
