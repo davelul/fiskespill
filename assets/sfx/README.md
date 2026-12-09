@@ -11,7 +11,13 @@ The game loads them after the first click and uses the synthesised voice for any
 is missing or still loading. "Sound set" in the pause menu switches between the two.
 
 `assets/amb/` holds the looping beds made the same way: calm water, open-sea swell,
-rough water, rain, and a soft and a strong wind. Each is a seamless loop (its tail cross-faded into its head)
+rough water, rain, a soft and a strong wind, the three engines, night insects
+and the deep. Each is a seamless loop (its tail cross-faded into its head)
 with a little of the loop repeated at both ends of the file; `BEDS` in `audio.js`
 gives the loop length. The engine cross-fades the three sea loops by wave height and the two wind loops by
-wind strength.
+wind strength, and runs the engine loop faster as the throttle opens.
+
+`assets/music/` holds one instrumental track per region, generated with Higgsfield's
+music model. A track is fetched when its region first comes up, plays through, leaves
+the sea to itself for a while and comes round again; `TRACKS` in `audio.js` gives the
+playback gains.

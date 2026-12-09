@@ -1,7 +1,8 @@
 // Fiskespill – WebAudio sound engine.
 // Ambience, music and a full set of one-shots are procedural: oscillators, noise buffers, filters, envelopes,
 // a generated-impulse convolver reverb and a compressor + soft clipper on the master. On top of that come
-// recorded-style clips, which take over as they load: every one-shot (assets/sfx) and the sea, rain and wind (assets/amb).
+// recorded-style clips, which take over as they load: every one-shot (assets/sfx), the ambience (assets/amb) and
+// the music (assets/music).
 //
 //   voice -> per-sound gain -> bus (sfx | music | ambience) -> master -> compressor -> soft clip -> out
 //                           -> wet send (mirrors bus volume) -> reverb ----^
@@ -13,7 +14,7 @@ const MAX_SOUNDS = 24;      // simultaneous one-shots before new ones are droppe
 const MIN_GAP = 0.015;      // identical sounds closer than this (seconds) are merged
 
 let ctx = null, injected = false;
-let master, sfxBus, musBus, ambBus, sfxSend, musSend, ambSend, musFade, whiteBuf, brownBuf;
+let master, sfxBus, musBus, ambBus, sfxSend, musSend, ambSend, musFade, musDry, whiteBuf, brownBuf;
 let A = null;               // ambience node graph
 const waves = {};           // custom PeriodicWaves: soft, warm, choir
 const vol = { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.7 };
@@ -459,37 +460,46 @@ const REC = {
 };
 const bank = {};            // name -> AudioBuffer
 let recOn = true, recAsked = null;
-// Recorded ambience beds: seamless loops in assets/amb for the sea (calm lapping, open-sea swell, rough water) and
-// for rain and wind (soft, strong). They take over from the synthesised sea, rain, wind and harbour murmur once all
-// have loaded. Each file carries a little of the loop repeated at both ends, so the loop points sit inside the
-// audio whatever a decoder trims off; the
-// number is the loop length in seconds. Every bed plays twice, at two speeds and panned apart, so the water never
-// lines up with itself and the loop is not heard as one.
-const BEDS = { sea_calm: 7.9, sea_open: 7.9, sea_rough: 7.9, rain: 7.9, wind_soft: 7.9, wind_strong: 7.9 };
+// Recorded ambience beds: seamless loops in assets/amb for the sea (calm lapping, open-sea swell, rough water), rain,
+// wind (soft, strong), the three engines, the night insects and the deep. They take over from the synthesised
+// ambience once all have loaded. Each file carries a little of the loop repeated at both ends, so the loop points
+// sit inside the audio whatever a decoder trims off. Per bed: the loop length in seconds, and how many copies play.
+// Two copies run at two speeds and are panned apart, so the water never lines up with itself and the loop is not
+// heard as one; an engine is a single copy whose speed follows the throttle.
+const BEDS = {
+  sea_calm: [7.9, 2], sea_open: [7.9, 2], sea_rough: [7.9, 2], rain: [7.9, 2], wind_soft: [7.9, 2], wind_strong: [7.9, 2],
+  eng1: [4.8, 1], eng2: [4.4, 1], eng3: [7.9, 1], night: [7.9, 2], deep: [7.9, 2],
+};
 const beds = {};            // name -> AudioBuffer
 function startBeds() {
   if (!ctx || !A || A.bed) return;
   for (const n in BEDS) if (!beds[n]) return;
-  A.bed = {};
+  A.bed = {}; A.bedSrc = {};
   for (const n in BEDS) {
-    const g = G(0); g.connect(ambBus); A.bed[n] = g;
-    for (const [rate, pan] of [[1, -0.55], [0.88, 0.55]]) {
-      const src = ctx.createBufferSource(), v = G(0.7);
-      src.buffer = beds[n]; src.loop = true; src.loopStart = 0.15; src.loopEnd = 0.15 + BEDS[n];
+    const g = G(0), [len, copies] = BEDS[n]; g.connect(ambBus); A.bed[n] = g; A.bedSrc[n] = [];
+    for (const [rate, pan] of copies > 1 ? [[1, -0.55], [0.88, 0.55]] : [[1, 0]]) {
+      const src = ctx.createBufferSource(), v = G(copies > 1 ? 0.7 : 1);
+      src.buffer = beds[n]; src.loop = true; src.loopStart = 0.15; src.loopEnd = 0.15 + len;
       src.playbackRate.value = rate;
       let tail = chain(src, v);
-      if (ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = pan; tail = chain(v, pn); }
+      if (pan && ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = pan; tail = chain(v, pn); }
       tail.connect(g);
-      src.start(0, 0.15 + rand(BEDS[n]));
+      src.start(0, 0.15 + rand(len));
+      A.bedSrc[n].push(src);
     }
   }
   ambDirty = true;
 }
+function fetchAudio(path) {       // assets/<path>.mp3 -> AudioBuffer. Assets are not in the versioned folder.
+  if (!ctx || typeof fetch !== 'function' || typeof document === 'undefined') return Promise.reject(new Error('no audio files here'));
+  const c = ctx, meta = document.querySelector('meta[name="build"]'), v = meta && meta.content ? '?v=' + meta.content : '';
+  return fetch(new URL('assets/' + path + '.mp3' + v, document.baseURI))
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('audio ' + r.status))))
+    .then((b) => new Promise((ok, no) => { c.decodeAudioData(b, ok, no); }));
+}
 function loadBank() {
   if (recAsked) return recAsked;
   if (!ctx || typeof fetch !== 'function' || typeof document === 'undefined') return Promise.resolve();
-  const c = ctx, root = new URL('assets/', document.baseURI);                                  // not in the versioned folder
-  const meta = document.querySelector('meta[name="build"]'), v = meta && meta.content ? '?v=' + meta.content : '';
   const jobs = [];                                                                               // the beds first: they are heard at once
   for (const n in BEDS) jobs.push(['amb/' + n, (buf) => { beds[n] = buf; startBeds(); }]);
   for (const n in REC) jobs.push(['sfx/' + n, (buf) => { bank[n] = buf; }]);
@@ -497,11 +507,7 @@ function loadBank() {
   const one = () => {
     if (i >= jobs.length) return Promise.resolve();
     const [path, keep] = jobs[i++];
-    return fetch(new URL(path + '.mp3' + v, root))
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('audio ' + r.status))))
-      .then((b) => new Promise((ok, no) => { c.decodeAudioData(b, ok, no); }))
-      .then(keep, () => { /* keep the synth voice for this one */ })
-      .then(one);
+    return fetchAudio(path).then(keep, () => { /* keep the synth voice for this one */ }).then(one);
   };
   return (recAsked = Promise.all([one(), one(), one(), one(), one(), one()]));
 }
@@ -606,7 +612,7 @@ function buildAmbience() {
 function applyAmbience() {
   const now = ctx.currentTime, set = (p, v, tc = 0.3) => p.setTargetAtTime(v, now, tc);
   const s = amb.sea, w = amb.wind, r = amb.rain, h = amb.harbor;
-  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded sea, rain and wind, or the synthesised ones
+  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded ambience, or the synthesised one
   set(A.seaBody.gain, syn * 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
   set(A.wash.gain, syn * (0.09 * Math.pow(s, 0.85) + 0.08 * s * s)); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
   if (A.bed) {
@@ -626,7 +632,7 @@ function applyAmbience() {
   set(A.g1.frequency, 0.1 + 0.2 * w); set(A.g2.frequency, 0.23 + 0.5 * w);
   set(A.rainHiss.gain, syn * 0.08 * r); set(A.rainPat.gain, syn * 0.2 * r); set(A.rainHP.frequency, 6000 - 2500 * r);
   const e = ENG[Math.round(clamp(amb.engineType, 0, 3))], thr = amb.engine;
-  if (!e) set(A.eng.gain, 0);
+  if (!e || bed) set(A.eng.gain, 0);
   else {
     const f = lerp(e.f, thr);
     set(A.eSaw.frequency, f, 0.15); set(A.eSq.frequency, f * 2, 0.15); set(A.eLP.frequency, lerp(e.lp, thr));
@@ -634,8 +640,18 @@ function applyAmbience() {
     set(A.eWhG.gain, e.wh * (0.3 + 0.7 * thr)); set(A.eWh.frequency, 500 + 800 * thr);
     set(A.eng.gain, e.lvl * (0.2 + 0.8 * thr));
   }
-  set(A.harb.gain, syn * 0.12 * h); set(A.deep.gain, 0.13 * amb.deep);
-  set(A.night.gain, 0.012 * amb.night * Math.min(1, h * 2.5), 0.8);
+  set(A.harb.gain, syn * 0.12 * h); set(A.deep.gain, syn * 0.13 * amb.deep);
+  set(A.night.gain, syn * 0.012 * amb.night * Math.min(1, h * 2.5), 0.8);
+  if (A.bed) {
+    const et = Math.round(clamp(amb.engineType, 0, 3));
+    for (let i = 1; i <= 3; i++) {
+      const on = bed && i === et ? 1 : 0;
+      set(A.bed['eng' + i].gain, on * 0.5 * (0.2 + 0.8 * thr), 0.2);
+      if (on) set(A.bedSrc['eng' + i][0].playbackRate, 0.8 + 0.5 * thr, 0.25);          // revs with the throttle
+    }
+    set(A.bed.deep.gain, bed * 0.7 * amb.deep, 0.8);
+    set(A.bed.night.gain, bed * 0.07 * amb.night * Math.min(1, h * 2.5), 0.8);
+  }
 }
 
 function ambienceEvents(dt) {
@@ -685,6 +701,45 @@ const MOODS = {
 const MUS = { t: 0, p: 1, out: null, n: 0, end: 0, live: new Set() };   // persistent "sound" the music voices play into
 const mus = { cur: null, next: null, fade: 0, step: 0, tNext: 0, phrase: 0, theme: null, alt: null, motif: null,
   tacet: false, rng: Math.random, visits: {}, session: (Date.now() & 0xffff) | 1 };
+
+// Recorded music: one track per mood in assets/music, fetched when its mood first comes up; the number is its
+// playback gain. A track plays through, the sea has a quiet spell to itself, and the track comes round again.
+// Until a track has arrived, and for good if it cannot be fetched, the mood is silent or generated as before.
+const TRACKS = { harbor: 0.34, calm: 0.35, open: 0.28, storm: 0.3, ice: 0.6, deep: 0.34, abyss: 0.34 };
+const tracks = {};          // mood -> AudioBuffer, or a Promise while it loads, or null if it cannot be had
+const trk = { src: null, g: null, end: 0, at: 0 };   // the playing track, when it ends, when the next play is due
+function loadTrack(name) {
+  const have = tracks[name];
+  if (have !== undefined) return Promise.resolve(have);
+  return (tracks[name] = fetchAudio('music/' + name).then((buf) => {
+    for (const k in tracks) if (k !== name && k !== mus.cur && k !== mus.next && tracks[k] && tracks[k].duration) delete tracks[k];   // a decoded track is big
+    return (tracks[name] = buf);
+  }, () => (tracks[name] = null)));
+}
+function stopTrack(now) {
+  if (!trk.src) return;
+  const src = trk.src, g = trk.g;
+  trk.src = trk.g = null;
+  g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.08);
+  try { src.stop(now + 0.6); } catch (e) { /* already stopped */ }
+}
+function tickTrack(name, now) {  // true while recorded music stands in for the generated mood
+  if (!recOn || !TRACKS[name]) { stopTrack(now); return false; }
+  const buf = tracks[name];
+  if (buf === undefined) quiet(loadTrack(name));
+  if (buf === null) return false;
+  if (!buf || !buf.duration) return true;                                 // on its way
+  if (trk.src && now >= trk.end) { trk.src = trk.g = null; trk.at = now + rand(8, 20); }
+  if (!trk.src && now >= trk.at) {
+    const src = ctx.createBufferSource(), g = G(TRACKS[name]);
+    const from = mus.visits[name] > 1 && !trk.at ? rand(buf.duration * 0.5) : 0, len = buf.duration - from;
+    src.buffer = buf; chain(src, g, musDry);
+    g.gain.setValueAtTime(TRACKS[name], now + len - 2.5); g.gain.linearRampToValueAtTime(0, now + len - 0.05);
+    src.start(now, from);
+    trk.src = src; trk.g = g; trk.end = now + len;
+  }
+  return true;
+}
 
 function genMotif(m, r) {        // 16 steps of { deg, len } or null; a random walk over scale degrees
   const out = new Array(16).fill(null);
@@ -764,14 +819,16 @@ function musicStep(m, n, t) {
 function tickMusic(dt) {
   const now = ctx.currentTime, switching = mus.next !== mus.cur;
   const fade = clamp(mus.fade + (switching || !mus.cur ? -dt / 1.5 : dt / 3), 0, 1);  // crossfade via the music bus
-  if (fade !== mus.fade) { mus.fade = fade; musFade.gain.setTargetAtTime(fade * fade, now, 0.06); }
+  if (fade !== mus.fade) { mus.fade = fade; musFade.gain.setTargetAtTime(fade * fade, now, 0.06); musDry.gain.setTargetAtTime(fade * fade, now, 0.06); }
   if (switching && mus.fade <= 0) {
     for (const src of MUS.live) { try { src.stop(); } catch (e) { /* not started */ } }  // bus is silent: safe to cut
+    stopTrack(now); trk.at = 0;
     mus.cur = mus.next;
     if (mus.cur) startMood(mus.cur);
   }
   const m = mus.cur && MOODS[mus.cur];
   if (!m) return;
+  if (tickTrack(mus.cur, now)) { mus.tNext = now + 0.1; return; }
   if (mus.tNext < now) mus.tNext = now + 0.06;                          // resync after a stall / hidden tab
   while (mus.tNext < now + 0.3) { musicStep(m, mus.step++, mus.tNext); mus.tNext += 30 / m.bpm; }
 }
@@ -800,6 +857,7 @@ function build() {
   for (const n of [sfxBus, musBus, ambBus]) n.connect(master);
   for (const n of [sfxSend, musSend, ambSend]) n.connect(revIn);
   musFade = G(0); musFade.connect(musBus); chain(musFade, G(0.4), musSend);
+  musDry = G(0); musDry.connect(musBus);                               // recorded music: it brings its own room
   MUS.out = musFade;
   buildAmbience();
   applyAmbience();
@@ -833,6 +891,7 @@ export const audio = {
   // 'recorded' (default): the takes in assets/sfx. 'synth': the original synthesised voices.
   setSoundSet(name) { recOn = name !== 'synth'; ambDirty = true; },
   loadSamples() { try { return loadBank(); } catch (e) { fail(e); return Promise.resolve(); } },
+  loadMusic(name) { try { return TRACKS[name] ? loadTrack(name) : Promise.resolve(null); } catch (e) { fail(e); return Promise.resolve(null); } },
   play(name, opts) { try { play(name, opts); } catch (e) { fail(e); } },
   setAmbience(p) {
     if (!p) return;
