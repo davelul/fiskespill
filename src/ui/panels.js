@@ -422,7 +422,7 @@ export class Panels {
     const s = G.s, g = this.g, set = s.settings;
     const slider = (label, key) => h('div', { class: 'rowx' }, h('label', {}, label), h('input', { type: 'range', min: 0, max: 100, value: Math.round(set[key] * 100), class: 'click', oninput: (e) => { set[key] = e.target.value / 100; g.applySettings(); } }));
     const scaleBtns = h('div', { style: { display: 'flex', gap: '4px', flex: 1 } });
-    const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [-1, 0, 2, 3, 4]) scaleBtns.append(this._btn(v < 0 ? 'Max' : v ? v + '×' : 'Auto', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + (set.scale === v ? ' gold' : ''))); };
+    const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
     drawScale();
     const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; }, 'small');
     const ta = h('textarea', { class: 'click', placeholder: 'Paste a save code here and press Import…', spellcheck: 'false' });
@@ -431,7 +431,7 @@ export class Panels {
     this.pause = h('div', { id: 'pause', class: 'frame click' },
       h('h2', { style: { marginBottom: '10px' } }, g.coop.active ? 'Menu' : 'Paused'),
       slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
-      h('div', { class: 'rowx' }, h('label', {}, 'Detail'), scaleBtns),
+      h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
       h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
       h('div', { class: 'sec' }, 'SAIL WITH FRIENDS'),
       this._coopBox(),

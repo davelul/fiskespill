@@ -1,5 +1,6 @@
 // Pixel-art render pipeline:
-//   scene -> low-res HDR target (colour + depth)
+//   scene -> HDR target (colour + depth), one art pixel per screen pixel by
+//            default, coarser when a bigger pixel size is chosen
 //         -> bloom (bright pass, two blurred mips)
 //         -> post pass (depth outlines, fog, light shafts, lightning, grading,
 //            bloom, ordered-dither palette reduction)
@@ -173,7 +174,6 @@ export class Gfx {
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.autoClear = true;
 
-    this.targetHeight = 720; // internal vertical resolution aim
     this.pixelScale = 2;
     this.dpr = 1;
     this.w = 2; this.h = 2;
@@ -239,10 +239,10 @@ export class Gfx {
 
   resize() {
     const W = window.innerWidth, H = window.innerHeight;
-    // Auto: about 720 art-pixel rows, never less than 1.5 screen pixels per art pixel.
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // forceScale -1 is "Max": one art pixel for every pixel the screen has.
-    this.pixelScale = this.forceScale < 0 ? 1 / this.dpr : this.forceScale || Math.max(1.5, Math.round((H / this.targetHeight) * 4) / 4);
+    // Auto: one art pixel for every pixel the screen has. A forced scale makes
+    // the art pixels that many screen pixels big (chunkier, and faster).
+    this.pixelScale = this.forceScale > 0 ? this.forceScale : 1 / this.dpr;
     this.w = Math.max(2, Math.ceil(W / this.pixelScale));
     this.h = Math.max(2, Math.ceil(H / this.pixelScale));
     const cw = this.w * this.pixelScale, ch = this.h * this.pixelScale;

@@ -279,7 +279,8 @@ class Game {
   applySettings() {
     const set = G.s.settings;
     audio.setVolumes(set);
-    if ((this.gfx.forceScale || 0) !== (set.scale || 0)) { this.gfx.forceScale = set.scale || 0; this.gfx.resize(); }
+    const sc = set.scale > 0 ? set.scale : 0; // 0 (and the old -1): sharpest
+    if ((this.gfx.forceScale || 0) !== sc) { this.gfx.forceScale = sc; this.gfx.resize(); }
   }
 
   // ---------------------------------------------------------------------------
