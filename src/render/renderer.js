@@ -203,7 +203,7 @@ export class Gfx {
     sc.near = 1; sc.far = 400;
     this.scene.add(this.sun, this.sun.target);
     this.sunDir = new THREE.Vector3(-0.45, 0.8, 0.35).normalize();
-    this.shadowSpan = 70;
+    this.shadowSpan = 32;
 
     // Post
     this.rt = null;
@@ -240,8 +240,9 @@ export class Gfx {
   resize() {
     const W = window.innerWidth, H = window.innerHeight;
     // Auto: about 720 art-pixel rows, never less than 1.5 screen pixels per art pixel.
-    this.pixelScale = this.forceScale || Math.max(1.5, Math.round((H / this.targetHeight) * 4) / 4);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // forceScale -1 is "Max": one art pixel for every pixel the screen has.
+    this.pixelScale = this.forceScale < 0 ? 1 / this.dpr : this.forceScale || Math.max(1.5, Math.round((H / this.targetHeight) * 4) / 4);
     this.w = Math.max(2, Math.ceil(W / this.pixelScale));
     this.h = Math.max(2, Math.ceil(H / this.pixelScale));
     const cw = this.w * this.pixelScale, ch = this.h * this.pixelScale;
@@ -249,6 +250,12 @@ export class Gfx {
     this.renderer.setSize(dw, dh, false);
     this.canvas.style.width = cw + 'px';
     this.canvas.style.height = ch + 'px';
+    // finer art pixels want finer shadows
+    const sm = this.h > 900 ? 4096 : 2048;
+    if (this.sun.shadow.mapSize.x !== sm) {
+      this.sun.shadow.mapSize.set(sm, sm);
+      this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    }
     for (const t of [this.rt, this.rtOut, ...(this.rtBloom || [])]) if (t) { t.depthTexture?.dispose(); t.dispose(); }
     this.rt = new THREE.WebGLRenderTarget(this.w, this.h, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
@@ -319,7 +326,9 @@ export class Gfx {
     c.updateMatrixWorld();
 
     // Sun + shadow frustum follow the view, snapped to shadow texels.
-    const span = Math.max(this.shadowSpan, this.viewH * 1.15);
+    // (as tight around the view as it can be, in steps so that zooming does
+    // not re-fit it every frame: the tighter the box, the crisper the shadows)
+    const span = Math.max(this.shadowSpan, Math.ceil((this.viewH * 1.15 + 6) / 8) * 8);
     const sc = this.sun.shadow.camera;
     if (sc.right !== span) {
       sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;

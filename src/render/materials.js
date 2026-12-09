@@ -361,6 +361,11 @@ export function extendToon(mat) {
           float ring = (1.0 - smoothstep(0.0, 0.07, abs(length(rf) - rt * 0.42))) * (1.0 - rt) * step(0.45, rh);
           diffuseColor.rgb = mix(diffuseColor.rgb, uSkyRef * (0.5 + 0.35 * ring), sPud * 0.55);
         }`)
+      // Faces that only graze the sun count as shaded. Otherwise the shadow map
+      // decides texel by texel along the terminator and draws saw teeth there.
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
+        'getDirectionalLightInfo( directionalLight, directLight );',
+        'getDirectionalLightInfo( directionalLight, directLight );\n\t\tif ( receiveShadow ) directLight.color *= step( 0.24, dot( geometryNormal, directLight.direction ) );'))
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
         reflectedLight.directDiffuse += lampLight(vWPos, wN, 0.0) * diffuseColor.rgb;
         if (sWet > 0.01) {
@@ -368,7 +373,7 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-4';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-5';
   return mat;
 }
 

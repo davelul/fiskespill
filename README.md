@@ -82,7 +82,9 @@ host leaves, the crew is dissolved and everybody carries on alone.
   rail, harpooners drive off monsters, and so on.
 - **Weather and time**: sun, cloud with light shafts, fog, rain, thunderstorms
   with lightning, snow, wind, and a full day and night cycle.
-- **Look**: the scene is rendered at about 720 rows and scaled up sharply.
+- **Look**: the scene is rendered at about 720 rows and scaled up sharply
+  (or, with **Detail: Max** in the pause menu, at one art pixel per screen
+  pixel).
   Surfaces are painted in the shader (roof tiles, cobbles, planks, brick,
   grass ...), lanterns throw dithered pools of light with long reflections on
   wet stone and water, windows glow and bloom at night, and the sea has
