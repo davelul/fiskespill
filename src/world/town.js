@@ -36,9 +36,11 @@ function addSilhouette(group, color = 0xfff1c9) {
       '#include <clipping_planes_fragment>\n  if (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;');
   };
   const list = [];
-  group.traverse((o) => { if (o.isMesh) list.push(o); });
+  group.traverse((o) => { if (o.isMesh && o.name !== 'shadow') list.push(o); });
   for (const m of list) {
-    const sil = new THREE.Mesh(m.geometry, mat);
+    let sil;
+    if (m.isSkinnedMesh) { sil = new THREE.SkinnedMesh(m.geometry, mat); sil.bind(m.skeleton, m.bindMatrix); }   // follows the same bones
+    else sil = new THREE.Mesh(m.geometry, mat);
     sil.renderOrder = 1; sil.castShadow = false; sil.receiveShadow = false; sil.userData.sil = true;
     m.renderOrder = 2;
     m.parent.add(sil);
