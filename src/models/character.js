@@ -17,11 +17,17 @@ export const OUTFITS = {
   scientist: { coat: 0xe8f0f2, pants: 0x19a7a0, skin: 0xc98f62, hat: 'none', hair: 0x3a2a1e, boots: 0x2a2a2e },
 };
 
+const FOOT_MAT = new THREE.MeshBasicMaterial({ color: 0x1a1208, transparent: true, opacity: 0.32, depthWrite: false });
+
 export function buildCharacter(o = OUTFITS.player, scale = 1) {
   const group = new THREE.Group();
   const root = new THREE.Group(); // bobs / leans
   group.add(root);
   group.scale.setScalar(scale);
+  // a soft dark patch under the feet, so people read as standing on the ground and not hovering over it
+  const foot = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14).rotateX(-Math.PI / 2), FOOT_MAT);
+  foot.scale.set(1, 1, 0.8); foot.position.y = 0.025; foot.renderOrder = 1; foot.name = 'shadow';
+  group.add(foot);
   const part = (fn, x, y, z) => {
     const b = new Builder();
     b.jit = 0.02;
@@ -59,8 +65,9 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
   }, x, y, 0);
   const armL = limb(0.32, 1.3, 0.52, 0.14, coat, skin);
   const armR = limb(-0.32, 1.3, 0.52, 0.14, coat, skin);
-  const legL = limb(0.13, 0.72, 0.6, 0.17, o.pants, o.boots);
-  const legR = limb(-0.13, 0.72, 0.6, 0.17, o.pants, o.boots);
+  // legs run the full 0.72 m from hip to ground, so the boot soles sit at y = 0
+  const legL = limb(0.13, 0.72, 0.71, 0.17, o.pants, o.boots);
+  const legR = limb(-0.13, 0.72, 0.71, 0.17, o.pants, o.boots);
   const hand = new THREE.Group(); // attach held items here
   hand.position.set(0, -0.55, 0.05);
   armR.add(hand);
