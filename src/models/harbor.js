@@ -693,7 +693,9 @@ function harbourOffice(b, ctx) {
   b.pop();
 }
 
-function boatHull(b) { // half-built hull, local +Z = bow, keel on y = 0
+// The hull on the slip, local +Z = bow, keel on y = 0. `p` (0..1) is how much of her is planked:
+// the bottom strakes go on first, far side before near, then the topsides.
+function boatHull(b, p = 0.75) {
   const L = 9, B = 3.2, Hs = 2.3, wood = C.pale, n = 9;
   const hb = (t) => (B / 2) * Math.max(0.06, t < 0.4 ? lerp(0.72, 1, t / 0.4) : 1 - Math.pow((t - 0.4) / 0.6, 2.2));
   const sheer = (t) => Hs * (1 + 0.35 * Math.pow(t, 2.4));
@@ -701,16 +703,18 @@ function boatHull(b) { // half-built hull, local +Z = bow, keel on y = 0
   b.with(SURF.WOOD, () => b.box(0, -0.12, 0, 0.22, 0.26, L, C.woodB));
   b.beam([0, 0, L / 2 - 0.1], [0, sheer(1) + 0.5, L / 2 + 0.75], 0.12, C.woodB, 4);
   b.beam([0, 0, -L / 2], [0, sheer(0) + 0.1, -L / 2 - 0.15], 0.1, C.woodB, 4);
+  const left = { n: Math.round(p * n * 4) }, row = (s, lo) => (s < 0 ? 0 : 1) + (lo ? 0 : 2); // fill order: far bottom, near bottom, far top, near top
+  const planked = (i, s, lo) => row(s, lo) * n + i < left.n;
   for (let i = 0; i <= n; i++) for (const s of [-1, 1]) {
     const r = rib(i / n, s);
     for (let k = 0; k < 3; k++) b.beam(r[k], r[k + 1], 0.07, wood, 4);
-    if (i < n) { // planking: two strakes on the far side, one on the near side
+    if (i < n) {
       const r2 = rib((i + 1) / n, s);
       b.surf(SURF.HULL, 0.8);
-      b.quad(r[0], r2[0], r2[1], r[1], i % 2 ? 0xc49a5a : 0xb98d52);
-      if (s < 0 || i < 5) b.quad(r[1], r2[1], r2[2], r[2], i % 2 ? 0xcfa665 : 0xc49a5a);
+      if (planked(i, s, true)) b.quad(r[0], r2[0], r2[1], r[1], i % 2 ? 0xc49a5a : 0xb98d52);
+      if (planked(i, s, false)) b.quad(r[1], r2[1], r2[2], r[2], i % 2 ? 0xcfa665 : 0xc49a5a);
       b.surf(0);
-      b.beam(r[3], r2[3], 0.06, C.woodA, 4);
+      if (p > 0) b.beam(r[3], r2[3], 0.06, C.woodA, 4);
     }
   }
   for (let i = 1; i < n; i += 2) { const t = i / n, z = -L / 2 + L * t; b.box(0, sheer(t) - 0.12, z, hb(t) * 2, 0.1, 0.14, wood); }
@@ -762,7 +766,7 @@ function shipyard(b, ctx) {
   }
   b.surf(0);
   for (const x of [xc - 1.6, xc + 1.6]) b.beam([x, slipY(z0 + 0.5) + 0.12, z0 + 0.5], [x, slipY(z1) + 0.12, z1], 0.09, C.woodA, 4);
-  b.push().move(xc, slipY(13.5) + 0.75, 13.5).rotX(Math.atan2(QY + 1, SLIP.z1 - SLIP.z0)); boatHull(b); b.pop();
+  b.push().move(xc, slipY(13.5) + 0.75, 13.5).rotX(Math.atan2(QY + 1, SLIP.z1 - SLIP.z0)); ctx.hullAt = b.m.clone(); b.pop(); // the hull itself is its own mesh (setHull)
   // scaffold + ladder beside the hull
   b.surf(SURF.WOOD);
   for (const z of [10.5, 13.5, 16.5]) { b.box(x1 - 1.0, slipY(z), z, 0.12, 2.6, 0.12, C.woodB); }
@@ -1331,6 +1335,16 @@ export function buildHarbor() {
   // ------------------------------------------------------------------------
   // flags
   if (typeof document !== 'undefined') for (const sg of ctx.signs) group.add(signMesh(sg));
+  // the hull on the slip: rebuilt whenever the story moves her on
+  let hullMesh = null, hullP = -1;
+  function setHull(p) {
+    if (p === hullP) return;
+    hullP = p;
+    if (hullMesh) { town.remove(hullMesh); hullMesh.geometry.dispose(); }
+    const hb = new Builder(); hb.m.copy(ctx.hullAt); boatHull(hb, p);
+    hullMesh = hb.mesh(); town.add(hullMesh);   // part of the town, so the walk grid steps round her
+  }
+  setHull(0.75);
   const flags = ctx.flagAt.map((f) => { const m = makeFlag(f.w, f.h, f.c1, f.c2); m.position.copy(f.p); group.add(m); return m; });
 
   // windmill sails
@@ -1457,6 +1471,12 @@ export function buildHarbor() {
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0, st: 1 });
   // (the mayor, the shipwright, the old angler on the pier head and the other people with
   //  something to say are placed by the town itself: see world/town.js)
+  // a working harbour (town stage 2): Meg's hands at the slip, more folk on the quay and the pier
+  person(mk(O.engineer, { coat: 0xd9822b, hat: 'bandana', hatCol: 0x34506b }), { x: 45.2, z: 13.5, face: HP, pose: 'haul', st: 2 });
+  person(mk(O.deckhand, { coat: 0x8c3a30 }), { x: 44.9, z: 18.5, face: HP, pose: 'haul', st: 2 });
+  person(mk(O.merchant, { coat: 0x5f9ec4, hatCol: 0xf2c230 }), { x: 0, z: 0, st: 2, speed: 1.1, path: [[39, 14, 1], [39.4, 40, 2], [41.5, 62.5, 4], [39.4, 40, 0], [39, 14, 2]] });
+  person(mk(O.cook, { coat: 0xf08ab0 }), { x: 0, z: 0, st: 2, speed: 1.0, path: [[16.5, 16.5, 3], [24, 12.2, 1], [33, 11.8, 2], [24, 12.2, 0]] });
+  person(mk(O.angler, { coat: 0xb56bd9, hatCol: 0xf4efe2 }), { x: 26.1, z: 26.3, face: 0, pose: 'fish', st: 2 });
   // a kid waving at boats, tavern regular, bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
@@ -1578,10 +1598,16 @@ export function buildHarbor() {
   const flameGeo = fl.build({ castShadow: false }).children[0].geometry;
   const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y, p.z); m.castShadow = false; group.add(m); return m; });
   const flameOn = flames.map(() => true);
+  // town stage 2: pennants strung down the long pier from lamp to lamp
+  const pierLamps = ctx.lamps.filter((p) => p.x > 37 && p.x < 43.5 && p.z > 15).sort((a, b) => a.z - b.z);
+  const b2 = new Builder();
+  for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.1, a.z], [c.x, c.y - 0.1, c.z], 0.45); }
+  const stage2 = b2.build({ castShadow: false }); group.add(stage2);
   const lights = [];
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
   function setStage(n = 9, lit = null) {
     lights.length = 0;
+    stage2.visible = n >= 2;
     lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });
     for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
     for (const p of people) p.ch.group.visible = p.st <= n;
@@ -1621,6 +1647,7 @@ export function buildHarbor() {
     town,             // the merged static town mesh (the walk grid is cut from it)
     lamps: lampLights, // street lamps, in the order setStage()'s lit() sees them
     setStage,         // (stage, lit?) how far the town has recovered, and which street lamps burn
+    setHull,          // (p) how much of the hull on the slip is planked, 0..1
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
     stage: STAGE,     // the landing stage as people walk it: { x, z, w, top, lift, rev }
     stats: { tris },

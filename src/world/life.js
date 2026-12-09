@@ -221,7 +221,7 @@ const FLOTSAM = [
   (b) => { b.sphere(0, 0.05, 0, 0.26, 0xf2902a, 6, 0.24, 0.26, { rings: 3 }); b.box(0, 0.2, 0, 0.04, 0.95, 0.04, 0x3a3a3a); b.tri([0.02, 1.15, 0], [0.02, 0.9, 0], [0.34, 1.02, 0], 0xe8402e); return 0; },   // a lost marker float
   (b) => { b.push().rotX(PI / 2 - 0.25); b.cyl(0, -0.2, 0, 0.11, 0.11, 0.4, 0x4fae7c, 6); b.cyl(0, 0.2, 0, 0.11, 0.045, 0.12, 0x4fae7c, 6); b.cyl(0, 0.32, 0, 0.045, 0.045, 0.14, 0x4fae7c, 6); b.cyl(0, 0.46, 0, 0.05, 0.05, 0.05, 0xb88a52, 6); b.box(0, -0.14, 0, 0.07, 0.26, 0.07, 0xf2ead2); b.pop(); return 0; },   // a bottle with a letter in it
 ];
-function flotsamMesh(kind) {
+export function flotsamMesh(kind) {
   const b = new Builder(); b.jit = 0.012;
   const dy = FLOTSAM[kind](b), g = new THREE.Group();
   g.add(b.mesh()); g.userData.dy = dy;
@@ -287,7 +287,7 @@ export class Life {
     // --- a bait ball, things adrift, something very large underneath ---
     this.school = { im: new THREE.InstancedMesh(shoalGeo(), UNDER, 18), fish: Array.from({ length: 18 }, (_, i) => ({ r: 0.5 + (i % 6) * 0.3 + rand(0.2), a: rand(TAU), w: rand(0.8, 1.2), ph: rand(10), s: rand(0.8, 1.3) })), on: false, cd: rand(4, 10), x: 0, z: 0, h: 0, k: 0, scat: 0, n: 12, jump: 5, dir: 1, ph: rand(10) };
     this.school.im.frustumCulled = false; this.school.im.visible = false; this.school.im.renderOrder = 3; this.scene.add(this.school.im);
-    this.flot = Array.from({ length: 4 }, (_, i) => ({ m: null, cd: rand(2, 10) + i * 3, x: 0, z: 0, h: 0, ph: rand(10), kind: 0 }));
+    this.flot = Array.from({ length: 2 }, (_, i) => ({ m: null, cd: rand(2, 10) + i * 3, x: 0, z: 0, h: 0, ph: rand(10), kind: 0 }));
     this.levi = { m: leviathan(16), n: 16, on: false, cd: rand(30, 70), s: 0, x: 0, z: 0, h: 0, len: 24, glow: false }; this.scene.add(this.levi.m);
     this.glowT = 0;
     // --- harbour ---
@@ -759,7 +759,8 @@ export class Life {
         const a = ship.heading + rand(-1.2, 1.2), r = rand(30, 40);
         const x = ship.x + Math.sin(a) * r, z = ship.z + Math.cos(a) * r;
         if (this.g.world.collide(x, z, 2.5)) continue;
-        do { f.kind = Math.floor(rand(0, FLOTSAM.length)); } while (this.flot.some((o) => o !== f && o.m && o.kind === f.kind));
+        // barrels, crates, logs, rings and bottles are salvage now (world/salvage.js): only weed and lost floats drift by here
+        f.kind = this.flot.some((o) => o !== f && o.m && o.kind === 4) ? 5 : 4;
         f.m = flotsamMesh(f.kind); f.x = x; f.z = z; f.h = rand(TAU);
         this.scene.add(f.m);
       }
@@ -906,15 +907,17 @@ export class Life {
     }
     // the kite rides downwind of the child, tugging at its line
     { const K = H.kite, fly = dayK && c.wind > 0.08 && !c.fog;
+      // the kite is Pip's, once Pip is in town (the town places and turns Pip; we only hold the line)
+      const pip = this.g.town?.npcs?.pip;
+      if (pip && !K.npc) { K.ch.group.parent?.remove(K.ch.group); K.ch = pip.ch; K.npc = true; K.x = pip.x; K.z = pip.z; }
       K.k = clamp(K.k + (fly ? 0.5 : -0.8) * dt, 0, 1);
-      const vis = K.k > 0; K.m.visible = K.line.visible = K.ch.group.visible = vis;
+      const vis = K.k > 0; K.m.visible = K.line.visible = vis; if (!K.npc) K.ch.group.visible = vis;
       if (vis) {
         const wx = Math.sin(c.windDir), wz = Math.cos(c.windDir), gy = gY(K.x, K.z), up = smooth(K.k);
         const out = (5 + c.wind * 3) * up + Math.sin(t * 0.5) * 0.6, side = Math.sin(t * 0.83) * 1.6 + Math.sin(t * 2.1) * 0.3;
         K.kx = damp(K.kx, K.x + wx * out + wz * side, 3, dt); K.kz = damp(K.kz, K.z + wz * out - wx * side, 3, dt);
         const ky = gy + 1.2 + (6.5 + c.wind * 2 + Math.sin(t * 1.3) * 0.5) * up;
-        K.ch.group.position.set(K.x, gy, K.z); K.ch.group.rotation.y = Math.atan2(K.kx - K.x, K.kz - K.z);
-        K.ch.animate(dt, 'cheer', 0.5);
+        if (!K.npc) { K.ch.group.position.set(K.x, gy, K.z); K.ch.group.rotation.y = Math.atan2(K.kx - K.x, K.kz - K.z); K.ch.animate(dt, 'cheer', 0.5); }
         K.m.position.set(K.kx, ky, K.kz); K.m.rotation.set(-0.7 + Math.sin(t * 2.3) * 0.08, Math.atan2(K.kx - K.x, K.kz - K.z), Math.sin(t * 1.7) * 0.25, 'YXZ');
         const hp = K.ch.hand.getWorldPosition(_v), lp = K.line.geometry.attributes.position;
         lp.setXYZ(0, hp.x, hp.y, hp.z); lp.setXYZ(1, K.kx, ky, K.kz); lp.needsUpdate = true;

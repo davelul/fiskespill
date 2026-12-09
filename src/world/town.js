@@ -104,7 +104,7 @@ export class Town {
     this.npcs = {};
     for (const [id, d] of Object.entries(NPCS)) {
       const at = this.snap(d.at[0], d.at[1]);
-      const ch = buildCharacter(d.outfit);
+      const ch = buildCharacter(d.outfit, d.scale ?? 1);
       const y = this.gy(at.x, at.z);
       ch.group.position.set(at.x, y, at.z); ch.group.rotation.y = d.face;
       this.group.add(ch.group);
@@ -115,7 +115,7 @@ export class Town {
         ch.group.add(rb.mesh());
       }
       const marks = { '!': glyph('!', GOLD), '?': glyph('?', GOLD), '?w': glyph('?', 0x9fb2c4) };
-      for (const m of Object.values(marks)) { m.visible = false; m.position.set(at.x, y + 2.35, at.z); this.group.add(m); }
+      for (const m of Object.values(marks)) { m.visible = false; m.position.set(at.x, y + 0.35 + 2 * (d.scale ?? 1), at.z); this.group.add(m); }
       this.npcs[id] = { id, d, ch, x: at.x, z: at.z, y, face: d.face, home: d.face, pose: d.pose ?? 'idle', marks, mark: null };
     }
 
@@ -270,6 +270,8 @@ export class Town {
     this.rev = q?.rev ?? -1;
     for (const id in this.boards) this.boards[id].m.visible = !s.open[id];
     this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
+    this.harbor.setHull(s.hull ?? 0.08);
+    this.g.landmarks?.refresh();
     for (const id in this.pickups) this.pickups[id].m.visible = !!q?.wants(id);
     this.lampMarks.forEach((m, i) => { m.visible = !!q?.lighting && this.harbor.lamps[i].quest && !s.lamps[i]; });
     for (const id in this.npcs) {

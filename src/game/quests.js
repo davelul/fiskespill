@@ -4,6 +4,7 @@
 import { G, saveGame } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END } from '../data/story.js';
 import { harbourFish } from '../data/fish.js';
+import { PLACES, BUOY_SPOTS } from '../world/landmarks.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
@@ -15,6 +16,7 @@ export class Quests {
     this.busy = false;
     this.rev = 0;         // bumped whenever the log changes, so the HUD and the town can refresh
     bus.on('catch', (c) => this._onCatch(c));
+    bus.on('crewCatch', () => { const st = this.step; if (st?.type === 'catch' && st.crew) this._onCatch({ ok: true }); });
     bus.on('sold', (items) => this._onSold(items));
   }
 
@@ -30,14 +32,16 @@ export class Quests {
   // What hangs over a person's head: '!' has a quest for you, '?' is waiting for you.
   marker(npc) {
     const st = this.step;
-    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver')) return { ch: '?', ready: st.type !== 'deliver' || this.have(st) >= st.n };
+    if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay')) return { ch: '?', ready: st.type === 'deliver' ? this.have(st) >= st.n : st.type === 'pay' ? G.s.money >= st.money : true };
     const nx = this.next;
     if (nx && nx.giver === npc) return { ch: '!', ready: true };
     return null;
   }
 
   // How many of the fish in the hold a delivery step will take (some want fish from out past the harbour).
-  have(st) { return st.sea ? G.s.hold.filter((h) => !harbourFish(h.id)).length : G.s.hold.length; }
+  have(st) {
+    if (st.kinds) return new Set(G.s.hold.map((h) => h.id)).size;   // one of each species counts
+    return st.sea ? G.s.hold.filter((h) => !harbourFish(h.id)).length : G.s.hold.length; }
 
   // Where the story wants you next (a person), or null.
   target() {
@@ -74,6 +78,10 @@ export class Quests {
       if (left.length && left.length <= 2) o.text = 'Still missing: ' + left.map((id) => PICKUPS[id].hint).join(', and ');
     }
     else if (st.type === 'kinds') { o.n = Object.keys(s.quest.got).length; o.of = st.n; }
+    else if (st.type === 'salvage') { o.n = s.quest.n; o.of = st.n; }
+    else if (st.type === 'buoys') { o.n = BUOY_SPOTS.filter((_, k) => s.buoys[k]).length; o.of = BUOY_SPOTS.length; }
+    else if (st.type === 'observe') { o.n = st.places.filter((p) => s.quest.got[p]).length; o.of = st.places.length; }
+    else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
     else if (st.type === 'lamps') { const all = this.g.harbor.lamps.filter((l) => l.quest); o.n = all.filter((l) => s.lamps[this.g.harbor.lamps.indexOf(l)]).length; o.of = all.length; }
     return o;
   }
@@ -85,10 +93,14 @@ export class Quests {
     const D = this.g.dialogue;
     try {
       const st = this.step;
-      if (st && st.npc === id && (st.type === 'talk' || st.type === 'deliver')) {
+      if (st && st.npc === id && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay')) {
         if (st.type === 'deliver') {
           if (this.have(st) < st.n) { await D.say(st.small && G.s.hold.some((h) => harbourFish(h.id)) ? st.small : st.short); return; }
-          this._take(st.n, st.sea);
+          this._take(st.n, st.sea, !!st.kinds);
+        }
+        if (st.type === 'pay') {
+          if (G.s.money < st.money) { await D.say(st.short); return; }
+          G.s.money -= st.money; G.dirty = true; audio.play('buy');
         }
         await D.say(st.lines);
         if (st.then) await this._card(st.then);
@@ -112,14 +124,28 @@ export class Quests {
   async _offer(q) {
     await this.g.dialogue.say(q.offer);
     G.s.quest = { id: q.id, step: 0, n: 0, got: {} };
+    if (q.start?.crew) this._joinCrew(q.start.crew);
     audio.play('quest');
     this.g.hud.questPop('NEW QUEST', q.title);
     this.rev++; G.dirty = true; saveGame();
   }
 
+  // Someone signs on for nothing but a share of the catch.
+  _joinCrew(c) {
+    const s = G.s;
+    if (s.crew.some((m) => m.role === c.role) || s.crew.length >= (this.g.ship.stats.crewSlots ?? 1)) return;
+    s.crew.push({ role: c.role, name: c.name, lvl: 1 }); G.dirty = true;
+    audio.play('quest', { delay: 0.2 });
+    this.g.onBoatChanged();
+    this.g.hud.toast(`${ico('crew')} <b>${c.name}</b> joined your crew`, 5);
+  }
+
   // Hand over the n cheapest fish.
-  _take(n, sea = false) {
-    const s = G.s, out = s.hold.filter((h) => !sea || !harbourFish(h.id)).sort((a, b) => a.val - b.val).slice(0, n);
+  _take(n, sea = false, kinds = false) {
+    const s = G.s;
+    let out = s.hold.filter((h) => !sea || !harbourFish(h.id)).sort((a, b) => a.val - b.val);
+    if (kinds) { const seen = new Set(); out = out.filter((h) => !seen.has(h.id) && seen.add(h.id)); }
+    out = out.slice(0, n);
     s.hold = s.hold.filter((h) => !out.includes(h));
     G.dirty = true;
   }
@@ -149,6 +175,9 @@ export class Quests {
     if (r.money) { s.money += r.money; s.stats.earned += r.money; got.push(`<span class="money">${fmtMoney(r.money)}</span>`); }
     if (r.rod) s.rod = true;
     if (r.boat) s.boat = true;
+    if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; }
+    if (r.hull != null) s.hull = r.hull;
+    if (r.relic && !s.relics.includes(r.relic)) s.relics.push(r.relic);
     if (q.got) got.push(`<b>${q.got}</b>`);
     for (const id of r.open ?? []) s.open[id] = true;
     if (r.stage != null) s.stage = Math.max(s.stage, r.stage);
@@ -156,7 +185,7 @@ export class Quests {
     audio.play('levelup');
     g.hud.toast(`${ico('check')} Quest complete: <b>${q.title}</b>${got.length ? '<br>' + got.join(' · ') : ''}`, 6);
     for (const id of r.open ?? []) g.hud.toast(`${ico('star')} ${SHOPS[id].name[0].toUpperCase() + SHOPS[id].name.slice(1)} is open for business`, 6);
-    if (r.boat) g.onBoatChanged(true);
+    if (r.boat || r.ship) g.onBoatChanged(true); else if (r.relic) g.onBoatChanged();
     g.town.refresh();
     this.rev++; G.dirty = true; saveGame();
     if (q.after) await g.dialogue.say(q.after);
@@ -191,6 +220,72 @@ export class Quests {
     return true;
   }
   wants(id) { const st = this.step; return !!st && st.type === 'fetch' && st.items.includes(id) && !G.s.quest.got[id]; }
+  // Why Meg will not sell this ship yet (the story builds them on her slip), or null.
+  shipGate(ship) {
+    if (this.finished || ship.tier <= 1) return null;
+    if (ship.tier === 2) return G.s.done.q9 ? null : 'Being built on the slip. Meg needs timber.';
+    return 'Meg will lay her down once the town has grown.';
+  }
+
+  // ---- places at sea ----------------------------------------------------------------
+  // What the current step wants done at a fixed place out there: [{ x, z, r, label, act }]
+  seaSpots() {
+    const st = this.step, s = G.s, out = [];
+    if (!st) return out;
+    if (st.type === 'spot') { const p = PLACES[st.place]; out.push({ x: p.x, z: p.z, r: (p.r ?? 10) + 14, label: st.label, act: () => this._spot(st) }); }
+    else if (st.type === 'buoys') BUOY_SPOTS.forEach(([x, z], i) => { if (!s.buoys[i]) out.push({ x, z, r: 7, label: 'Lay a marker buoy here', act: () => this._buoy(i) }); });
+    else if (st.type === 'observe') for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); }
+    return out;
+  }
+  async _spot(st) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      if (st.then) await this._card(st.then);
+      if (st.lines) await this.g.dialogue.say(st.lines);
+      if (st.flag) G.s.flags[st.flag] = true;
+      this.g.landmarks.refresh();
+      await this._advance();
+    } finally { this.busy = false; this.rev++; }
+  }
+  _buoy(i) {
+    const s = G.s;
+    if (s.buoys[i]) return;
+    s.buoys[i] = true; G.dirty = true; this.rev++;
+    audio.play('splash', { volume: 0.6 }); audio.play('equip', { delay: 0.25 });
+    this.g.landmarks.refresh();
+    const n = BUOY_SPOTS.filter((_, k) => s.buoys[k]).length;
+    this.g.hud.toast(`${ico('buoy')} Buoy laid: <b>${n} of ${BUOY_SPOTS.length}</b>`, 3);
+    if (n >= BUOY_SPOTS.length) this._advance();
+  }
+  // An animal sketched into the journal. `place` is the landmark it was seen at, if any.
+  observed(animal, place) {
+    const st = this.step;
+    if (st?.type !== 'observe' || st.animal !== animal || !place || !st.places.includes(place) || G.s.quest.got[place]) return;
+    G.s.quest.got[place] = true; this.rev++; G.dirty = true;
+    const n = st.places.filter((p) => G.s.quest.got[p]).length;
+    this.g.hud.toast(`${ico('book')} Seals counted at ${PLACES[place].name}: <b>${n} of ${st.places.length}</b>`, 3.5);
+    if (n >= st.places.length) this._advance();
+  }
+  // May the player sketch animals? (Pip hands over the sketchbook with The Seal Count.)
+  get sketching() { return !!G.s.done.q13 || G.s.quest?.id === 'q13' || this.finished; }
+
+  // ---- salvage at sea ------------------------------------------------------------
+  // What the current step wants hauled out of the sea: { log: 3 } means three more logs.
+  salvageWants() {
+    const st = this.step;
+    return st?.type === 'salvage' ? { [st.item]: st.n - G.s.quest.n } : {};
+  }
+  // A thing came aboard. True if the story took it.
+  salvaged(kind) {
+    const st = this.step;
+    if (st?.type !== 'salvage' || st.item !== kind) return false;
+    G.s.quest.n++; this.rev++; G.dirty = true;
+    this.g.hud.toast(`${ico('crate')} ${st.got ?? 'Hauled aboard'}: <b>${G.s.quest.n} of ${st.n}</b>`, 3);
+    if (G.s.quest.n >= st.n) this._advance();
+    return true;
+  }
+
   get lighting() { return this.step?.type === 'lamps'; }
   lamp(i) {
     if (!this.lighting || G.s.lamps[i] || !this.g.harbor.lamps[i]?.quest) return false;

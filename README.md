@@ -133,10 +133,12 @@ src/render/               pixel pipeline and bloom, surface and lantern shaders,
                           water shader, particles, model builder
 src/models/               boats, upgrade parts, fish, characters, harbour, props
 src/world/                zones and props, weather, the player's ship and physics,
-                          walking around town
-src/game/                 state and economy, quests, rod fishing, harpoon and monsters, nets
+                          walking around town, salvage adrift, the story's fixed places at sea
+src/game/                 state and economy, quests, rod fishing, harpoon and monsters, nets,
+                          sketching animals
 src/ui/                   HUD, dialogue, minigames, shop panels, journal, icon set
-src/data/                 fish, ships, upgrades, crew, zones, story (people and quests)
+src/data/                 fish, ships, upgrades, crew, zones, story (people and quests),
+                          animals, relics
 src/audio/                sound engine: sample playback, synthesised effects, ambience, music
 src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development

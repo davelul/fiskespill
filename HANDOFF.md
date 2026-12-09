@@ -100,6 +100,29 @@ glow, buckets). Ask how they feel before building on them.
 - An old save that is in the middle of quest 7 may show the wrong lamps as lit (lamps are now numbered over
   all 30). Starting a new game fixes it.
 
+**Milestone 2, "A Boat Worth the Name" (quests 8–14), is built** (December 2026) and waits for the owner's
+play-test:
+
+- **Salvage** (`src/world/salvage.js`): logs, crates, barrels, life rings and (for Pip) bottles drift on open
+  water 125–460 m out. Slow alongside and press E. Quest items carry a gold marker and show gold on the
+  minimap; the rest pay a few coins. Life.js's decorative flotsam is down to weed and lost floats.
+- **Fixed places at sea** (`src/world/landmarks.js`): Bottle Isle (Pip's chest), North Bar and Gannet Bar
+  (seals), the Teeth (Amos's four buoys, which stay and light up at night). The world folds them into its
+  prop lists (`world.fixed`) and keeps random props away from them.
+- **The hull on the slip** is its own mesh (`harbor.setHull(p)`, `G.s.hull`): bare ribs, planked after
+  quest 8, gone after the launch in quest 9 (then the next hull's ribs).
+- **Sketching** (`src/game/observe.js`, `src/data/animals.js`): lie still near an animal for 3.5 s.
+  Unlocks with quest 13. Animals and relics are two more tabs in the journal (J).
+- **Relics** (`src/data/relics.js`): one slot for now; the Lucky Bobber gives 8% faster bites.
+- **Gates while the story runs**: ships above the skiff (shipyard), crew hiring (after quest 10), ship
+  lights (after quest 12). Once the written story ends, everything opens as before.
+- **Town stage 2**: pennants down the long pier, workers at the slip, more people on the quay.
+- New step types in `story.js`: `salvage`, `pay`, `spot`, `buoys`, `observe`, and `deliver` with `kinds`.
+- Not done from the plan: the "new jetty" at stage 2 (it would change the pier foam the water threads were
+  working on). Houses still do not change with the stage.
+- Tests: `tools/m2kit.js` opens a new game with helpers `T.after(qid)` (skip to a quest), `T.meet(id)`,
+  `T.sea(x, z)`, `T.haulAll(kind, n)` and `T.home()`.
+
 ## 5. What comes next
 
 1. **Ask the owner how milestone 1 plays now**, and fix what they report.

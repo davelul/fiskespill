@@ -10,6 +10,9 @@ import { Weather } from './world/weather.js';
 import { World } from './world/world.js';
 import { PlayerShip } from './world/ship.js';
 import { Life } from './world/life.js';
+import { Salvage } from './world/salvage.js';
+import { Landmarks } from './world/landmarks.js';
+import { Observe } from './game/observe.js';
 import { Town } from './world/town.js';
 import { Quests } from './game/quests.js';
 import { Dialogue } from './ui/dialogue.js';
@@ -50,6 +53,10 @@ class Game {
     loadGame(); // so the title screen shows your own boat at the quay
     this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
     this.life = new Life(this);
+    this.salvage = new Salvage(this);
+    this.landmarks = new Landmarks(this);
+    this.world.fixed = this.landmarks.props;
+    this.observe = new Observe(this);
     this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
     this.hunt = new Hunt(this);
@@ -406,6 +413,8 @@ class Game {
           break;
         case 'KeyE': {
           const d = this.harbor.dock;
+          if (this.salvage.near && !fightBusy) { this.salvage.haul(); break; }
+          if (this.landmarks.near && !fightBusy && !this.quests.busy) { this.landmarks.near.act(); break; }
           if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18) { if (fightBusy) break; this._autoDock(); }
           break;
         }
@@ -508,6 +517,9 @@ class Game {
       this.quests.update();
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore });
       this.life.update(dt, this.time);
+      this.salvage.update(dt, this.time);
+      this.landmarks.update(dt, this.time);
+      this.observe.update(dt);
     }
     this.dialogue.update(dtReal);
     coop.update(dtReal);
@@ -650,7 +662,10 @@ class Game {
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
     else if (ship.auto || this.docking) p = 'Bringing her in alongside…';
+    else if (this.salvage.near) p = `<kbd>E</kbd> ${this.salvage.prompt}`;
+    else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
     else if (nearDock) p = '<kbd>E</kbd> Tie up at Saltwhistle Harbour';
+    else if (this.observe.target) p = this.observe.prompt;
     else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
     if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !nearDock) p = ico('crate') + ' Hold full — sail home to sell';

@@ -1,0 +1,67 @@
+// Sketching animals for the journal: lie still near one for a few seconds and it goes in the book.
+// Pip hands you the sketchbook with The Seal Count (quest 13); before that there is nothing to draw in.
+
+import { G, saveGame } from './state.js';
+import { ANIMAL_BY_ID } from '../data/animals.js';
+import { audio } from '../audio/audio.js';
+import { ico } from '../ui/icons.js';
+
+const TIME = 3.5;   // seconds of looking it takes to get a sketch down
+
+export class Observe {
+  constructor(game) {
+    this.g = game;
+    this.target = null;   // { animal, x, z, key, place }
+    this.k = 0;           // 0..1 how far the sketch has got
+    this.seen = new WeakSet(); // things already sketched this time out (a sandbar's seals count once)
+  }
+
+  // Everything nearby that can be sketched: [{ animal, x, z, reach, still, key, place }]
+  _candidates(ship) {
+    const out = [], g = this.g, L = g.life, w = g.world;
+    const near = (x, z, r) => Math.hypot(x - ship.x, z - ship.z) < r + 30;
+    for (const list of [w.fixed, ...[...w.chunks.values()].map((c) => c.props)]) for (const p of list) if (p.fauna && near(p.x, p.z, p.r)) out.push({ animal: p.fauna, x: p.x, z: p.z, reach: (p.isleR ?? p.r) + 12, still: true, key: p, place: p.place });
+    if (L.whale.on) out.push({ animal: 'whale', x: L.whale.x, z: L.whale.z, reach: 30, still: true, key: L.whale });
+    if (L.pod.on) out.push({ animal: 'dolphin', x: L.pod.list[0].x, z: L.pod.list[0].z, reach: 16, still: false, key: L.pod });
+    if (L.turtle.on) out.push({ animal: 'turtle', x: L.turtle.x, z: L.turtle.z, reach: 14, still: true, key: L.turtle });
+    if (L.seal.on) out.push({ animal: L.seal.kind === 'otter' ? 'otter' : 'seal', x: L.seal.x, z: L.seal.z, reach: 14, still: true, key: L.seal });
+    if (L.levi.on) out.push({ animal: 'shadow', x: L.levi.x, z: L.levi.z, reach: 34, still: false, key: L.levi });
+    return out;
+  }
+
+  update(dt) {
+    const g = this.g, ship = g.ship;
+    const can = g.mode === 'sea' && !g.sinking && g.quests.sketching && g.fishing.state !== 'reel' && !g.nets.mg && ship.pl.mode !== 'auto';
+    if (!can) { this.target = null; this.k = 0; if (g.mode !== 'sea') this.seen = new WeakSet(); return; }
+    const slow = Math.abs(ship.speed) < 1.2;
+    let best = null, bd = 1e9;
+    const st = g.quests.step, wanted = st?.type === 'observe' ? st.places.filter((p) => !G.s.quest.got[p]) : [];
+    for (const c of this._candidates(ship)) {
+      if (this.seen.has(c.key) || (c.still && !slow)) continue;
+      const d = Math.hypot(c.x - ship.x, c.z - ship.z), score = d - (c.place && wanted.includes(c.place) ? 1000 : 0); // what the story wants comes first
+      if (d < c.reach && score < bd) { bd = score; best = c; }
+    }
+    if (!best || best.key !== this.target?.key) { this.k = 0; }
+    this.target = best;
+    if (!best) return;
+    this.k += dt / TIME;
+    if (this.k >= 1) this._done(best);
+  }
+
+  _done(c) {
+    const s = G.s, a = ANIMAL_BY_ID[c.animal], first = !s.animals[c.animal];
+    this.seen.add(c.key); this.target = null; this.k = 0;
+    const e = s.animals[c.animal] ??= { n: 0, day: s.day };
+    e.n++; G.dirty = true;
+    audio.play(first ? 'newspecies' : 'equip', { volume: first ? 0.8 : 0.5 });
+    this.g.hud.toast(first ? `${ico('book')} New page in the animal journal: <b>${a.name}</b>` : `${ico('book')} Another sketch of a ${a.name.toLowerCase()} (${e.n})`, 4);
+    this.g.quests.observed(c.animal, c.place);
+    saveGame();
+  }
+
+  get prompt() {
+    if (!this.target) return null;
+    const a = ANIMAL_BY_ID[this.target.animal], bars = Math.round(this.k * 8);
+    return `${ico('book')} Sketching the ${a.name.toLowerCase()}… <span style="letter-spacing:1px">${'▮'.repeat(bars)}${'▯'.repeat(8 - bars)}</span>`;
+  }
+}

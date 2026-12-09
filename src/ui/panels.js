@@ -10,6 +10,8 @@ import {
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { MAX_CREW_LEVEL } from '../data/crew.js';
 import { RARITY, ZONES, ZONE_COUNT } from '../data/zones.js';
+import { ANIMALS } from '../data/animals.js';
+import { RELICS, relicSlots } from '../data/relics.js';
 import { fishThumb, shipThumb } from './thumbs.js';
 import { h, root, rarClass } from './hud.js';
 import { icon, ico } from './icons.js';
@@ -252,6 +254,7 @@ export class Panels {
     else {
       mid.append(h('div', { class: 'next' }, icon('up'), ` ${o.next.name} — ${tierStats(id, o.next)}`), h('div', { class: 'd' }, o.next.desc));
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
+      else if (id === 'lights' && !G.s.done.q12 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Amos has the know-how'));
       else right.append(this._btn(fmtMoney(o.next.price), () => {
         if (buyUpgrade(id)) { audio.play('buy'); audio.play('equip', { delay: 0.25 }); this.g.onBoatChanged(); this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`); this._refresh(); }
       }, 'gold', !o.afford));
@@ -290,6 +293,7 @@ export class Panels {
             h('span', {}, 'Hold ', h('b', {}, ship.hold)), h('span', {}, 'Crew ', h('b', {}, ship.crew)), h('span', {}, 'Length ', h('b', {}, ship.L + 'm')))),
         h('div', { class: 'right' },
           o.owned ? h('div', { class: 'lv' }, 'OWNED') : o.lower ? h('div', { style: { color: 'var(--dim)', fontSize: '13px' } }, 'Outgrown') :
+            this.g.quests.shipGate(ship) ? h('div', { class: 'req', style: { maxWidth: '150px', textAlign: 'right' } }, this.g.quests.shipGate(ship)) :
             this._btn(fmtMoney(o.cost), () => {
               if (buyShip(ship.id)) { audio.play('buy'); audio.play('levelup', { delay: 0.3 }); audio.play('horn', { delay: 0.9, volume: 0.6 }); this.g.onBoatChanged(true); this.g.hud.showBanner('NEW SHIP', ship.name, ship.desc, 4); this._refresh(); }
             }, 'gold', !o.afford)));
@@ -302,7 +306,9 @@ export class Panels {
     const s = G.s, slots = SHIP_BY_ID[s.ship].crew;
     body.append(h('div', { class: 'sec' }, `CREW ${s.crew.length}/${slots}`));
     if (!slots) body.append(h('div', { class: 'note' }, 'There is barely room for you in that dinghy. Buy a bigger boat and the sailors here will talk business.'));
-    for (const r of CREW_ROLES) {
+    const hiring = this.g.quests.finished || !!s.done.q10;   // Molly finds you your first hand before anyone else will sign on
+    if (slots && !hiring) body.append(h('div', { class: 'note' }, 'The sailors at the bar are not hiring themselves out to strangers yet. Molly is working on them.'));
+    for (const r of hiring ? CREW_ROLES : []) {
       const o = hireOffer(r.id), have = o.have;
       const mid = h('div', { class: 'mid' },
         h('div', { class: 'lv' }, r.name.toUpperCase(), have ? h('span', { class: 'pips' }, Array.from({ length: MAX_CREW_LEVEL }, (_, i) => h('i', { class: i < have.lvl ? 'on' : '' }))) : null),
@@ -407,7 +413,7 @@ export class Panels {
   openJournal() {
     if (this.journal) return;
     const maxZone = Math.max(...Object.keys(G.s.zones).map(Number));
-    if (!G.s.zones[this.jzone]) this.jzone = maxZone;
+    if (typeof this.jzone !== 'string' && !G.s.zones[this.jzone]) this.jzone = maxZone;
     this.shadeJ = h('div', { id: 'shade', class: 'click', onclick: () => this.closeJournal() });
     this.journal = h('div', { id: 'journal', class: 'frame click' });
     this.layer.append(this.shadeJ, this.journal);
@@ -423,7 +429,8 @@ export class Panels {
     el.append(h('div', { class: 'tabs wrap' }, Array.from({ length: ZONE_COUNT }, (_, i) => {
       const z = i + 1, known = s.zones[z], p = journalProgress(z);
       return h('div', { class: 'tab click' + (this.jzone === z ? ' on' : ''), style: { opacity: known ? 1 : 0.45 }, onclick: () => { if (!known) { audio.play('error'); return; } this.jzone = z; audio.play('click'); this._renderJournal(); } }, known ? [ZONES[z].name, h('small', {}, `${p.have}/${p.total}`)] : '???');
-    })));
+    }), this._extraTabs()));
+    if (typeof this.jzone === 'string') { this._renderPages(el); return; }
     const body = h('div', { class: 'body' }), grid = h('div', { class: 'jgrid' });
     const detail = h('div', { id: 'jdetail' }, h('span', { style: { color: 'var(--dim)' } }, ZONES[this.jzone].tag + ' Hover a fish for details.'));
     const hints = G.s.crew.some((c) => c.role === 'scientist');
@@ -445,6 +452,36 @@ export class Panels {
         else detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, '???'), ` · ${RARITY[f.rarity].name} · `, hints && picky ? ['your naturalist suspects: ', condBits(f)] : [icon(METHOD_IC[f.method]), ' ' + f.method]), h('div', { style: { color: 'var(--dim)' } }, 'Not yet discovered.'));
       });
       grid.append(cell);
+    }
+    body.append(grid);
+    el.append(body, detail);
+  }
+
+  // The animal journal (Pip's sketchbook) and the relics, as two more tabs after the fishing zones.
+  _extraTabs() {
+    const s = G.s, out = [], tab = (id, label, sub) => h('div', { class: 'tab click' + (this.jzone === id ? ' on' : ''), onclick: () => { this.jzone = id; audio.play('click'); this._renderJournal(); } }, [label, h('small', {}, sub)]);
+    if (this.g.quests.sketching || Object.keys(s.animals).length) out.push(tab('animals', 'Animals', `${Object.keys(s.animals).length}/${ANIMALS.length}`));
+    if (s.relics.length) out.push(tab('relics', 'Relics', `${Math.min(s.relics.length, relicSlots())}/${relicSlots()} carried`));
+    return out;
+  }
+  _renderPages(el) {
+    const s = G.s, body = h('div', { class: 'body' }), grid = h('div', { class: 'jgrid' });
+    const detail = h('div', { id: 'jdetail' });
+    const cell = (ic, name, sub, on, hover) => { const c = h('div', { class: 'jcell click' + (on ? '' : ' unk') }, h('div', { style: { opacity: on ? 1 : 0.35, padding: '8px 0 2px' } }, (() => { const e = icon(ic); e.style.width = e.style.height = '34px'; return e; })()), h('div', { class: 'nm' }, name), h('div', { class: 'sub' }, sub)); c.addEventListener('mouseenter', () => { detail.innerHTML = ''; detail.append(...hover()); }); return c; };
+    if (this.jzone === 'animals') {
+      detail.append(h('span', { style: { color: 'var(--dim)' } }, 'Lie still near an animal at sea and you sketch it in here. Hover a page for details.'));
+      for (const a of ANIMALS) {
+        const e = s.animals[a.id];
+        grid.append(cell('book', e ? a.name : '???', e ? `sketched ×${e.n}` : a.where, !!e, () => e
+          ? [h('div', {}, h('b', {}, a.name), ` · first sketched on day ${e.day}`), h('div', { style: { color: 'var(--dim)' } }, a.note), h('div', {}, a.where)]
+          : [h('div', {}, h('b', {}, '???')), h('div', { style: { color: 'var(--dim)' } }, 'An empty page. Pip has written a hint at the top: ' + a.where + '.')]));
+      }
+    } else {
+      detail.append(h('span', { style: { color: 'var(--dim)' } }, `You carry ${relicSlots()} relic${relicSlots() > 1 ? 's' : ''}. More slots open up as the story goes on.`));
+      s.relics.forEach((id, i) => {
+        const r = RELICS[id]; if (!r) return;
+        grid.append(cell(r.icon, r.name, i < relicSlots() ? r.perk : 'In your sea chest', true, () => [h('div', {}, h('b', {}, r.name), ' · ', r.perk), h('div', { style: { color: 'var(--dim)' } }, r.desc)]));
+      });
     }
     body.append(grid);
     el.append(body, detail);

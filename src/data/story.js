@@ -9,6 +9,8 @@
 //   fetch    pick up everything in `items` (ids from PICKUPS)
 //   reach    get `dist` metres from the harbour in your boat
 //   kinds    sell `n` different species at the market
+//   salvage  haul `n` drifting `item`s ('log', 'bottle') aboard at sea (world/salvage.js)
+//   pay      bring `money` coins to `npc` (lines when you have it, `short` when you do not)
 //   lamps    light the quay lamps along the basin (harbor.lamps with quest: true)
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
@@ -70,6 +72,14 @@ export const NPCS = {
       ['Lamps are lit. Boats can find us again.', 'Further out the water changes colour. So do the things in it. Go careful.'],
     ],
   },
+  pip: {
+    name: 'Pip', short: 'Pip', where: 'on the green behind the church', at: [-2.5, -20], face: 2.4, scale: 0.72, kite: true,
+    outfit: { coat: 0xe8782e, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xc0392b, boots: 0x2a2a2e },
+    chat: [
+      ['The kite only goes up when the wind is from the sea. I have written that down.', 'Do you think fish can see the kite? I think they can.'],
+      ['I found a crab with one big claw and one small claw. I called him Lopsided Steve.', 'When I grow up I am going to have a boat AND a kite. At the same time.'],
+    ],
+  },
 };
 
 // Things lying about town that a quest sends you to pick up.
@@ -89,7 +99,7 @@ export const SHOPS = {
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
-export const CHAPTERS = { 1: 'Empty Nets' };
+export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name' };
 
 export const QUESTS = [
   {
@@ -251,6 +261,177 @@ export const QUESTS = [
     ],
     reward: { money: 60, open: ['office'], stage: 1 },
     banner: ['CHAPTER ONE COMPLETE', 'Empty Nets', 'Saltwhistle is a town again.'],
+  },
+
+  // ---- Chapter 2: A Boat Worth the Name ---------------------------------------------------------------
+  {
+    id: 'q8', ch: 2, title: 'Ribs on the Slip', giver: 'meg',
+    offer: [
+      ['meg', 'You lit the quay. Good. Now I can see how little I have got.'],
+      ['meg', 'That hull on my slip has been ribs and wishes since the Howl. The storm took every stick of seasoned timber in town.'],
+      ['meg', 'But it did not take it far. Half the old timber yard is floating about out past the pier head. Big logs, sound as a bell once they dry.'],
+      ['meg', 'Bring your boat up slow alongside one and press E to haul it in. Six will do for the planking.'],
+    ],
+    steps: [
+      { type: 'salvage', item: 'log', n: 6, got: 'Log for Meg', text: 'Haul 6 drifting logs out of the sea past the harbour' },
+      {
+        type: 'talk', npc: 'meg', text: 'Bring the logs to Meg at the shipyard',
+        lines: [
+          ['meg', 'Look at the grain on that. Oak, from the old yard. I would know it anywhere.'],
+          ['meg', 'Leave them with me. I will have them sawn and steamed by the time you are back with your next catch.'],
+        ],
+        then: { card: 'The shipyard rings with sawing and hammering into the evening.', hours: 2 },
+        lines2: [
+          ['meg', 'Come and see. Strakes on both sides, right up to the turn of the bilge. She looks like a boat.'],
+          ['meg', 'Shipyard is properly open again. If your dinghy takes a knock, I will patch her.'],
+        ],
+      },
+    ],
+    reward: { money: 40, hull: 0.75 },
+  },
+  {
+    id: 'q9', ch: 2, title: 'Puffin\'s Wings', giver: 'meg',
+    offer: [
+      ['meg', 'Four more logs for the topsides and the thwarts. And then the bit nobody likes: fittings.'],
+      ['meg', 'Bronze for the rudder, a proper tiller, rope, paint. Three hundred coins, and not a copper of it goes in my pocket.'],
+      ['meg', 'Do that, and she is yours. A Puffin Skiff, built right here in Saltwhistle. First new boat off this slip in a year.'],
+    ],
+    steps: [
+      { type: 'salvage', item: 'log', n: 4, got: 'Log for Meg', text: 'Haul 4 more drifting logs out of the sea' },
+      {
+        type: 'pay', npc: 'meg', money: 300, text: 'Bring Meg 300 coins for the fittings',
+        short: [['meg', 'The timber is here. The bronze is not. Three hundred coins, and the chandler in the next bay will not take fish.']],
+        lines: [
+          ['meg', 'That is the last of it. Go and get some sleep. By morning she will be wet.'],
+        ],
+        then: { card: 'Half the town turns out on the quay. Meg knocks out the chocks, and the Puffin Skiff runs down the slip into the harbour.', hours: 3 },
+        lines2: [
+          ['meg', 'Did you hear that splash? That is the best sound in the world.'],
+          ['meg', 'She is tied up at the end of the long pier. A real hull, a hold twice the size, and room for a hand to help you.'],
+          ['meg', 'Molly says sailors are asking for work at the Anchor. Go and see her before someone else hires them.'],
+        ],
+      },
+    ],
+    reward: { ship: 'skiff', hull: 0 }, got: 'Puffin Skiff',
+    banner: ['A NEW BOAT', 'Puffin Skiff', 'Launched from Meg\'s slip. She is tied up at the end of the long pier.'],
+  },
+  {
+    id: 'q10', ch: 2, title: 'Hands Wanted', giver: 'molly',
+    offer: [
+      ['molly', 'A skiff! The whole bar watched her go down the slip. Half of them cried. The other half were already crying.'],
+      ['molly', 'Now, that one in the corner is Ned Barnacle. Fished out of this harbour thirty years before the Howl took his boat.'],
+      ['molly', 'He will not take wages from a stranger, he says. But he will work for a share of the catch. I told him you were no stranger.'],
+      ['molly', 'Take him out. He fishes off the rail while you lie still. Land ten fish between you, and the rest of the bar will see you are worth signing on with.'],
+    ],
+    start: { crew: { role: 'angler', name: 'Ned Barnacle' } },
+    steps: [
+      { type: 'catch', where: 'boat', crew: true, n: 10, text: 'Land 10 fish from the Puffin Skiff, you and Ned together' },
+      {
+        type: 'talk', npc: 'molly', text: 'Tell Molly how Ned got on',
+        lines: [
+          ['molly', 'Ned was in before you, telling everyone about the one that got away. It was bigger every time.'],
+          ['molly', 'He is staying on. And you have done it now: three more of them asked me about you. Sailors, a cook, a lad who swears he can mend an engine.'],
+          ['molly', 'Come to the Anchor when you want a hand. I will vouch for you.'],
+        ],
+      },
+    ],
+    reward: { money: 80 },
+    after: [['molly', 'Pip was in here earlier, looking for you. Something about bottles. That child has never once told me a whole story.']],
+  },
+  {
+    id: 'q11', ch: 2, side: true, title: 'Pip\'s Bottles', giver: 'pip',
+    offer: [
+      ['pip', 'You have a REAL boat now. Everybody says so.'],
+      ['pip', 'Look. I found this on the beach. A bottle with a letter in it. It says "PART ONE" and then a drawing of half an island.'],
+      ['pip', 'There must be more parts. Bottles float, so they are in the sea. You are in the sea a lot. Will you find them? Please? Three, I think. Maybe three.'],
+    ],
+    steps: [
+      { type: 'salvage', item: 'bottle', n: 3, got: 'Bottle with a letter', text: 'Fish 3 bottles with letters out of the sea (they drift further out)' },
+      {
+        type: 'talk', npc: 'pip', text: 'Bring the bottles to Pip on the green',
+        lines: [
+          ['pip', 'Part two! Part three! And this one is part four, which nobody even knew about!'],
+          ['pip', 'Put them together and it is an island with a big X. That is Bottle Isle, out past the harbour where the water goes light. Everyone knows X means treasure.'],
+          ['pip', 'I am not allowed in boats past the pier. You go. I will stay here and be in charge.'],
+        ],
+      },
+      {
+        type: 'spot', place: 'bottleIsle', label: 'Run ashore and dig where the X is', flag: 'chest', text: 'Sail to Bottle Isle and dig where the map says',
+        then: { card: 'You run the skiff up on the sand, pace out twelve steps from the leaning palm, and dig. The spade hits wood.' },
+        lines: [['you', 'A sea chest, sealed with tar. Inside, wrapped in oilcloth: a painted cork float on a brass swivel, and a note. "For whoever needs the luck more than I did."']],
+      },
+      {
+        type: 'talk', npc: 'pip', text: 'Show Pip what was in the chest',
+        lines: [
+          ['pip', 'A REAL treasure. I knew it. I knew it the whole time.'],
+          ['pip', 'It is a bobber. A lucky one, you can tell from the paint. You should keep it. Fish like lucky things.'],
+          ['pip', 'I am keeping the letters. They are mine. I am going to read them every night.'],
+        ],
+      },
+    ],
+    reward: { money: 60, relic: 'bobber' }, got: 'Relic: Lucky Bobber',
+  },
+  {
+    id: 'q12', ch: 2, title: 'Mind the Rocks', giver: 'amos',
+    offer: [
+      ['amos', 'Boats are coming back. Good. Boats are also going to find the Teeth in the dark. Not good.'],
+      ['amos', 'The Teeth are a nest of rocks off the west side, past the shallows. The old marker buoys went in the Howl.'],
+      ['amos', 'I have four new ones in the shed. Take them out and lay one on each side of the Teeth. Slow and close, and E to drop it over.'],
+    ],
+    steps: [
+      { type: 'buoys', text: 'Lay 4 marker buoys round the Teeth, west of the harbour' },
+      {
+        type: 'talk', npc: 'amos', text: 'Tell Amos the buoys are out',
+        lines: [
+          ['amos', 'I saw them from the gallery last night. Four little lights round the Teeth, steady as you like.'],
+          ['amos', 'You have a knack for lights. Here. How to rig a proper masthead lamp and a searchlight, written down by somebody who learned it the wet way.'],
+          ['amos', 'Meg can fit them. Night fishing is a different sea, once you can see it.'],
+        ],
+      },
+    ],
+    reward: { money: 120 }, got: 'Ship lights at the shipyard',
+  },
+  {
+    id: 'q13', ch: 2, side: true, title: 'The Seal Count', giver: 'pip',
+    offer: [
+      ['pip', 'I am doing a project. It is about seals. I need to count them, but I am not allowed in boats past the pier.'],
+      ['pip', 'There are two sandbars where they lie in the sun: North Bar, straight out from the lighthouse, and Gannet Bar, far out east.'],
+      ['pip', 'Here, have my sketchbook. Stop the boat near the seals and draw them, then I can count them from the drawings. Draw anything else you see too!'],
+    ],
+    steps: [
+      { type: 'observe', animal: 'seal', places: ['northBar', 'gannetBar'], text: 'Lie still near the seals on North Bar and Gannet Bar and sketch them' },
+      {
+        type: 'talk', npc: 'pip', text: 'Show Pip your seal sketches',
+        lines: [
+          ['pip', 'One, two, three... that one is the same seal, it has the funny whiskers. So that is... lots. Lots of seals.'],
+          ['pip', 'My project is finished. You can keep the sketchbook. It can be your animal journal. There are empty pages for whales and things.'],
+        ],
+      },
+    ],
+    reward: { money: 50 }, got: 'Animal journal',
+  },
+  {
+    id: 'q14', ch: 2, title: 'Feast of Small Things', giver: 'molly',
+    offer: [
+      ['molly', 'I have been thinking. Saltwhistle has not had a proper feast since before the Howl.'],
+      ['molly', 'Not a big one. Small things. A bit of everything the sea gives us, so everyone can see it is giving again.'],
+      ['molly', 'Bring me eight different kinds of fish. One of each is plenty. I will do the rest.'],
+    ],
+    steps: [
+      {
+        type: 'deliver', npc: 'molly', kinds: 8, n: 8, text: 'Bring Molly 8 different species of fish',
+        short: [['molly', 'Lovely, but it is the same old faces. Eight different kinds, love. Variety is the whole point.']],
+        lines: [['molly', 'Look at that. Eight kinds, and not a turnip among them. Tables out on the quay, everyone!']],
+        then: { card: 'Lanterns, long tables and the whole town on the quay. Somebody finds a fiddle. Meg dances with Tobias, who complains about it the entire time.', hour: 20 },
+        lines2: [
+          ['molly', 'Do you see them all? Half these faces I have not seen since the storm. They came back for this.'],
+          ['brine', 'Saltwhistle is a working harbour again. I will not make a speech. Molly has threatened me.'],
+          ['meg', 'And I have already laid the keel for the next one on the slip. Do not tell anyone. It is a surprise.'],
+        ],
+      },
+    ],
+    reward: { money: 150, stage: 2 },
+    banner: ['CHAPTER TWO COMPLETE', 'A Boat Worth the Name', 'Saltwhistle is a working harbour again.'],
   },
 ];
 

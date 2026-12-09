@@ -5,6 +5,7 @@ import { SHIPS, SHIP_BY_ID } from '../data/ships.js';
 import { UPGRADES, UPGRADE_BY_ID, tierOf } from '../data/upgrades.js';
 import { CREW_BY_ID, CREW_ROLES, MAX_CREW_LEVEL, trainCost, crewName } from '../data/crew.js';
 import { ZONES, RARITY } from '../data/zones.js';
+import { carried } from '../data/relics.js';
 import { clamp, lerp, weightedPick, makeRng } from '../util.js';
 
 const SAVE_KEY = 'saltwhistle.save.v2';   // v2: the story begins on the quay; older saves are not carried over
@@ -36,6 +37,10 @@ export function newState() {
     rod: false,      // nothing to fish with until Tobias lends you his pole
     open: {},        // shop id -> true once its keeper is back in business
     stage: 0,        // how far Saltwhistle has recovered
+    buoys: {},       // marker buoys laid out at sea (index in world/landmarks.js BUOY_SPOTS -> true)
+    animals: {},     // animal journal: id -> { n, day }
+    relics: [],      // relics found, in the order found; the first `relicSlots` are carried
+    hull: 0.08,      // how much of the hull on Meg's slip is planked (0..1); after a launch, the next hull's ribs
     quest: null,     // the running quest: { id, step, n, got: {} }
     done: {},        // quest id -> day it was finished
     lamps: {},       // quay lamps lit by hand
@@ -100,7 +105,7 @@ export function boatStats(s = G.s) {
     rodPower: rod.power, cast: rod.cast, hookWindow: rod.window,
     lineKg: line.kg,
     luck: lure.luck + crewLevel('scientist') * 0.06 * cb,
-    bite: lure.bite * (1 + crewLevel('cook') * 0.04),
+    bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1),
     harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
     net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
     lightRange: t('lights').glow, nightBonus: t('lights').night,

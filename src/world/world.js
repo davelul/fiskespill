@@ -24,6 +24,7 @@ export class World {
     this.hotspots = [];
     this.floaters = [];
     this.shadows = [];
+    this.fixed = [];     // props that are always in the same place (world/landmarks.js)
     this.extra = null;   // colliders owned by someone else (passing boats), re-read every frame
     this.clock = 0;
     this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
@@ -45,7 +46,7 @@ export class World {
       for (let t = 0; t < tries; t++) {
         if (rnd() > prob * (tries === 2 ? 0.6 : 0.7)) continue;
         const x = ox + 12 + rnd() * (CHUNK - 24), z = oz + 12 + rnd() * (CHUNK - 24);
-        if (!farEnough(x, z)) continue;
+        if (!farEnough(x, z) || this.fixed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 22)) continue;
         const def = PROPS[type](rnd, zone);
         if (ch.props.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + def.r + 6)) { disposeObject(def.group); continue; }
         def.group.position.set(x, 0, z);
@@ -108,7 +109,7 @@ export class World {
       col.length = 0;
       for (const c of this.harbor.colliders) col.push(c);
       for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
-      for (const ch of this.chunks.values()) {
+      for (const ch of [{ props: this.fixed, hotspots: [] }, ...this.chunks.values()]) {
         for (const p of ch.props) {
           if (p.r > 0) col.push(p);
           if (p.isle != null) isl.push({ x: p.x, z: p.z, r: p.isleR ?? p.r * 1.15, beach: p.isle, d: Math.hypot(p.x - bx, p.z - bz) - p.r });

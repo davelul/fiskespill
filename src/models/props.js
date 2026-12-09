@@ -69,7 +69,7 @@ export const PROPS = {
     let gull = false;
     if (rnd() < 0.3 && zone.id <= 5) { gull = true; b.box(0.2, top, 0, 0.18, 0.16, 0.34, 0xf5f5f0); b.box(0.2, top + 0.16, 0.14, 0.12, 0.12, 0.14, 0xf5f5f0); b.box(0.2, top + 0.18, 0.26, 0.05, 0.04, 0.1, 0xf2a020); } // gull
     const out = { group: b.build(), r: R, isle: 0.35 }, d6 = dice(R);
-    if (!gull && zone.id <= 6 && d6() < 0.4) { const c = cormorant(d6); c.group.position.set(-0.1, top, 0); settle(out, [c]); }
+    if (!gull && zone.id <= 6 && d6() < 0.4) { const c = cormorant(d6); c.group.position.set(-0.1, top, 0); settle(out, [c]); out.fauna = 'cormorant'; }
     return out;
   },
   islet(rnd, zone) {
@@ -100,7 +100,7 @@ export const PROPS = {
     if (zone.id <= 3 && d6() < 0.5) {
       const a0 = d6() * TAU, list = [];
       for (let i = 0, k = 2 + Math.floor(d6() * 3); i < k; i++) { const f = flamingo(d6), a = a0 + i * 0.16 + d6() * 0.06, rr = R * (0.84 + d6() * 0.05); f.group.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr); f.group.rotation.y = d6() * TAU; list.push(f); }
-      settle(out, list);
+      settle(out, list); out.fauna = 'flamingo';
     }
     return out;
   },
@@ -115,7 +115,7 @@ export const PROPS = {
     if (d6() < 0.65) {
       const list = [];
       for (let i = 0, k = 1 + Math.floor(d6() * 3); i < k; i++) { const sl = baskingSeal(d6), a = d6() * TAU, rr = R * 0.34 * Math.sqrt(d6()); sl.group.position.set(Math.cos(a) * rr + i * 0.3, 0.3, Math.sin(a) * rr); sl.group.rotation.y = d6() * TAU; list.push(sl); }
-      settle(out, list);
+      settle(out, list); out.fauna = 'seal';
     }
     return out;
   },
@@ -218,9 +218,9 @@ export const PROPS = {
     const hump = rnd() < 0.3;
     if (hump) b.with(SURF.SNOW, () => b.box(0, 0.28, 0, R * 0.5, 0.3, R * 0.4, 0xeaf6fb, { top: 0.6 }));
     const out = { group: b.build(), r: R * 0.7, isle: null, float: 0.6, soft: true, ice: true }, d6 = dice(R), roll = d6();
-    if (roll < 0.45) settle(out, [penguins(d6, R, 0.28)]);
-    else if (roll < 0.57 && !hump && R > 3.2) { const pb = polarBear(d6); pb.group.position.y = 0.28; pb.group.rotation.y = d6() * TAU; settle(out, [pb]); }
-    else if (roll < 0.72) { const sl = baskingSeal(d6, true); sl.group.position.set(hump ? R * 0.42 : 0, 0.28, 0); sl.group.rotation.y = d6() * TAU; settle(out, [sl]); }
+    if (roll < 0.45) { settle(out, [penguins(d6, R, 0.28)]); out.fauna = 'penguin'; }
+    else if (roll < 0.57 && !hump && R > 3.2) { const pb = polarBear(d6); pb.group.position.y = 0.28; pb.group.rotation.y = d6() * TAU; settle(out, [pb]); out.fauna = 'polarbear'; }
+    else if (roll < 0.72) { const sl = baskingSeal(d6, true); sl.group.position.set(hump ? R * 0.42 : 0, 0.28, 0); sl.group.rotation.y = d6() * TAU; settle(out, [sl]); out.fauna = 'seal'; }
     return out;
   },
   vent(rnd, zone) {
