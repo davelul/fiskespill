@@ -137,6 +137,7 @@ uniform float uGlow;
 uniform float uSparkle;
 uniform float uIce;
 uniform float uPix;
+uniform float uStyle;      // 0 = the banded look; 1 = open ocean; 2 = bright glitter; 3 = bands with ripples, glitter and whitecaps
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
@@ -203,6 +204,51 @@ void main() {
   float glint = edge(1.05, fS) * edge(mix(0.33, 0.24, storm), fold);   // pinched hard, and leaning to the light: the lit lip of a crest
   col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
 
+  // --- trial looks (uStyle 1..3): fine ripples riding on the swell, sun glitter, whitecaps out on open water ---
+  float sOcean = step(0.5, uStyle) * step(uStyle, 2.5);   // 1, 2: smooth shading
+  float sAny = step(0.5, uStyle);
+  vec2 wd = normalize(uWind + vec2(1e-4));
+  vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
+  if (sAny > 0.5) {
+    vec2 rp = p + wd * uTime * 0.7;
+    vec2 ra = vec2(dot(rp, wd) * 0.7, dot(rp, vec2(-wd.y, wd.x)) * 1.2);     // ripples run across the wind
+    float e = 0.18;
+    float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
+    vec2 g1 = vec2(rx - r0, rz - r0) / e;
+    vec2 rb = rp * 2.3 - wd * uTime * 0.9 + 11.0;
+    float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
+    vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
+    vec2 gl = vec2(g1.x * wd.x - g1.y * wd.y, g1.x * wd.y + g1.y * wd.x);      // back to world axes (roughly)
+    vec2 gr = gl * 0.07 + g2 * 0.02;
+    Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
+    patchy = fbm(p * 0.016 + wd * uTime * 0.008 + 3.0);
+    // glitter: tiny facets tipped hard toward the light flash white
+    float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
+    vec2 gc = floor(p / max(uPix * 1.5, 0.05));
+    float gate = step(mix(0.94, 0.9, step(1.5, uStyle) * step(uStyle, 2.5)), sH(gc + floor(uTime * 6.0 + sH(gc) * 9.0)));
+    spark = edge(mix(2.4, 2.0, step(1.5, uStyle) * step(uStyle, 2.5)), fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
+    // whitecaps: patches of broken white on the higher water, stretched downwind, fixed in the sea and slowly drifting
+    vec2 cq = vec2(dot(p, wd) * 0.3, dot(p, vec2(-wd.y, wd.x)) * 0.8) - vec2(uTime * 0.07, 0.0);
+    float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
+    float few = step(1.5, uStyle) * step(uStyle, 2.5);                       // the glitter look keeps them rare
+    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), few);
+    float capA = step(th, cn + smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25);
+    float capB = step(th + 0.035, cn + smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25);
+    cap = capA * mix(0.55, 1.0, capB) * lace(p * 1.4 + wd * uTime * 0.2, uTime * 0.5);
+  }
+  if (sOcean > 0.5) {
+    vec3 V = normalize(cameraPosition - vWorld);
+    float fres = pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 3.0);
+    float bright = step(1.5, uStyle);
+    float dif = clamp(dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003), -2.5, 2.5);
+    vec3 base = mix(uDeep, uMid, 0.25 + 0.55 * patchy + 0.15 * bright);
+    base = mix(base, uLight, smoothstep(0.4, 1.8, hS) * 0.3);                 // light through the thin water near a crest
+    base *= mix(vec3(0.78, 0.9, 1.08), vec3(0.95, 1.0, 1.04), bright);       // a deeper, bluer open sea
+    col = base * (1.0 + 0.11 * dif) + mix(vec3(0.35, 0.5, 0.65), vec3(0.6, 0.78, 0.95), bright) * fres * 0.55;
+  } else if (sAny > 0.5) {
+    col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;                     // broad darker and lighter fields
+  }
+
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
   float shore = 0.0;
@@ -253,6 +299,7 @@ void main() {
   float foam = edge(0.95, pkE);
   rim = max(rim, shoreRim * 0.8);
   foam = max(foam, step(0.5, shore) * lace(p * 1.3, uTime * 1.4));
+  foam = max(foam, cap * open * (1.0 - shallow));
 
   // --- hulls: a dark contact shadow, a froth line along the planking, a bow wave ---
   float hullShade = 0.0;
@@ -333,6 +380,7 @@ void main() {
   vec3 light = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
   col *= light;
   col = mix(col, uFoam * (uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp), clamp(foam, 0.0, 1.0));
+  col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
   {
@@ -409,6 +457,7 @@ export class Sea {
         uWind: { value: new THREE.Vector2(1, 0) },
         uRain: { value: 0 }, uCloud: { value: 0 }, uGlow: { value: 0 },
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
+        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 0) || 0 },
       },
     ]);
     // lantern uniforms are shared with every lit material
