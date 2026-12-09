@@ -2,9 +2,11 @@
 # the repository is uploaded as it is.
 name: Deploy to GitHub Pages
 
+# GitHub only lets the repository's default branch deploy to the github-pages
+# environment, so both candidates are listed; the other one is turned away.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/sharp-gauss-dx6ws3]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +15,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
