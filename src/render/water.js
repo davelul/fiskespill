@@ -1,7 +1,8 @@
-// The sea: a mesh that the waves really move, shaded facet by facet so that the
-// light shows every slope. One wave model is evaluated twice: on the GPU to
-// shape the mesh, and in JS (Sea.height / Sea.sample) so that boats, buoys,
-// foam and fish ride exactly the same swell the player sees.
+// The sea: a dense mesh moved by Gerstner waves, so crests pinch and rise and
+// troughs widen, smoothly shaded from normals recomputed every frame. One wave
+// model is evaluated twice: on the GPU to shape the mesh, and in JS
+// (Sea.height / Sea.sample / Sea.drift) so that boats, buoys, foam and fish
+// ride exactly the same swell the player sees.
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff } from '../util.js';
@@ -18,52 +19,64 @@ export const WATER = {
   waveAmplitude: 1,       // height of every wave (1 = as designed)
   waveFrequency: 1,       // above 1 packs the waves closer together
   waveSpeed: 0.72,        // 1 = the true deep-water speed for each wavelength
-  calmWaves: 1,           // the waves that are there even in flat calm
+  calmWaves: 1,           // the swell that is there even in flat calm
+  crestSharpness: 0.62,   // 0 = round sine waves, towards 1 = crests pinched thin over wide troughs
   buoyancyStiffness: 26,  // how hard a hull is pushed back to its water line
   buoyancyDamping: 5.5,   // how quickly its bobbing settles: lower is livelier, higher is heavier
+  sway: 1.6,              // how much a hull is carried to and fro by each passing wave (1 = as the water moves)
 };
 
-// The sea is a sum of travelling waves, longest first. Each has a share of the sea state's amplitude and a
-// small amplitude of its own that it keeps in any weather, so even calm water rises and falls.
-const WAVE_DEFS = [
-  // wavelength (m), share of the sea state, amplitude it always has (m), direction offset, crest sharpness
-  { len: 46, share: 0.3, floor: 0, off: 0.0, sharp: 1.7 },
-  { len: 29, share: 0.22, floor: 0.02, off: 0.3, sharp: 1.6 },
-  { len: 18, share: 0.17, floor: 0.04, off: -0.36, sharp: 1.45 },
-  { len: 12, share: 0.14, floor: 0.06, off: 0.55, sharp: 1.35 },
-  { len: 8.5, share: 0.1, floor: 0.05, off: -0.62, sharp: 1.25 },
-  { len: 6.2, share: 0.07, floor: 0.03, off: 0.85, sharp: 1.15 },
+// The sea is a sum of travelling waves, longest first. Lengths and headings share no common measure, so the
+// pattern does not come round again. Each has a share of the sea state's amplitude and an amplitude of its own
+// that it keeps in any weather: even a calm sea rolls.
+const WAVE_DEFS = [   // wavelength (m), share of the sea state, amplitude it always has (m), heading off the wind (rad)
+  { len: 37.3, share: 0.3, floor: 0.1, off: 0.0 },
+  { len: 22.7, share: 0.24, floor: 0.07, off: 0.27 },
+  { len: 13.9, share: 0.18, floor: 0.05, off: -0.34 },
+  { len: 8.9, share: 0.13, floor: 0.035, off: 0.53 },
+  { len: 5.9, share: 0.09, floor: 0.022, off: -0.19 },
+  { len: 4.1, share: 0.06, floor: 0.013, off: 0.71 },
 ];
+// Two slow fields, the same here and in the shader, keep the sea from looking ruled: one bends the crest lines,
+// one makes the waves run higher in some patches than in others.
+const WARP = 2.4;
+const warpX = (x, z) => x + WARP * (Math.sin(z * 0.047 + 1.3) + 0.6 * Math.sin(x * 0.031 - z * 0.019 + 4.1));
+const warpZ = (x, z) => z + WARP * (Math.sin(x * 0.041 + 2.7) + 0.6 * Math.sin(z * 0.029 + x * 0.023 + 0.6));
+const swellGain = (x, z, t) => 1 + 0.24 * Math.sin(x * 0.021 + z * 0.013 + t * 0.07) * Math.sin(-x * 0.011 + z * 0.017 + 1.7);
 
 // The wave model in GLSL.
 const WAVES_GLSL = /* glsl */ `
-uniform vec4 uWaveA[${NW}]; // dir.x, dir.z, k, _
-uniform vec4 uWaveB[${NW}]; // amp, sharp, phase, _
+uniform vec4 uWaveA[${NW}]; // dir.x, dir.z, k, phase
+uniform vec4 uWaveB[${NW}]; // amp, _, _, _
 uniform vec4 uPk[${NP}];    // x, z, dir.x, dir.z
 uniform vec4 uPkB[${NP}];   // amp, width, halfLen, _
-// Height, slope and crest weight of the sea at p.
-void seaAt(vec2 p, out float h, out vec2 grad, out float crest) {
-  h = 0.0; grad = vec2(0.0); crest = 0.0;
+uniform float uPinch;
+uniform float uTime;
+// Where the water that rests at p0 is now (Gerstner: it circles as each wave passes), and how near a crest.
+vec3 seaPoint(vec2 p0, out float crest) {
+  vec2 q = p0 + ${WARP.toFixed(1)} * vec2(sin(p0.y * 0.047 + 1.3) + 0.6 * sin(p0.x * 0.031 - p0.y * 0.019 + 4.1),
+                         sin(p0.x * 0.041 + 2.7) + 0.6 * sin(p0.y * 0.029 + p0.x * 0.023 + 0.6));
+  float m = 1.0 + 0.24 * sin(p0.x * 0.021 + p0.y * 0.013 + uTime * 0.07) * sin(-p0.x * 0.011 + p0.y * 0.017 + 1.7);
+  float y = 0.0; vec2 d = vec2(0.0); crest = 0.0;
   for (int i = 0; i < ${NW}; i++) {
-    vec4 a = uWaveA[i]; vec4 b = uWaveB[i];
-    float ph = dot(a.xy, p) * a.z + b.z;
-    float s = sin(ph), c = cos(ph);
-    float u = 0.5 + 0.5 * s;
-    float pm = pow(max(u, 1e-4), b.y - 1.0), pw = pm * u;
-    h += b.x * (2.0 * pw - 1.0);
-    grad += a.xy * (b.x * b.y * pm * c * a.z);
-    crest += b.x * pw;
+    vec4 a = uWaveA[i];
+    float A = uWaveB[i].x * m;
+    float ph = dot(a.xy, q) * a.z + a.w;
+    float s = sin(ph);
+    y += A * s;
+    d += a.xy * (A * cos(ph));
+    crest += A * (0.5 + 0.5 * s);
   }
   for (int i = 0; i < ${NP}; i++) {
     vec4 a = uPk[i]; vec4 b = uPkB[i];
-    vec2 r = p - a.xy;
+    vec2 r = p0 - a.xy;
     float s = dot(r, a.zw);
     float l = dot(r, vec2(-a.w, a.z));
     float e = exp(-s * s / (b.y * b.y)) * (1.0 - smoothstep(b.z * 0.55, b.z, abs(l)));
-    h += b.x * e;
-    grad += a.zw * (-2.0 * s / (b.y * b.y)) * b.x * e;
+    y += b.x * e;
     crest += b.x * e * 1.6;
   }
+  return vec3(p0.x + d.x * uPinch, y, p0.y + d.y * uPinch);
 }
 `;
 
@@ -77,16 +90,17 @@ varying float vH;
 varying float vCrest;
 
 void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  float h, crest; vec2 grad;
-  seaAt(wp.xz, h, grad, crest);
-  vH = h; vCrest = crest;
-  vec3 transformed = vec3(position.x, h, position.z);
-  vec3 objectNormal = normalize(vec3(-grad.x, 1.0, -grad.y));
-  vN = objectNormal;
+  vec2 p0 = (modelMatrix * vec4(position, 1.0)).xz;
+  float crest, c1;
+  vec3 P = seaPoint(p0, crest);
+  // the normal of the surface as it is this frame, from two neighbouring points of it
+  vec3 Px = seaPoint(p0 + vec2(0.4, 0.0), c1);
+  vec3 Pz = seaPoint(p0 + vec2(0.0, 0.4), c1);
+  vec3 objectNormal = normalize(cross(Pz - P, Px - P));
+  vN = objectNormal; vH = P.y; vCrest = crest;
   vec3 transformedNormal = normalMatrix * objectNormal;
-  vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
-  vWorld = worldPosition.xyz;
+  vec4 worldPosition = vec4(P, 1.0);
+  vWorld = P;
   vec4 mvPosition = viewMatrix * worldPosition;
   gl_Position = projectionMatrix * mvPosition;
   #include <shadowmap_vertex>
@@ -158,26 +172,23 @@ void main() {
   // Snap shading coordinates to the world-size of one screen pixel so that
   // patterns stay crisp instead of crawling.
   vec2 p = floor(vWorld.xz / uPix) * uPix;
-  // Flat shading: every triangle of the mesh is one facet with one normal, so the light catches each slope
-  // of a wave differently and the surface reads as solid, low-poly 3D.
-  vec3 Nf = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  if (Nf.y < 0.0) Nf = -Nf;
-  vec3 Ns = normalize(vN);                       // the smooth wave slope: carries the shape of the swell
-  vec3 N = normalize(mix(Ns, Nf, 0.5));
+  vec3 N = normalize(vN);
+  // the same normal with its slope exaggerated: what the light sees, so that a gentle swell still shows its shape
+  vec3 Nl = normalize(vec3(N.x * 2.2 * uSlope, N.y, N.z * 2.2 * uSlope));
   float amp = max(uAmpSum, 0.05);
   float dth = bayer4(gl_FragCoord.xy);
   // screen-aligned coordinates: r.x runs right, r.y runs toward the camera
   vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
 
-  // --- base colour: each facet lit by how it faces the sun, crests lighter than troughs ---
-  float hN = clamp(vH / (amp * 1.25) * 0.5 + 0.5, 0.0, 1.0);
+  // --- base colour by wave height: dark in the troughs, bright on the rising slopes and crests ---
+  float hN = clamp(vH / (amp * 1.05) * 0.5 + 0.5, 0.0, 1.0);
   float ndl = clamp(dot(N, normalize(uSunDir)), 0.0, 1.0);
-  vec2 sun2 = normalize(uSunDir.xz);
-  float facing = clamp(dot(Ns.xz, sun2) * 5.5 * uSlope, -0.5, 0.5);
-  float facet = clamp(dot(Nf.xz - Ns.xz, sun2) * 5.5 * uSlope, -0.3, 0.3);
-  float tone = clamp(0.42 + facing * 0.6 + facet * 0.45 + (hN - 0.5) * 0.5, 0.0, 1.0);
-  vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.55, tone));
-  col = mix(col, uLight, smoothstep(0.5, 1.0, tone));
+  float facing = clamp(dot(Nl.xz, normalize(uSunDir.xz)) * 1.4, -0.5, 0.5);
+  float drift = fbm(p * 0.045 + uWind * uTime * 0.02) - 0.5;          // slow patches, so no two stretches match
+  float tone = clamp(0.08 + hN * 0.7 + facing * 0.44 + drift * 0.12, 0.0, 1.0);
+  vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.5, tone));
+  col = mix(col, uLight, smoothstep(0.42, 0.95, tone));
+  col = mix(col, uLight * 1.1 + 0.05, smoothstep(0.8, 1.0, hN) * 0.55);  // the highest crests catch the light
 
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
@@ -224,12 +235,12 @@ void main() {
   }
 
   // --- whitecaps: a pale rim, then lacy froth, then wind streaks in a gale ---
-  float crestN = vCrest / amp;
+  float crestN = vCrest / amp;                 // 0 in the deepest trough, 1 where every wave peaks at once
   float fn = fbm(p * 0.33 + uWind * uTime * 0.15);
-  float capThresh = mix(1.0, 0.6, clamp((uAmp - 0.15) / 2.2, 0.0, 1.0));
-  float cap = smoothstep(capThresh - 0.08, capThresh + 0.2, crestN * 1.02 + fn * 0.22) * smoothstep(0.14, 0.28, uAmp);   // none in a calm
-  float rim = step(0.12, cap);
-  float foam = step(0.48, cap) * max(lace(p, uTime), step(0.8, cap));
+  float capThresh = mix(0.99, 0.86, clamp((uAmp - 0.1) / 2.0, 0.0, 1.0));
+  float cap = smoothstep(capThresh - 0.04, capThresh + 0.14, crestN + (fn - 0.5) * 0.16) * smoothstep(0.08, 0.22, uAmp);   // none in a flat calm
+  float rim = smoothstep(0.1, 0.5, cap);
+  float foam = smoothstep(0.4, 0.85, cap) * lace(p * 1.5, uTime) * 0.85;      // torn froth along the tops, never a solid sheet
   // spindrift: thin torn streaks of foam lying along the wind in a gale
   vec2 wr = vec2(dot(p, vec2(uWind.y, -uWind.x)), dot(p, uWind));
   float gale = smoothstep(0.9, 2.4, uAmp);
@@ -304,12 +315,11 @@ void main() {
     foam = max(foam, sp * 0.8);
   }
 
-  // --- sun glitter ---
+  // --- sunlight on the angled wave faces: a soft sheen that travels with the swell ---
   vec3 V = normalize(vec3(1.0, 1.1, 1.0));
   vec3 Hh = normalize(normalize(uSunDir) + V);
-  float spec = pow(clamp(dot(N, Hh), 0.0, 1.0), 90.0);
-  float glint = step(0.5, spec + (sH(floor(p / (uPix * 2.0)) + floor(uTime * 6.0)) - 0.5) * 0.9) * step(0.12, spec);
-  col += uSunCol * glint * uSparkle * 0.7;
+  float spec = pow(clamp(dot(Nl, Hh), 0.0, 1.0), 18.0);
+  col += uSunCol * spec * uSparkle * 0.4 * (1.0 - clamp(foam, 0.0, 1.0));
 
   // --- bioluminescence (deep zones at night) ---
   if (uGlow > 0.01) {
@@ -344,13 +354,15 @@ void main() {
 }
 `;
 
+const _o = { y: 0, dx: 0, dz: 0 };
+
 export class Sea {
-  constructor(size = 300, cells = 240) {
+  constructor(size = 300, cell = 0.7, fine = 70) {
     this.size = size;
-    this.cell = size / cells;
+    this.cell = cell;
     this.time = 0;
     this.amp = 0.3; // significant amplitude in metres
-    this.chop = 1;  // how much of the ever-present wind chop there is (0..1)
+    this.chop = 1;  // how much of the ever-present swell there is (0..1)
     this.windDir = 0.6; // radians, direction the wind blows TOWARD
     this.waves = WAVE_DEFS.map((d, i) => ({
       ...d,
@@ -362,19 +374,24 @@ export class Sea {
     }));
     this.packets = [];
 
-    const geo = new THREE.PlaneGeometry(size, size, cells, cells);
-    geo.rotateX(-Math.PI / 2);
-    // split neighbouring squares along opposite diagonals: facets then form diamonds, not a one-way grain
-    const idx = [], n1 = cells + 1;
-    for (let iy = 0; iy < cells; iy++) for (let ix = 0; ix < cells; ix++) {
-      const a = ix + n1 * iy, b = ix + n1 * (iy + 1), c = ix + 1 + n1 * (iy + 1), d = ix + 1 + n1 * iy;
-      if ((ix + iy) & 1) idx.push(a, b, c, a, c, d); else idx.push(a, b, d, b, c, d);
+    // A square grid, fine where the camera can see (out to `fine` metres from its centre) and coarser beyond.
+    const half = [0];
+    while (half[half.length - 1] < fine) half.push(half[half.length - 1] + cell);
+    for (let w = cell; half[half.length - 1] < size / 2; w *= 1.1) half.push(Math.min(size / 2, half[half.length - 1] + w));
+    const xs = [...half.slice(1).reverse().map((v) => -v), ...half], n1 = xs.length;
+    const pos = new Float32Array(n1 * n1 * 3), idx = [];
+    for (let iz = 0; iz < n1; iz++) for (let ix = 0; ix < n1; ix++) pos.set([xs[ix], 0, xs[iz]], (iz * n1 + ix) * 3);
+    for (let iz = 0; iz < n1 - 1; iz++) for (let ix = 0; ix < n1 - 1; ix++) {
+      const a0 = ix + n1 * iz, b0 = ix + n1 * (iz + 1), c0 = ix + 1 + n1 * (iz + 1), d0 = ix + 1 + n1 * iz;
+      idx.push(a0, b0, d0, b0, c0, d0);
     }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
     this.uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.lights,
       {
-        uTime: { value: 0 }, uAmp: { value: 0.3 }, uAmpSum: { value: 0.3 }, uSlope: { value: 1 },
+        uTime: { value: 0 }, uAmp: { value: 0.3 }, uAmpSum: { value: 0.3 }, uSlope: { value: 1 }, uPinch: { value: 1 },
         uWaveA: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uWaveB: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uPk: { value: Array.from({ length: NP }, () => new THREE.Vector4()) },
@@ -458,18 +475,22 @@ export class Sea {
     u.uTime.value = this.time % 3600;
     u.uAmp.value = this.amp;
     u.uWind.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
-    let sum = 0, steep = 0;
+    let sum = 0, steep = 0, steepSum = 0;
     this.waves.forEach((w, i) => {
       w.dx = Math.sin(w.angle); w.dz = Math.cos(w.angle);
       const full = (this.amp * w.share + w.floor * this.chop * WATER.calmWaves) * WATER.waveAmplitude;
       w.a = full * w.fade;
       sum += full;
-      steep += (w.a * w.k) ** 2;
+      steep += (w.a * w.k) ** 2; steepSum += w.a * w.k;
       w.ph = w.phase;
-      u.uWaveA.value[i].set(w.dx, w.dz, w.k, 0);
-      u.uWaveB.value[i].set(w.a, w.sharp, w.ph, 0);
+      u.uWaveA.value[i].set(w.dx, w.dz, w.k, w.ph);
+      u.uWaveB.value[i].set(w.a, 0, 0, 0);
     });
     u.uAmpSum.value = sum;
+    // Water moves sideways into each crest. A gentle sea is given far more of that than it would have, so its
+    // crests still stand up to be seen; the sharpness stays below 1, where the surface would fold over itself.
+    this.pinch = clamp(WATER.crestSharpness, 0, 0.9) / Math.max(0.01, steepSum);
+    u.uPinch.value = this.pinch;
     // calm water has gentle slopes: shade them harder, so a quiet sea reads as clearly as a lively one
     u.uSlope.value = Math.max(1, 0.06 / Math.max(0.004, Math.sqrt(steep / 2)));
     for (let i = 0; i < NP; i++) {
@@ -485,7 +506,7 @@ export class Sea {
 
   // Keep the mesh under the camera, snapped to its own grid so vertices never swim.
   follow(x, z) {
-    const step = this.cell * 2;               // two squares at a time, so the diamond pattern stays put
+    const step = this.cell;                   // a square at a time: the vertices in view never swim
     this.mesh.position.set(Math.round(x / step) * step, 0, Math.round(z / step) * step);
     // nearest hulls and quay boxes to the view
     const ha = this.uniforms.uHull.value, hb = this.uniforms.uHullB.value;
@@ -514,25 +535,40 @@ export class Sea {
     }
   }
 
-  height(x, z) {
-    let h = 0;
+  // The water that rests at (x0, z0): how far it has been carried sideways (_o.dx, _o.dz) and how high it is (_o.y).
+  _at(x0, z0) {
+    const qx = warpX(x0, z0), qz = warpZ(x0, z0), m = swellGain(x0, z0, this.time % 3600);
+    let y = 0, dx = 0, dz = 0;
     for (let i = 0; i < NW; i++) {
       const w = this.waves[i];
       if (w.a === 0) continue;
-      const s = Math.sin((w.dx * x + w.dz * z) * w.k + w.ph);
-      h += w.a * (2 * Math.pow(0.5 + 0.5 * s, w.sharp) - 1);
+      const ph = (w.dx * qx + w.dz * qz) * w.k + w.ph, A = w.a * m, c = A * Math.cos(ph);
+      y += A * Math.sin(ph); dx += w.dx * c; dz += w.dz * c;
     }
     for (let i = 0; i < this.packets.length; i++) {
       const p = this.packets[i];
-      const rx = x - p.x, rz = z - p.z;
+      const rx = x0 - p.x, rz = z0 - p.z;
       const s = rx * p.dx + rz * p.dz;
       const l = Math.abs(-rx * p.dz + rz * p.dx);
       if (l > p.halfLen || Math.abs(s) > p.width * 3) continue;
       const t = clamp((l - p.halfLen * 0.55) / (p.halfLen * 0.45), 0, 1);
-      h += p.amp * Math.exp(-(s * s) / (p.width * p.width)) * (1 - t * t * (3 - 2 * t));
+      y += p.amp * Math.exp(-(s * s) / (p.width * p.width)) * (1 - t * t * (3 - 2 * t));
     }
-    return h;
+    _o.y = y; _o.dx = dx * this.pinch; _o.dz = dz * this.pinch;
+    return _o;
   }
+  // The same, for the water that is at (x, z) right now: found by stepping back along its own displacement.
+  _here(x, z) {
+    let px = x, pz = z;
+    for (let i = 0; i < 3; i++) { const o = this._at(px, pz); px = x - o.dx; pz = z - o.dz; }
+    return this._at(px, pz);
+  }
+
+  // Height of the surface above the point (x, z).
+  height(x, z) { return this._here(x, z).y; }
+
+  // How far the water at (x, z) has been carried from where it rests: what makes a floating thing surge and sway.
+  drift(x, z, out = {}) { const o = this._here(x, z), k = Math.min(1, 1 / this.pinch); out.x = o.dx * k; out.z = o.dz * k; return out; }
 
   // Height + slope (finite difference); out = {h, sx, sz}
   sample(x, z, out = {}) {

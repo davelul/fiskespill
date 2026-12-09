@@ -12,7 +12,7 @@ import { WATER } from '../render/water.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
 
-const _v = new THREE.Vector3(), _s = {};
+const _v = new THREE.Vector3(), _s = {}, _d = {};
 const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
 
 export class PlayerShip {
@@ -139,6 +139,9 @@ export class PlayerShip {
     const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
     this.vPitch += ((tgtPitch - this.pitch) * stiff - this.vPitch * dampK) * dt; this.pitch += this.vPitch * dt;
     this.vRoll += ((tgtRoll - this.roll) * stiff * 1.2 - this.vRoll * dampK) * dt; this.roll += this.vRoll * dt;
+    // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
+    const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
+    this.swayX = damp(this.swayX || 0, dr_.x * carry, 5, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, 5, dt);
 
     // waves shove the hull around; wind nudges it
     const push = 9.81 * 0.22 / (0.5 + this.mass * 0.5);
@@ -255,7 +258,7 @@ export class PlayerShip {
   }
 
   _apply() {
-    this.group.position.set(this.x, this.y, this.z);
+    this.group.position.set(this.x + (this.swayX || 0), this.y, this.z + (this.swayZ || 0));
     this.group.rotation.set(this.pitch, this.heading, this.roll);
     this.group.updateMatrixWorld(true);
   }

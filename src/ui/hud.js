@@ -210,7 +210,7 @@ export class Hud {
       const [label, col] = r < 0.45 ? ['Calm', '#3fb6a8'] : r < 0.75 ? ['Choppy', '#8fbf4a'] : r < 1 ? ['Rough', 'var(--warn)'] : r < 1.3 ? ['Dangerous!', 'var(--bad)'] : ['DEADLY!', '#ff2a2a'];
       this.seaBar.firstChild.style.width = clamp(r / 1.3, 0.05, 1) * 100 + '%';
       this.seaBar.firstChild.style.background = col;
-      this.seaBar.lastChild.textContent = `${label} · ${g.sea.amp.toFixed(1)} / ${st.wave.toFixed(1)} m`;
+      this.seaBar.lastChild.textContent = `${label} · ${Math.max(0.1, g.sea.amp).toFixed(1)} / ${st.wave.toFixed(1)} m`;
       this.clock.textContent = hourText(s.time);
       this.dayEl.textContent = 'Day ' + s.day;
       const wi = WEATHER_INFO[g.weather.type];
