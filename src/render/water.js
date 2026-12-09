@@ -1,54 +1,52 @@
-// The sea. One wave model is evaluated twice: on the GPU to displace and shade
-// the water surface, and in JS (Sea.height / Sea.sample) so that boats, buoys,
-// foam and fish ride exactly the same swell the player sees.
+// The sea. One wave model is evaluated three times: on the GPU to displace the
+// water surface and again per pixel to shade it, and in JS (Sea.height /
+// Sea.sample) so that boats, buoys, foam and fish ride exactly the same swell
+// the player sees.
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff } from '../util.js';
 import { WORLD_U, NOISE_GLSL, LAMP_GLSL } from './materials.js';
 
-const NW = 6; // sine components
+const NW = 8; // wave components
+const NV = 6; // ...of which the mesh is fine enough to carry; the shorter ones only shade the surface
 const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
 const NQ = 8; // straight quay walls / piers the water laps against
 
+// The sea is a sum of travelling waves, longest first: swell that grows with the sea state, then wind chop that
+// is always there, so even flat calm water is never still. Each runs at the speed deep water gives its length.
 const WAVE_DEFS = [
-  // wavelength, amplitude share, direction offset, crest sharpness
-  { len: 52, share: 0.34, off: 0.0, sharp: 1.7 },
-  { len: 33, share: 0.24, off: 0.42, sharp: 1.6 },
-  { len: 21, share: 0.17, off: -0.5, sharp: 1.45 },
-  { len: 13, share: 0.12, off: 0.95, sharp: 1.3 },
-  { len: 8.5, share: 0.08, off: -1.1, sharp: 1.15 },
-  { len: 6, share: 0.05, off: 1.6, sharp: 1.0 },
+  // wavelength (m), share of the sea state's amplitude, amplitude it always has (m), direction offset, crest sharpness
+  { len: 46, share: 0.3, floor: 0, off: 0.0, sharp: 1.7 },
+  { len: 29, share: 0.22, floor: 0.01, off: 0.3, sharp: 1.6 },
+  { len: 18, share: 0.17, floor: 0.02, off: -0.36, sharp: 1.45 },
+  { len: 11.5, share: 0.13, floor: 0.035, off: 0.55, sharp: 1.35 },
+  { len: 7.3, share: 0.08, floor: 0.036, off: -0.62, sharp: 1.25 },
+  { len: 4.7, share: 0.045, floor: 0.026, off: 0.85, sharp: 1.15 },
+  { len: 3.1, share: 0.02, floor: 0.014, off: -0.28, sharp: 1.1 },
+  { len: 2.1, share: 0.008, floor: 0.008, off: 0.5, sharp: 1.0 },
 ];
+const WAVE_SPEED = 0.72;   // of the true deep-water speed: a touch slow, so the swell can be read
 
-const VERT = /* glsl */ `
-#include <common>
-#include <shadowmap_pars_vertex>
+// The wave model in GLSL, shared by the vertex shader (shape of the mesh) and the fragment shader (shading).
+const WAVES_GLSL = /* glsl */ `
 uniform vec4 uWaveA[${NW}]; // dir.x, dir.z, k, _
 uniform vec4 uWaveB[${NW}]; // amp, sharp, phase, _
 uniform vec4 uPk[${NP}];    // x, z, dir.x, dir.z
 uniform vec4 uPkB[${NP}];   // amp, width, halfLen, _
-varying vec3 vWorld;
-varying vec3 vN;
-varying float vH;
-varying float vCrest;
-
-void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vec2 p = wp.xz;
-  float h = 0.0;
-  vec2 grad = vec2(0.0);
-  float crest = 0.0;
+// Height, slope and crest weight of the sea at p from its first n components.
+void seaAt(vec2 p, int n, out float h, out vec2 grad, out float crest) {
+  h = 0.0; grad = vec2(0.0); crest = 0.0;
   for (int i = 0; i < ${NW}; i++) {
+    if (i >= n) break;
     vec4 a = uWaveA[i]; vec4 b = uWaveB[i];
     float ph = dot(a.xy, p) * a.z + b.z;
     float s = sin(ph), c = cos(ph);
     float u = 0.5 + 0.5 * s;
-    float pw = pow(u, b.y);
+    float pm = pow(max(u, 1e-4), b.y - 1.0), pw = pm * u;
     h += b.x * (2.0 * pw - 1.0);
-    float dh = b.x * b.y * pow(max(u, 1e-4), b.y - 1.0) * c * a.z;
-    grad += a.xy * dh;
+    grad += a.xy * (b.x * b.y * pm * c * a.z);
     crest += b.x * pw;
   }
   for (int i = 0; i < ${NP}; i++) {
@@ -61,14 +59,24 @@ void main() {
     grad += a.zw * (-2.0 * s / (b.y * b.y)) * b.x * e;
     crest += b.x * e * 1.6;
   }
+}
+`;
+
+const VERT = /* glsl */ `
+#include <common>
+#include <shadowmap_pars_vertex>
+${WAVES_GLSL}
+varying vec3 vWorld;
+
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  float h, crest; vec2 grad;
+  seaAt(wp.xz, ${NV}, h, grad, crest);
   vec3 transformed = vec3(position.x, h, position.z);
   vec3 objectNormal = normalize(vec3(-grad.x, 1.0, -grad.y));
   vec3 transformedNormal = normalMatrix * objectNormal;
   vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
   vWorld = worldPosition.xyz;
-  vN = objectNormal;
-  vH = h;
-  vCrest = crest;
   vec4 mvPosition = viewMatrix * worldPosition;
   gl_Position = projectionMatrix * mvPosition;
   #include <shadowmap_vertex>
@@ -83,6 +91,8 @@ const FRAG = /* glsl */ `
 #include <shadowmask_pars_fragment>
 uniform float uTime;
 uniform float uAmp;
+uniform float uAmpSum;
+uniform float uSlope;
 uniform vec3 uDeep;
 uniform vec3 uMid;
 uniform vec3 uLight;
@@ -104,9 +114,7 @@ uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
 uniform vec4 uQuay[${NQ}];  // straight walls / piers: centre x, z, half x, half z
 uniform vec4 uCalm;         // x0, z0, x1, z1: sheltered box with no shore breakers (the harbour basin)
 varying vec3 vWorld;
-varying vec3 vN;
-varying float vH;
-varying float vCrest;
+${WAVES_GLSL}
 ${NOISE_GLSL}
 ${LAMP_GLSL}
 
@@ -138,24 +146,27 @@ void main() {
   // Snap shading coordinates to the world-size of one screen pixel so that
   // patterns stay crisp instead of crawling.
   vec2 p = floor(vWorld.xz / uPix) * uPix;
-  vec3 N = normalize(vN);
-  float amp = max(uAmp, 0.05);
+  // the whole wave model again, per pixel: every ripple shades, however coarse the mesh
+  float vH, vCrest; vec2 grad;
+  seaAt(p, ${NW}, vH, grad, vCrest);
+  vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+  float amp = max(uAmpSum, 0.05);
   float dth = bayer4(gl_FragCoord.xy);
   // screen-aligned coordinates: r.x runs right, r.y runs toward the camera
   vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
 
   // --- base colour: dithered bands by wave height + facing ---
-  float hN = clamp(vH / (amp * 1.6) * 0.5 + 0.5, 0.0, 1.0);
+  float hN = clamp(vH / (amp * 1.25) * 0.5 + 0.5, 0.0, 1.0);
   float ndl = clamp(dot(N, normalize(uSunDir)), 0.0, 1.0);
-  float facing = clamp(dot(N.xz, normalize(uSunDir.xz)) * 5.0, -0.45, 0.45);
+  float facing = clamp(dot(N.xz, normalize(uSunDir.xz)) * 5.0 * uSlope, -0.45, 0.45);
   float tone = hN * 0.6 + facing * 0.55 + 0.17;
   tone += (fbm(p * 0.05 + uWind * uTime * 0.02) - 0.5) * 0.12;
   float band = floor(clamp(tone, 0.0, 0.999) * 7.0 + dth * 0.9) / 7.0;
   vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.55, band));
   col = mix(col, uLight, smoothstep(0.55, 1.0, band));
   // relief that reads in every palette: sunward faces lift, lee faces sink
-  float relief = clamp(dot(N.xz, normalize(uSunDir.xz)) * 3.2, -1.0, 1.0);
-  col *= 1.0 + 0.13 * floor(relief * 2.5 + dth + 0.25) / 2.5;
+  float relief = clamp(dot(N.xz, normalize(uSunDir.xz)) * 3.2 * uSlope, -1.0, 1.0);
+  float lift = 1.0 + 0.13 * floor(relief * 2.5 + dth + 0.25) / 2.5;
 
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
@@ -182,7 +193,8 @@ void main() {
   shore *= open; shoreRim *= open;
   // dithered edge between open water and the pale shallows
   float shBand = floor(clamp(shallow, 0.0, 0.999) * 5.0 + dth) / 5.0;
-  col = mix(col, uShallow, shBand * 0.85);
+  col = mix(col, uShallow * (0.5 + 1.0 * band), shBand * 0.85);   // the waves still show over the pale shallows
+  col *= lift;
   // the sea bed showing through: weed and stones as soft darker shapes
   if (shallow > 0.3) {
     float bed = step(0.62, sN(p * 0.23 + 3.0) * 0.7 + sN(p * 0.9) * 0.3);
@@ -201,20 +213,6 @@ void main() {
       col = mix(col, uLight * 1.25, line * k);
     }
   }
-
-  // --- pixel-art wavelets: short screen-horizontal dashes that blink and drift ---
-  vec2 cs = vec2(3.6, uPix * 5.0);
-  float row = floor(r.y / cs.y);
-  float rx = r.x + sH(vec2(row, 3.0)) * 17.0 + uTime * (0.25 + sH(vec2(row, 9.0)) * 0.35);
-  vec2 cell = vec2(floor(rx / cs.x), row);
-  vec2 cf = vec2(fract(rx / cs.x), fract(r.y / cs.y));
-  float hh = sH(cell);
-  float blink = sin(uTime * (0.6 + hh * 0.9) + hh * 40.0) * 0.5 + 0.5;
-  float len = 0.25 + sH(cell + 5.0) * 0.45;
-  float dash = step(cf.x, len) * step(cf.y, 0.22) * step(0.7, hh) * step(0.35, blink);
-  float dashDark = step(cf.x, len) * step(cf.y, 0.22) * step(hh, 0.14) * step(0.3, blink);
-  col = mix(col, uLight * 1.15, dash * (0.22 + 0.45 * hN) * (1.0 - uIce * 0.6));
-  col = mix(col, uDeep * 0.85, dashDark * 0.3 * (1.0 - hN));
 
   // --- whitecaps: a pale rim, then lacy froth, then wind streaks in a gale ---
   float crestN = vCrest / amp;
@@ -338,16 +336,17 @@ void main() {
 `;
 
 export class Sea {
-  constructor(size = 300, cells = 210) {
+  constructor(size = 300, cells = 300) {
     this.size = size;
     this.cell = size / cells;
     this.time = 0;
     this.amp = 0.3; // significant amplitude in metres
+    this.chop = 1;  // how much of the ever-present wind chop there is (0..1)
     this.windDir = 0.6; // radians, direction the wind blows TOWARD
     this.waves = WAVE_DEFS.map((d, i) => ({
       ...d,
       k: TAU / d.len,
-      omega: Math.sqrt(9.81 * TAU / d.len) * 0.55,
+      omega: Math.sqrt(9.81 * TAU / d.len) * WAVE_SPEED,
       phase0: i * 1.7,
       angle: this.windDir + d.off,
       target: this.windDir + d.off,
@@ -361,7 +360,7 @@ export class Sea {
     this.uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.lights,
       {
-        uTime: { value: 0 }, uAmp: { value: 0.3 },
+        uTime: { value: 0 }, uAmp: { value: 0.3 }, uAmpSum: { value: 0.3 }, uSlope: { value: 1 },
         uWaveA: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uWaveB: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uPk: { value: Array.from({ length: NP }, () => new THREE.Vector4()) },
@@ -440,13 +439,19 @@ export class Sea {
     u.uTime.value = this.time % 3600;
     u.uAmp.value = this.amp;
     u.uWind.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
+    let sum = 0, steep = 0;
     this.waves.forEach((w, i) => {
       w.dx = Math.sin(w.angle); w.dz = Math.cos(w.angle);
-      w.a = this.amp * w.share * w.fade;
+      w.a = (this.amp * w.share + w.floor * this.chop) * w.fade;
+      sum += this.amp * w.share + w.floor * this.chop;
+      steep += (w.a * w.k) ** 2;
       w.ph = (w.phase0 - w.omega * this.time) % TAU;
       u.uWaveA.value[i].set(w.dx, w.dz, w.k, 0);
       u.uWaveB.value[i].set(w.a, w.sharp, w.ph, 0);
     });
+    u.uAmpSum.value = sum;
+    // calm water has gentle slopes: shade them harder, so a quiet sea reads as clearly as a lively one
+    u.uSlope.value = Math.max(1, 0.06 / Math.max(0.004, Math.sqrt(steep / 2)));
     for (let i = 0; i < NP; i++) {
       const p = this.packets[i];
       if (p) {

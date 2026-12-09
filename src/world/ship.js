@@ -124,7 +124,12 @@ export class PlayerShip {
     const px_ = fz_, pz_ = -fx_; // port side direction (+X local)
     const hl = this.L * 0.38, hb = this.B * 0.42;
     const hBow = sea.height(this.x + fx_ * hl, this.z + fz_ * hl), hStern = sea.height(this.x - fx_ * hl, this.z - fz_ * hl);
-    const hPort = sea.height(this.x + px_ * hb, this.z + pz_ * hb), hStbd = sea.height(this.x - px_ * hb, this.z - pz_ * hb);
+    // the sides are read at three stations along the hull: a hull bridges ripples shorter than itself
+    let hPort = 0, hStbd = 0;
+    for (const q of [-0.24, 0, 0.24]) {
+      const qx = this.x + fx_ * this.L * q, qz = this.z + fz_ * this.L * q;
+      hPort += sea.height(qx + px_ * hb, qz + pz_ * hb) / 3; hStbd += sea.height(qx - px_ * hb, qz - pz_ * hb) / 3;
+    }
     const c = sea.sample(this.x, this.z, _s);
     const tgtY = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
     const stiff = 26 / (0.6 + this.mass * 0.25), dampK = 5.5;
