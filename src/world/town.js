@@ -18,7 +18,7 @@ const STEP = 0.55;                                        // tallest step a pers
 const LOW = 0.45, HIGH = 1.9;                             // geometry between these heights above the ground blocks the way
 const SPEED = 4.6, RADIUS = 0.27;
 const SCREEN_UP = [-Math.SQRT1_2, -Math.SQRT1_2], SCREEN_RIGHT = [Math.SQRT1_2, -Math.SQRT1_2];
-const BERTH = { x: 41.5, z: 56 };                         // where you step on and off your boat
+const BERTH = { x: 41.5, z: 56 };                         // where you step on and off a ship too wide for the landing stage
 const ARRIVE = { x: 38.9, z: 11.4, face: -2.4 };           // where the mail boat leaves you
 const GOLD = 0xffcf5c;
 const MARK_Y = 1.35;                                       // how high the marker floats over a thing to pick up
@@ -161,6 +161,7 @@ export class Town {
   // ---------------------------------------------------------------------------
   _grid() {
     const hb = this.harbor, n = N * N;
+    this._stageRev = hb.stage.rev;
     const gy = this.gyA = new Float32Array(n), block = new Uint8Array(n);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) gy[j * N + i] = hb.groundY(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL);
     // everything in the merged town that stands between knee and head height is in the way
@@ -198,8 +199,24 @@ export class Town {
     }
     this.block = block;
   }
+  // The landing stage is as wide as the docked ship leaves room for: cut the grid again when that changes.
+  _syncStage() {
+    if (this.harbor.stage.rev === this._stageRev) return;
+    this._grid();
+    if (this.spots) this.spots = this._spots();
+  }
+  // Where you step on and off your boat: down on the float beside it, or up on the pier when the float is put away.
+  berth() {
+    const st = this.harbor.stage;
+    return st.w >= 1.3 ? { x: st.x + st.w - 0.6, z: st.z, float: true } : BERTH;
+  }
   cell(x, z) { const i = ci(x, X0), j = ci(z, Z0); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; }
   gy(x, z) { return this.harbor.groundY(x, z); }
+  // The same, with the float riding the swell.
+  gyNow(x, z) {
+    const st = this.harbor.stage, lz = z - st.z;
+    return this.gy(x, z) + (st.w >= 1.3 && lz >= -3.7 && lz <= 4.5 && x >= st.x && x <= st.x + st.w ? st.lift : 0);
+  }
   free(x, z) { const c = this.cell(x, z); return c >= 0 && this.ok[c] === 1; }
   // Can you stand here (with a little room around you), coming from height y0?
   canStand(x, z, y0) {
@@ -224,9 +241,10 @@ export class Town {
   // Put you ashore. With no place given: where your boat lies, or where the mail boat left you.
   enter(x, z, face) {
     const s = G.s, pl = this.pl;
-    if (x == null) { const at = s.boat ? BERTH : ARRIVE; x = at.x; z = at.z; face = s.boat ? Math.PI / 2 : ARRIVE.face; }
+    this._syncStage();
+    if (x == null) { const at = s.boat ? this.berth() : ARRIVE; x = at.x; z = at.z; face = s.boat ? Math.PI / 2 : ARRIVE.face; }
     const p = this.snap(x, z);
-    pl.x = p.x; pl.z = p.z; pl.y = this.gy(p.x, p.z); pl.face = face ?? pl.face; pl.mode = 'walk'; pl.poseOverride = null;
+    pl.x = p.x; pl.z = p.z; pl.y = this.gyNow(p.x, p.z); pl.face = face ?? pl.face; pl.mode = 'walk'; pl.poseOverride = null;
     this.me.group.visible = true;
     this.me.group.position.set(pl.x, pl.y, pl.z); this.me.group.rotation.y = pl.face;
     this.refresh();
@@ -281,7 +299,12 @@ export class Town {
       out.push({ x: p.x, z: p.z, r: 2.1, pri: 0.5, label: open ? (id === 'market' ? 'Sell your catch at the fish market' : `Enter ${SHOPS[id].name}`) : `Look at ${SHOPS[id].name}`,
         act: () => { if (open) g.openShop(id); else { audio.play('error', { volume: 0.5 }); g.hud.showHint(SHOPS[id].closed, 6); } } });
     }
-    if (s.boat) out.push({ x: BERTH.x + 0.6, z: BERTH.z, r: 3.4, pri: 0.5, label: `Board the ${g.ship.stats.ship.name}`, act: () => g.setSail() });
+    if (s.boat) {
+      const bt = this.berth(), board = { pri: 0.5, label: `Board the ${g.ship.stats.ship.name}`, act: () => g.setSail() };
+      // down on the float you step aboard from its outer edge; the pier above is out of reach of the boat
+      if (bt.float) out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 2.8, when: () => this.pl.y < 1.0 });
+      else out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 3.4 });
+    }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible) out.push({ x: p.x, z: p.z, r: 1.9, pri: -1, label: `Pick up the ${p.d.name}`, act: () => { if (q.pickup(id)) { g.hud.toast(`Picked up: <b>${p.d.name}</b>`, 3); this.refresh(); } } }); }
     if (q.lighting) LAMPS.forEach(([x, z], i) => { if (!s.lamps[i]) out.push({ x, z, r: 2.2, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, this.gy(x, z) + 3.6, z); this.refresh(); } } }); });
     return out;
@@ -296,6 +319,7 @@ export class Town {
   // ---------------------------------------------------------------------------
   update(dt, input, t) {
     const g = this.g, pl = this.pl, me = this.me, ashore = g.mode === 'town';
+    this._syncStage();
     if (g.quests.rev !== this.rev) this.refresh();
 
     // ---- the people ----
@@ -341,7 +365,7 @@ export class Town {
       }
     }
     if (g.dialogue.open && this.talkTo) { const n = this.npcs[this.talkTo]; pl.face += angDiff(pl.face, Math.atan2(n.x - pl.x, n.z - pl.z)) * Math.min(1, dt * 8); }
-    pl.y = damp(pl.y, this.gy(pl.x, pl.z), 16, dt);
+    pl.y = damp(pl.y, this.gyNow(pl.x, pl.z), 16, dt);
     me.group.position.set(pl.x, pl.y, pl.z);
     me.group.rotation.y = pl.face;
     const pose = pl.mode === 'busy' ? pl.poseOverride ?? 'idle' : moving ? 'walk' : 'idle';
@@ -356,6 +380,7 @@ export class Town {
       let best = 9;
       for (const sp of this.spots) {
         const d = Math.hypot(sp.x - pl.x, sp.z - pl.z);
+        if (sp.when && !sp.when()) continue;
         if (d < sp.r && d + (sp.pri ?? 0) < best) { best = d + (sp.pri ?? 0); this.near = sp; }
       }
     }

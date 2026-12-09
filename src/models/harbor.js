@@ -105,8 +105,22 @@ function pathDist(x, z) {
   return best;
 }
 
-// Height people stand at (terrain, piers, jetties, stairs).
+// The floating landing stage at the berth, as people walk it: a bracket on the pier side, the gangway down, the float.
+// (w is the float's width, 0 while it is put away; lift is how far the swell has raised it; rev counts changes of w)
+const STAGE = { x: PIER.x1 + 0.6, z: DOCK.z, w: 0, top: 0.38, lift: 0, rev: 0 };
+function stageY(x, z) {
+  if (STAGE.w < 1.3) return null;
+  const lx = x - STAGE.x, lz = z - STAGE.z;
+  if (lz < -8.25 || lz > 4.5) return null;
+  if (lz < -6.95) return lx >= -0.65 && lx <= 1.05 ? QY : null;
+  if (lz < -3.7) return lx >= 0.15 && lx <= 1.0 ? lerp(QY, 0.42, clamp((lz + 7) / 3.4, 0, 1)) : null;
+  return lx >= 0.15 && lx <= STAGE.w - 0.15 ? STAGE.top : null;
+}
+
+// Height people stand at (terrain, piers, jetties, stairs, the landing stage).
 function groundY(x, z) {
+  const sy = stageY(x, z);
+  if (sy != null) return sy;
   if (z > Q - 0.2) {
     if (x >= PIER.x0 && x <= PIER.x1 && z <= PIER.z1) return QY;
     if (x >= PIER.hx0 && x <= PIER.x1 && z >= PIER.hz0 && z <= PIER.z1) return QY;
@@ -1376,6 +1390,8 @@ export function buildHarbor() {
     const w = clamp(DOCK.x - beam / 2 - 0.45 - stage.position.x, 0, 4.2);
     stage.visible = w >= 1.3;
     pontoon.scale.x = Math.max(w, 0.01);
+    const sw = stage.visible ? w : 0;
+    if (sw !== STAGE.w) { STAGE.w = sw; STAGE.rev++; }
   }
   setDockBeam(10);
 
@@ -1453,6 +1469,7 @@ export function buildHarbor() {
     for (const bu of buoys) { bu.m.position.y = (sea ? sea.height(bu.x, bu.z) : 0) + Math.sin(t * 1.7 + bu.ph) * 0.03; bu.m.rotation.x = Math.sin(t * 1.1 + bu.ph) * 0.14; bu.m.rotation.z = Math.cos(t * 0.9 + bu.ph) * 0.14; }
 
     if (stage.visible) pontoon.position.y = (sea ? sea.height(DOCK.x - 3, DOCK.z) : 0) * 0.8;
+    STAGE.lift = stage.visible ? pontoon.position.y : 0;
 
     for (const f of flags) waveFlag(f, t, windDir, wind);
     sails.rotation.z -= dt * (0.25 + wind * 1.1);
@@ -1561,6 +1578,7 @@ export function buildHarbor() {
     lamps: lampLights, // street lamps, in the order setStage()'s lit() sees them
     setStage,         // (stage, lit?) how far the town has recovered, and which street lamps burn
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
+    stage: STAGE,     // the landing stage as people walk it: { x, z, w, top, lift, rev }
     stats: { tris },
   };
 }

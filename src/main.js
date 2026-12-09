@@ -216,7 +216,7 @@ class Game {
     catch (e) { this.hud.toast(`${ico('warn')} ${e.message}`, 7); throw e; }
   }
 
-  // Tie the boat up at the berth. Unless silent, you step onto the pier.
+  // Tie the boat up at the berth. Unless silent, you step off onto the landing stage.
   _dock(silent = false) {
     const d = this.harbor.dock, ship = this.ship;
     this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
