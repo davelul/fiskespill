@@ -1,4 +1,4 @@
-// Little blocky sailors: the player, crew and harbour folk.
+// Little rounded sailors: the player, crew and harbour folk.
 // Local frame: +Z is the way they face, feet at y = 0, about 1.7 m tall.
 
 import * as THREE from 'three';
@@ -39,35 +39,73 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     root.add(g);
     return g;
   };
-  const skin = o.skin, coat = o.coat;
+  const skin = o.skin, coat = o.coat, dark = shade(coat, 0.78);
+  // Rounded, low-poly people: tapered limbs, a coat that flares a little at the hem, a round head.
+  // Pivots are where the old blocky figure had them, so every pose and held item still fits.
   const body = part((b) => {
-    b.box(0, 0, 0, 0.5, 0.62, 0.3, coat, { top: 0.92 });
-    b.box(0, 0, 0, 0.52, 0.1, 0.32, shade(coat, 0.8));
-    b.box(0, 0.2, 0.155, 0.06, 0.4, 0.01, shade(coat, 0.75)); // zip
+    b.push().scale(1, 1, 0.8);                                                   // a little flatter front to back
+    b.lathe(0, 0, 0, [[0.21, -0.05], [0.235, 0.0], [0.2, 0.2], [0.215, 0.42], [0.22, 0.52], [0.15, 0.62], [0.07, 0.66]], coat, 10);
+    b.cyl(0, -0.05, 0, 0.24, 0.24, 0.07, dark, 10);                             // hem band
+    b.cyl(0, 0.2, 0, 0.205, 0.205, 0.06, shade(o.pants, 0.7), 10);               // belt
+    b.pop();
+    b.box(0, 0.2, 0.162, 0.07, 0.06, 0.02, 0xd9b35a);                            // buckle
+    b.box(0, 0.27, 0.16, 0.03, 0.3, 0.02, dark);                                 // placket
+    for (const sg of [1, -1]) b.box(sg * 0.07, 0.55, 0.12, 0.1, 0.06, 0.08, shade(coat, 0.9), { top: 0.6 }); // collar
+    b.cyl(0, 0.6, 0, 0.075, 0.07, 0.12, skin, 7);                               // neck
   }, 0, 0.72, 0);
   const head = part((b) => {
-    b.box(0, 0, 0, 0.34, 0.34, 0.32, skin);
-    b.box(-0.08, 0.17, 0.161, 0.05, 0.06, 0.01, 0x2a2a2e); b.box(0.08, 0.17, 0.161, 0.05, 0.06, 0.01, 0x2a2a2e); // eyes
-    if (o.beard) { b.box(0, -0.02, 0.1, 0.36, 0.14, 0.16, o.beard); }
-    if (o.hair) b.box(0, 0.26, -0.03, 0.37, 0.12, 0.34, o.hair);
+    b.sphere(0, 0.18, 0, 0.18, skin, 10, 0.2, 0.175);
+    b.sphere(0, 0.15, 0.17, 0.035, shade(skin, 0.92), 6, 0.04, 0.03);           // nose
+    for (const sg of [1, -1]) {
+      b.sphere(sg * 0.07, 0.21, 0.158, 0.03, 0x23232b, 6, 0.036, 0.014);         // eyes
+      b.sphere(sg * 0.168, 0.17, -0.01, 0.035, shade(skin, 0.95), 5, 0.045, 0.025); // ears
+    }
+    if (o.beard) { b.sphere(0, 0.07, 0.07, 0.15, o.beard, 8, 0.11, 0.12); b.sphere(0, 0.13, 0.14, 0.07, o.beard, 6, 0.03, 0.03); }
+    if (o.hair) { b.sphere(0, 0.25, -0.025, 0.18, o.hair, 9, 0.15, 0.18); b.sphere(0, 0.16, -0.08, 0.165, o.hair, 8, 0.14, 0.13); }
     const h = o.hatCol;
-    if (o.hat === 'souwester') { b.box(0, 0.3, -0.04, 0.5, 0.05, 0.56, h); b.box(0, 0.33, 0, 0.36, 0.14, 0.34, h, { top: 0.8 }); b.box(0, 0.28, -0.26, 0.4, 0.04, 0.2, shade(h, 0.85)); }
-    else if (o.hat === 'beanie') { b.box(0, 0.26, 0, 0.37, 0.16, 0.35, h, { top: 0.8 }); b.box(0, 0.42, 0, 0.1, 0.08, 0.1, 0xf5f5f0); }
-    else if (o.hat === 'bucket') { b.box(0, 0.3, 0, 0.5, 0.04, 0.48, h); b.box(0, 0.32, 0, 0.34, 0.14, 0.32, h, { top: 0.85 }); }
-    else if (o.hat === 'bandana') { b.box(0, 0.26, 0, 0.37, 0.1, 0.35, h); b.box(0.12, 0.22, -0.2, 0.08, 0.08, 0.14, h); }
-    else if (o.hat === 'cap') { b.box(0, 0.3, 0, 0.36, 0.1, 0.34, h); b.box(0, 0.3, 0.22, 0.3, 0.03, 0.16, shade(h, 0.8)); }
-    else if (o.hat === 'captain') { b.box(0, 0.3, 0, 0.4, 0.1, 0.38, h); b.box(0, 0.4, 0, 0.44, 0.06, 0.42, h); b.box(0, 0.3, 0.22, 0.32, 0.03, 0.14, 0x22323f); b.box(0, 0.34, 0.2, 0.1, 0.07, 0.01, 0xe8c15a); }
-    else if (o.hat === 'chef') { b.box(0, 0.3, 0, 0.36, 0.12, 0.34, h); b.box(0, 0.42, 0, 0.42, 0.2, 0.4, h); }
+    if (o.hat === 'souwester') {
+      b.lathe(0, 0.27, -0.03, [[0.0, 0.0], [0.3, 0.0], [0.27, 0.035], [0.2, 0.04], [0.19, 0.12], [0.12, 0.18], [0.0, 0.19]], h, 12);
+      b.at(0, 0.27, -0.2, (c) => c.box(0, -0.06, 0, 0.42, 0.04, 0.14, shade(h, 0.85), { top: 1.05 }));
+    } else if (o.hat === 'beanie') {
+      b.sphere(0, 0.24, 0, 0.19, h, 10, 0.16, 0.19);
+      b.cyl(0, 0.2, 0, 0.195, 0.195, 0.07, shade(h, 0.85), 10);
+      b.sphere(0, 0.42, 0, 0.055, 0xf5f5f0, 6);
+    } else if (o.hat === 'bucket') {
+      b.lathe(0, 0.26, 0, [[0.0, 0.0], [0.28, -0.03], [0.27, 0.0], [0.19, 0.02], [0.17, 0.14], [0.0, 0.15]], h, 12);
+    } else if (o.hat === 'bandana') {
+      b.sphere(0, 0.25, -0.01, 0.185, h, 10, 0.13, 0.185);
+      b.sphere(0.06, 0.2, -0.19, 0.05, h, 6); b.sphere(0.1, 0.14, -0.21, 0.04, h, 5, 0.07, 0.03);
+    } else if (o.hat === 'cap') {
+      b.sphere(0, 0.26, -0.01, 0.185, h, 10, 0.12, 0.185);
+      b.cyl(0, 0.24, 0.17, 0.12, 0.12, 0.025, shade(h, 0.8), 8);
+    } else if (o.hat === 'captain') {
+      b.cyl(0, 0.27, 0, 0.19, 0.22, 0.12, h, 12);
+      b.cyl(0, 0.27, 0, 0.195, 0.195, 0.045, 0x22323f, 12);
+      b.cyl(0, 0.255, 0.15, 0.11, 0.11, 0.025, 0x22323f, 8);
+      b.sphere(0, 0.33, 0.2, 0.035, 0xe8c15a, 6, 0.03, 0.015);
+    } else if (o.hat === 'chef') {
+      b.cyl(0, 0.27, 0, 0.18, 0.19, 0.15, h, 12);
+      b.sphere(0, 0.47, 0, 0.22, h, 10, 0.12, 0.22);
+    }
   }, 0, 1.36, 0);
-  const limb = (x, y, len, w, col, endCol) => part((b) => {
-    b.box(0, -len, 0, w, len, w, col);
-    b.box(0, -len - 0.01, 0, w + 0.02, 0.14, w + 0.04, endCol);
-  }, x, y, 0);
-  const armL = limb(0.32, 1.3, 0.52, 0.14, coat, skin);
-  const armR = limb(-0.32, 1.3, 0.52, 0.14, coat, skin);
+  // arms hang from the shoulder: a sleeve that narrows to the cuff, and a hand
+  const arm = (x) => part((b) => {
+    b.sphere(0, -0.02, 0, 0.085, coat, 7);
+    b.cyl(0, -0.46, 0, 0.065, 0.085, 0.46, coat, 7);
+    b.cyl(0, -0.48, 0, 0.07, 0.07, 0.05, dark, 7);
+    b.sphere(0, -0.54, 0.0, 0.058, skin, 7, 0.07, 0.06);
+  }, x, 1.3, 0);
+  const armL = arm(0.27);
+  const armR = arm(-0.27);
   // legs run the full 0.72 m from hip to ground, so the boot soles sit at y = 0
-  const legL = limb(0.13, 0.72, 0.71, 0.17, o.pants, o.boots);
-  const legR = limb(-0.13, 0.72, 0.71, 0.17, o.pants, o.boots);
+  const leg = (x) => part((b) => {
+    b.cyl(0, -0.5, 0, 0.075, 0.1, 0.52, o.pants, 7);
+    b.cyl(0, -0.68, 0, 0.085, 0.08, 0.2, o.boots, 7);                         // boot shaft
+    b.sphere(0, -0.67, 0.05, 0.09, o.boots, 7, 0.05, 0.13);                    // toe
+    b.box(0, -0.72, 0.03, 0.17, 0.03, 0.26, shade(o.boots, 0.7));               // sole
+  }, x, 0.72, 0);
+  const legL = leg(0.1);
+  const legR = leg(-0.1);
   const hand = new THREE.Group(); // attach held items here
   hand.position.set(0, -0.55, 0.05);
   armR.add(hand);
