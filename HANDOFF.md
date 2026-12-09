@@ -30,6 +30,9 @@ away. The story ends with a choice: kill it or let it sleep.
   flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style. The owner chose it
   from trials; ask before changing it. Small weed and sticks drift on open water (`src/world/drift.js`) so
   speed reads at sea; keep them sparse.
+- **People stay blocky** (owner's call, 9 Dec 2026, after trying rounded and smooth-mesh versions): the
+  boxes in `src/models/character.js`, with knees and elbows, feet planted by the walk. Improve motion and
+  clipping, not the shape. `tools/poses.html` shows every pose side by side.
 - **Saves may be wiped** whenever a change needs it (only the owner and a friend play).
 - **Sound** is recorded audio made with the owner's Higgsfield subscription (`assets/sfx`, `assets/amb`,
   `assets/music`; the synthesised set stays as "Synth" and fallback). **Never generate anything with
