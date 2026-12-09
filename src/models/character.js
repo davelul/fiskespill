@@ -1,9 +1,9 @@
 // The people: the player, crew and harbour folk. One smooth skinned mesh each (humanmesh.js).
-// Local frame: +Z is the way they face, feet at y = 0, about 1.7 m tall.
+// Local frame: +Z is the way they face, feet at y = 0, about 1.8 m tall (hips 0.9: sitting lowers them 0.56 onto a seat).
 
 import * as THREE from 'three';
 import { MAT } from '../render/materials.js';
-import { buildHumanGeometry, buildBones } from './humanmesh.js';
+import { buildHumanGeometry, buildBones, HAND_AT } from './humanmesh.js';
 import { shade } from '../util.js';
 
 export const OUTFITS = {
@@ -39,7 +39,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
   mesh.bind(new THREE.Skeleton(bones));
   const [, body, head, armL, armR, legL, legR] = bones;
   const hand = new THREE.Group(); // attach held items here
-  hand.position.set(0, -0.55, 0.05);
+  hand.position.set(...HAND_AT);
   armR.add(hand);
 
   const ch = { group, root, body, head, armL, armR, legL, legR, hand, pose: 'idle', phase: Math.random() * 10, moving: 0 };
@@ -54,9 +54,9 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
       case 'walk': aL = s * 0.7; aR = -s * 0.7; lL = -s * 0.75; lR = s * 0.75; bob = Math.abs(c) * 0.05; break;
       case 'row': {   // ch.stroke is the oars' own phase when someone drives them: reach at the catch, lean back through the pull
         const sw = Math.cos(ch.stroke ?? p) * (ch.strokeAmp ?? 1);
-        aL = aR = -0.95 - 0.45 * sw; lean = 0.05 + 0.3 * sw; lL = lR = -1.35 + 0.12 * sw; bob = -0.38; break;
+        aL = aR = -0.95 - 0.45 * sw; lean = 0.05 + 0.3 * sw; lL = lR = -1.35 + 0.12 * sw; bob = -0.56; break;
       }
-      case 'sit': lL = lR = -1.35; bob = -0.38; aL = aR = -0.3; break;
+      case 'sit': lL = lR = -1.35; bob = -0.56; aL = aR = -0.3; break;
       case 'steer': aL = -1.15 + s * 0.08; aR = -1.15 - s * 0.08; break;
       case 'cast': aR = -2.6; aL = -0.4; lean = -0.12; break;
       case 'fish': aR = -1.0 + s * 0.03; aL = -0.75; bob = Math.sin(p * 0.5) * 0.01; break;
