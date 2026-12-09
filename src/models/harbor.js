@@ -7,9 +7,9 @@
 // gulls, moored boats, flags, smoke and the lighthouse beam are small extras.
 
 import * as THREE from 'three';
-import { Builder } from '../render/builder.js';
+import { Builder, SURF } from '../render/builder.js';
 import { MAT, toon } from '../render/materials.js';
-import { shade, mixHex, lerp, clamp, smoothstep, noise2, hash2, makeRng, angDiff } from '../util.js';
+import { shade, mixHex, lerp, clamp, smoothstep, noise2, makeRng, angDiff } from '../util.js';
 import { buildBoat, makeFlag, waveFlag } from './boat.js';
 import { buildCharacter, OUTFITS } from './character.js';
 import { SHIP_BY_ID } from '../data/ships.js';
@@ -119,25 +119,36 @@ function groundY(x, z) {
   return terrainH(x, z) + 0.03;
 }
 
+// Colour of a terrain triangle; also reports its surface type in _gs.
+let _gs = 0;
 function groundCol(x, z, h, ny) {
   const dq = Math.max(Q - x, Q - z);
   const n = noise2(x * 0.14, z * 0.14, 3), n2 = noise2(x * 0.45, z * 0.45, 9);
   const d = landDist(x, z);
   const rl = Math.hypot(x - LH.x, z - LH.z);
+  _gs = SURF.ROCK;
   if (rl < 11.5 && h > 0.5) return n2 > 0.55 ? 0x8a8c8a : n2 > 0.3 ? 0x7a7d7c : 0x6c7072;
-  if (h < 0.42) return mixHex(0xbfa874, 0xa5916a, n2);
+  _gs = SURF.SAND;
+  if (h < 0.3) return mixHex(0xbfa874, 0xa5916a, n2);
+  if (h < 0.62 && !(x > SLIP.x0 && x < SLIP.x1 && z > SLIP.z0 && z < Q)) return mixHex(0xd6c28c, 0xc4ae7c, n2); // damp band above the waterline
+  _gs = SURF.COBBLE;
   if (x > SLIP.x0 && x < SLIP.x1 && z > SLIP.z0 && z < Q) return 0x8a8478;
   if (dq < T2Q && h > QY - 0.03) {
-    if (x > 43 && z < Q && z > -4) return mixHex(0xbba678, 0xa8946a, n2); // shipyard yard
+    if (x > 43 && z < Q && z > -4) { _gs = SURF.DIRT; return mixHex(0xbba678, 0xa8946a, n2); } // shipyard yard
     return n2 > 0.5 ? 0x827e76 : 0x77736c;
   }
+  _gs = SURF.SAND;
   if (d < 5.6 + n * 2.5 || h < 1.15) return mixHex(0xe9d7a0, 0xd8c184, n2);
+  _gs = SURF.COBBLE;
   if (dq < 22 && h > T2 - 0.2) return n2 > 0.5 ? 0x9a958a : 0x8e897f;
+  _gs = SURF.DIRT;
   if (pathDist(x, z) < 1.25) return n2 > 0.5 ? 0xc9ad7c : 0xbb9f70;
+  _gs = SURF.ROCK;
   if (ny < 0.74) return n2 > 0.5 ? 0x8d8a82 : 0x7c7a74;
+  _gs = SURF.GRASS; // the pattern carries the detail, so the per-triangle patches stay gentle
   if (ny < 0.84) return n2 > 0.5 ? 0x5f9a48 : 0x548c42;
-  if (n2 > 0.82) return 0xa5c462;
-  return n > 0.62 ? 0x86bd55 : n > 0.4 ? 0x6fae4a : 0x5d9c44;
+  if (n2 > 0.82) return mixHex(0xa5c462, 0x6fae4a, 0.4);
+  return n > 0.62 ? mixHex(0x86bd55, 0x6fae4a, 0.4) : n > 0.4 ? 0x6fae4a : mixHex(0x5d9c44, 0x6fae4a, 0.4);
 }
 
 function buildTerrain(g) {
@@ -158,16 +169,19 @@ function buildTerrain(g) {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const cx = (a[0] + b[0] + c[0]) / 3, cz = (a[2] + b[2] + c[2]) / 3, cy = (a[1] + b[1] + c[1]) / 3;
-      g.tri(a, b, c, groundCol(cx, cz, cy, Math.abs(ny) / Math.hypot(nx, ny, nz)));
+      const col = groundCol(cx, cz, cy, Math.abs(ny) / Math.hypot(nx, ny, nz));
+      g.surf(_gs).tri(a, b, c, col);
     }
   }
   // vertical skirts wherever neighbouring cells do not meet (quay edges, terrace, slipway)
+  g.surf(SURF.STONE);
   const skirt = (a, b, c, d) => { if (Math.abs(a[1] - d[1]) > 0.04 || Math.abs(b[1] - c[1]) > 0.04) g.quad(a, b, c, d, Math.max(a[1], b[1]) < 1 ? 0x8c7d62 : 0x7d7a76); };
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
     const a = iz * N + ix, x1 = X0 + (ix + 1) * S, z0 = X0 + iz * S, z1 = z0 + S, x0 = x1 - S;
     if (ix < N - 1) { const b = a + 1; if (ok[a] || ok[b]) skirt([x1, H[a * 4 + 1], z0], [x1, H[a * 4 + 2], z1], [x1, H[b * 4 + 3], z1], [x1, H[b * 4], z0]); }
     if (iz < N - 1) { const b = a + N; if (ok[a] || ok[b]) skirt([x0, H[a * 4 + 3], z1], [x1, H[a * 4 + 2], z1], [x1, H[b * 4 + 1], z1], [x0, H[b * 4], z1]); }
   }
+  g.surf(0);
 }
 
 function inStairs(x, z) {
@@ -175,8 +189,11 @@ function inStairs(x, z) {
   return (x > s.a0 - 0.6 && x < s.a1 + 0.6 && z < s.lo + 0.2) || (z > s.a0 - 0.6 && z < s.a1 + 0.6 && x < s.lo + 0.2);
 }
 
+// The slabs only carry broad, soft colour drift; the FLAG / COBBLE patterns
+// draw the actual stones, so slabs butt together without gaps.
 function buildPaving(g) {
-  const cols = [0xa9a497, 0x9d988c, 0xb3ae9f, 0x969186, 0xa39f8f];
+  const jit = g.jit; g.jit = 0.012;
+  const tone = (x, z) => mixHex(0x9d988c, 0xaea999, clamp(noise2(x * 0.11 + 3, z * 0.11 + 8, 21) * 1.5 - 0.25, 0, 1));
   for (let iz = -4; iz < 57; iz++) {
     const off = iz & 1 ? 1 : 0;
     for (let x0 = -4 - off; x0 < 57; x0 += 2) {
@@ -190,24 +207,24 @@ function buildPaving(g) {
       if (cx > 43 && cz < Q) continue; // shipyard yard is bare earth
       if (plaza && inStairs(cx, cz)) continue;
       if (terrainH(cx, cz) < QY - 0.01) continue;
-      const k = hash2(x0 + 50, iz + 50, 4);
-      let col = cols[Math.floor(k * cols.length)];
-      if (plaza) col = mixHex(col, 0xd2bd98, 0.45 + 0.2 * ((Math.floor(cx / 2) + iz) & 1));
-      if (hash2(x0, iz, 8) > 0.93) col = 0x8f9a78;
-      const y = QY + 0.03, m = 0.05;
-      g.quad([xa + m, y, z0 + m], [xa + m, y, z0 + 1 - m], [xb - m, y, z0 + 1 - m], [xb - m, y, z0 + m], col);
+      let col = tone(cx, cz);
+      if (plaza) col = mixHex(col, 0xd2bd98, 0.55);
+      const y = QY + 0.03, m = 0;
+      g.surf(plaza ? SURF.FLAG : SURF.COBBLE).quad([xa + m, y, z0 + m], [xa + m, y, z0 + 1 - m], [xb - m, y, z0 + 1 - m], [xb - m, y, z0 + m], col);
     }
   }
   // terrace street
   for (let i = -18; i < 56; i += 2) for (let j = 0; j < 2; j++) {
     const a = i + (j ? 1 : 0), c0 = Q - T2Q - 0.6 - j * 1.6, c1 = c0 - 1.5;
-    const col = cols[Math.floor(hash2(i, j, 6) * cols.length)], y = T2 + 0.03;
+    const y = T2 + 0.03;
     const cA = a + 1, mid = (c0 + c1) / 2;
+    g.surf(SURF.COBBLE);
     if (cA > Q - T2Q - 0.4) {
-      if (terrainH(cA, mid) > T2 - 0.01) g.quad([a + 0.05, y, c1], [a + 0.05, y, c0], [a + 1.95, y, c0], [a + 1.95, y, c1], mixHex(col, 0xcbb898, 0.3));
-      if (terrainH(mid, cA) > T2 - 0.01) g.quad([c1, y, a + 0.05], [c0, y, a + 0.05], [c0, y, a + 1.95], [c1, y, a + 1.95], mixHex(col, 0xcbb898, 0.3));
+      if (terrainH(cA, mid) > T2 - 0.01) g.quad([a, y, c1], [a, y, c0], [a + 2, y, c0], [a + 2, y, c1], mixHex(tone(cA, mid), 0xcbb898, 0.3));
+      if (terrainH(mid, cA) > T2 - 0.01) g.quad([c1, y, a], [c0, y, a], [c0, y, a + 2], [c1, y, a + 2], mixHex(tone(mid, cA), 0xcbb898, 0.3));
     }
   }
+  g.surf(0); g.jit = jit;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,6 +235,8 @@ const wp = (b, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(b.m);
 // Stone wall along local +X from 0..len, centred on local z = 0.
 function stoneWall(b, len, y0, y1, o = {}) {
   const ch = o.course ?? 0.55, th = o.thick ?? 0.7, cols = o.cols ?? [C.stoneA, C.stoneB, C.stoneC];
+  const s0 = b.sid, k0 = b.sscale;
+  b.surf(SURF.MASON);
   let row = 0;
   for (let y = y1 - ch; y > y0 - ch + 0.01; y -= ch, row++) {
     const yb = Math.max(y, y0);
@@ -237,10 +256,11 @@ function stoneWall(b, len, y0, y1, o = {}) {
     const l = Math.min(1.8, len - x);
     b.box(x + l / 2, y1, 0, l - 0.03, o.capH ?? 0.14, th + 0.18, i % 2 ? C.cap : shade(C.cap, 0.93), { noBottom: true });
   }
+  b.surf(s0, k0);
 }
 
 function crate(b, x, y, z, s = 0.6, col = 0xb5844c, h = s * 0.8) {
-  b.box(x, y, z, s, h, s, col, { noBottom: true });
+  b.with(SURF.PLANK_H, () => b.box(x, y, z, s, h, s, col, { noBottom: true }), 0.75);
   b.box(x, y + h, z, s * 1.05, 0.05, s * 1.05, shade(col, 0.8), { noBottom: true });
   b.box(x, y + h * 0.45, z, s * 1.03, 0.07, s * 1.03, shade(col, 0.72), { noBottom: true });
 }
@@ -251,8 +271,10 @@ function fishCrate(b, x, y, z, kind = 0, s = 0.7) {
   for (let i = 0; i < 3; i++) b.box(x + (i - 1) * s * 0.26, y + 0.35, z + ((i % 2) - 0.5) * 0.08, s * 0.2, 0.06, s * 0.5, i === 1 ? shade(fc, 0.85) : fc, { noBottom: true });
 }
 function barrel(b, x, y, z, r = 0.34, h = 0.9, col = 0x9a6b42) {
-  b.cyl(x, y, z, r * 0.84, r, h * 0.5, col, 8, { noTop: true, noBottom: true });
-  b.cyl(x, y + h * 0.5, z, r, r * 0.84, h * 0.5, col, 8, { noBottom: true, topColor: shade(col, 0.72) });
+  b.with(SURF.PLANK_V, () => {
+    b.cyl(x, y, z, r * 0.84, r, h * 0.5, col, 8, { noTop: true, noBottom: true });
+    b.cyl(x, y + h * 0.5, z, r, r * 0.84, h * 0.5, col, 8, { noBottom: true, topColor: shade(col, 0.72) });
+  }, 0.6);
   b.cyl(x, y + h * 0.16, z, r * 0.92, r * 0.95, 0.07, C.iron, 8, { noTop: true, noBottom: true });
   b.cyl(x, y + h * 0.78, z, r * 0.95, r * 0.92, 0.07, C.iron, 8, { noTop: true, noBottom: true });
 }
@@ -274,7 +296,7 @@ function ropeCoil(b, x, y, z, r = 0.3) { b.cyl(x, y, z, r, r, 0.08, C.rope, 8, {
 function sack(b, x, y, z, col = 0xcbb48a) { b.sphere(x, y + 0.26, z, 0.3, col, 5, 0.28, 0.36, { rings: 3 }); b.box(x, y + 0.5, z, 0.12, 0.1, 0.12, shade(col, 0.8)); }
 function bollard(b, x, y, z) { b.cyl(x, y, z, 0.17, 0.14, 0.42, C.iron, 6, { noBottom: true }); b.cyl(x, y + 0.42, z, 0.23, 0.2, 0.12, 0x2a2d32, 6); }
 function piling(b, x, z, top, r = 0.23) {
-  b.cyl(x, -2.2, z, r + 0.02, r, top + 2.2, C.tar, 6, { noBottom: true, topColor: 0x8a7458 });
+  b.with(SURF.WOOD, () => b.cyl(x, -2.2, z, r + 0.02, r, top + 2.2, C.tar, 6, { noBottom: true, topColor: 0x8a7458 }));
   b.cyl(x, -0.5, z, r + 0.035, r + 0.035, 0.85, 0x4c5c46, 6, { noTop: true, noBottom: true });
 }
 function tyre(b, x, y, z, ry = 0) { b.push().move(x, y, z).rotY(ry).rotX(HP); b.cyl(0, -0.1, 0, 0.36, 0.36, 0.2, 0x24262a, 8); b.cyl(0, 0.1, 0, 0.16, 0.16, 0.02, 0x4a4d52, 6); b.pop(); }
@@ -295,7 +317,7 @@ function lampPost(b, ctx, x, y, z, h = 3.3) {
 function bench(b, x, y, z, ry = 0, col = 0x3f8f8a) {
   b.push().move(x, y, z).rotY(ry);
   for (const s of [-0.62, 0.62]) { b.box(s, 0, 0, 0.08, 0.34, 0.4, C.iron); b.box(s, 0.34, -0.2, 0.08, 0.46, 0.07, C.iron); }
-  b.box(0, 0.3, 0.02, 1.5, 0.07, 0.44, col); b.box(0, 0.52, -0.21, 1.5, 0.12, 0.06, col); b.box(0, 0.7, -0.21, 1.5, 0.12, 0.06, shade(col, 0.9));
+  b.with(SURF.PLANK_H, () => { b.box(0, 0.3, 0.02, 1.5, 0.07, 0.44, col); b.box(0, 0.52, -0.21, 1.5, 0.12, 0.06, col); b.box(0, 0.7, -0.21, 1.5, 0.12, 0.06, shade(col, 0.9)); }, 0.6);
   b.pop();
 }
 function flowers(b, x, y, z, n = 4, r = 0.4, seed = 0) {
@@ -305,38 +327,44 @@ function flowers(b, x, y, z, n = 4, r = 0.4, seed = 0) {
   }
 }
 function planter(b, x, y, z, seed = 0, tub = 0x7a5236) {
-  b.cyl(x, y, z, 0.38, 0.46, 0.46, tub, 7, { noBottom: true, topColor: 0x4a3a2a });
-  b.sphere(x, y + 0.6, z, 0.42, 0x4c9442, 6, 0.3, 0.42, { rings: 3 });
+  b.with(SURF.PLANK_V, () => b.cyl(x, y, z, 0.38, 0.46, 0.46, tub, 7, { noBottom: true, topColor: 0x4a3a2a }), 0.6);
+  b.with(SURF.LEAF, () => b.sphere(x, y + 0.6, z, 0.42, 0x4c9442, 6, 0.3, 0.42, { rings: 3 }));
   flowers(b, x, y + 0.72, z, 4, 0.36, seed);
 }
 function pine(b, x, y, z, s = 1, tint = 0) {
   const cols = tint ? [0x2f6b4a, 0x3a7c55, 0x46905f] : [0x2a5f3f, 0x34724a, 0x3f8654];
-  b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 1.5 * s + 0.4, 0x6e4a2e, 5, { noBottom: true, noTop: true });
-  for (let i = 0; i < 4; i++) b.cyl(x, y + (1.0 + i * 1.15) * s, z, (1.75 - i * 0.36) * s, 0, 1.9 * s, cols[i % 3], 6, { phase: i * 0.5 });
+  b.with(SURF.WOOD, () => b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 1.5 * s + 0.4, 0x6e4a2e, 5, { noBottom: true, noTop: true }));
+  b.with(SURF.LEAF, () => { for (let i = 0; i < 4; i++) b.cyl(x, y + (1.0 + i * 1.15) * s, z, (1.75 - i * 0.36) * s, 0, 1.9 * s, cols[i % 3], 6, { phase: i * 0.5 }); });
 }
 function roundTree(b, x, y, z, s = 1, kind = 0) {
   const lc = [[0x5aa84a, 0x478a3e], [0x6cb84f, 0x539a40], [0xf0a8c0, 0xd98aa8], [0xa8c850, 0x86a83e], [0xe0a040, 0xc07f30]][kind];
   const trunk = kind === 3 ? 0xe8e4d8 : 0x7a5236;
-  b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 2.0 * s + 0.4, trunk, 5, { noBottom: true, noTop: true });
-  b.sphere(x, y + 3.0 * s, z, 1.55 * s, lc[0], 6, 1.35 * s, 1.55 * s, { botColor: lc[1] });
-  b.sphere(x + 0.8 * s, y + 2.5 * s, z + 0.5 * s, 1.0 * s, lc[0], 5, 0.85 * s, 1.0 * s, { botColor: lc[1], rings: 3 });
-  b.sphere(x - 0.7 * s, y + 2.7 * s, z - 0.4 * s, 0.95 * s, shade(lc[0], 1.08), 5, 0.8 * s, 0.95 * s, { botColor: lc[1], rings: 3 });
+  b.with(SURF.WOOD, () => b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 2.0 * s + 0.4, trunk, 5, { noBottom: true, noTop: true }));
+  b.with(SURF.LEAF, () => {
+    b.sphere(x, y + 3.0 * s, z, 1.55 * s, lc[0], 6, 1.35 * s, 1.55 * s, { botColor: lc[1] });
+    b.sphere(x + 0.8 * s, y + 2.5 * s, z + 0.5 * s, 1.0 * s, lc[0], 5, 0.85 * s, 1.0 * s, { botColor: lc[1], rings: 3 });
+    b.sphere(x - 0.7 * s, y + 2.7 * s, z - 0.4 * s, 0.95 * s, shade(lc[0], 1.08), 5, 0.8 * s, 0.95 * s, { botColor: lc[1], rings: 3 });
+  });
 }
-function bush(b, x, y, z, s = 1, col = 0x4c9442) { b.sphere(x, y + 0.3 * s, z, 0.7 * s, col, 5, 0.5 * s, 0.6 * s, { rings: 3, botColor: shade(col, 0.8) }); }
+function bush(b, x, y, z, s = 1, col = 0x4c9442) { const s0 = b.sid, k0 = b.sscale; b.surf(SURF.LEAF).sphere(x, y + 0.3 * s, z, 0.7 * s, col, 5, 0.5 * s, 0.6 * s, { rings: 3, botColor: shade(col, 0.8) }); b.surf(s0, k0); }
 function rock(b, x, y, z, s, rng, col) {
   const c = col ?? [0x8a8c8a, 0x7a7d7c, 0x9a9890, 0x6c7072][Math.floor(rng() * 4)];
   b.push().move(x, y, z).rotY(rng() * 6.28).rotZ((rng() - 0.5) * 0.5);
-  b.sphere(0, 0, 0, s, c, 5, s * (0.55 + rng() * 0.3), s * (0.7 + rng() * 0.4), { rings: 3, botColor: shade(c, 0.8) });
+  const ry = s * (0.55 + rng() * 0.3), rz = s * (0.7 + rng() * 0.4);
+  b.with(SURF.ROCK, () => b.sphere(0, 0, 0, s, c, 5, ry, rz, { rings: 3, botColor: shade(c, 0.8) }));
   b.pop();
 }
 // Striped canvas sloping from (yB, zB) at the back to (yF, zF) at the front, x0..x1.
 function awning(b, x0, x1, yB, zB, yF, zF, colA, colB, sw = 0.7, val = 0.26) {
   const n = Math.max(1, Math.round((x1 - x0) / sw)), w = (x1 - x0) / n;
+  const s0 = b.sid, k0 = b.sscale;
+  b.surf(SURF.CLOTH);
   for (let i = 0; i < n; i++) {
     const a = x0 + i * w, c = a + w, col = i % 2 ? colB : colA;
     b.quad([a, yF, zF], [c, yF, zF], [c, yB, zB], [a, yB, zB], col);
     if (val) b.tri([a, yF, zF], [c, yF, zF], [(a + c) / 2, yF - val, zF + 0.03], col), b.quad([a, yF - val * 0.45, zF + 0.01], [c, yF - val * 0.45, zF + 0.01], [c, yF, zF], [a, yF, zF], col);
   }
+  b.surf(s0, k0);
 }
 function bunting(b, p0, p1, sag = 0.5, sp = 0.62) {
   const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), n = Math.max(2, Math.round(len / sp));
@@ -372,6 +400,19 @@ function gull(b, x, y, z, ry = 0) {
 // ---------------------------------------------------------------------------
 // Building parts. Local frame: footprint centred on the origin, front = +Z.
 // ---------------------------------------------------------------------------
+// Roof covering from its colour: warm clay colours get tiles, grey / blue / green ones slate.
+function roofSurf(col) { return ((col >> 16) & 255) > (col & 255) * 1.25 ? SURF.TILE : SURF.SLATE; }
+// Wall finish of a townhouse from its paint colour (and seed, so the street stays mixed).
+function wallSurf(col, seed = 0) {
+  if (col === 0xb5443a) return SURF.BRICK;
+  if (col === 0xe08a6a) return seed % 2 ? SURF.PLASTER : SURF.BRICK;
+  if (col === 0xe0a83a) return seed % 2 ? SURF.PLASTER : SURF.PLANK_H;
+  return Math.min((col >> 16) & 255, (col >> 8) & 255, col & 255) > 150 ? SURF.PLASTER : SURF.PLANK_H; // whites and creams
+}
+// Pattern scale that reads well at the game's zoom for each wall / roof finish.
+const PSCALE = { [SURF.PLANK_H]: 1.4, [SURF.PLANK_V]: 1.4, [SURF.BRICK]: 1.3, [SURF.PLASTER]: 1, [SURF.STONE]: 1, [SURF.TILE]: 1.2, [SURF.SLATE]: 1.2, [SURF.METAL]: 1 };
+const psc = (id) => PSCALE[id] ?? 1;
+
 function win(b, x, y, z, w, h, o = {}) {
   const t = o.trim ?? C.white;
   b.box(x, y - h / 2 - 0.08, z + 0.03, w + 0.2, h + 0.16, 0.06, t);
@@ -389,14 +430,17 @@ function side(b, sg, halfW, fn) { b.push().rotY(sg * HP).move(0, 0, halfW); fn()
 function door(b, x, y, z, o = {}) {
   const t = o.trim ?? C.white, col = o.col ?? 0x3a5a7c, w = o.w ?? 0.95;
   b.box(x, y, z + 0.03, w + 0.24, 2.18, 0.06, t);
-  b.box(x, y, z + 0.06, w, 2.04, 0.05, col);
+  b.with(SURF.PLANK_V, () => b.box(x, y, z + 0.06, w, 2.04, 0.05, col), 0.8);
   b.box(x, y + 0.15, z + 0.09, w * 0.7, 0.75, 0.02, shade(col, 0.85));
   b.layer('window').quad([x - w * 0.3, y + 1.3, z + 0.1], [x + w * 0.3, y + 1.3, z + 0.1], [x + w * 0.3, y + 1.8, z + 0.1], [x - w * 0.3, y + 1.8, z + 0.1], 0xffffff).layer('main');
   b.box(x + w * 0.34, y + 1.0, z + 0.1, 0.08, 0.08, 0.05, C.brass);
-  b.box(x, y - 0.3, z + 0.5, w + 0.7, 0.3, 0.9, C.cap, { noBottom: true });
-  b.box(x, y - 0.3, z + 1.05, w + 1.0, 0.15, 0.4, shade(C.cap, 0.92), { noBottom: true });
+  b.with(SURF.MASON, () => {
+    b.box(x, y - 0.3, z + 0.5, w + 0.7, 0.3, 0.9, C.cap, { noBottom: true });
+    b.box(x, y - 0.3, z + 1.05, w + 1.0, 0.15, 0.4, shade(C.cap, 0.92), { noBottom: true });
+  });
   if (o.lamp !== false) {
     const lx = x + (o.lampSide ?? 1) * (w / 2 + 0.42);
+    if (o.ctx) o.ctx.doorLamps.push(wp(b, lx, y + 1.76, z + 0.3));
     b.box(lx, y + 1.95, z + 0.12, 0.08, 0.06, 0.26, C.iron);
     b.layer('glow').box(lx, y + 1.62, z + 0.22, 0.2, 0.28, 0.2, C.lamp).layer('main');
     b.box(lx, y + 1.9, z + 0.22, 0.26, 0.06, 0.26, C.iron);
@@ -404,48 +448,47 @@ function door(b, x, y, z, o = {}) {
   if (o.porch) { b.push().move(x, y + 2.3, z + 0.5); gable(b, w + 0.9, 0.5, 0.9, o.porch, 0.08, 2, t); b.pop(); }
 }
 // Gabled roof, ridge along local Z, eaves at y = 0.
-function gable(b, w, h, d, col, over = 0.35, rows = 4, endCol = col, trim = C.white) {
+// endSurf: surface of the gable-end walls; rs: roof covering (default from the colour).
+function gable(b, w, h, d, col, over = 0.35, rows = 4, endCol = col, trim = C.white, endSurf = 0, rs = roofSurf(col)) {
   const hw = w / 2 + over, hd = d / 2 + over, sl = h / (w / 2), ye = -over * sl;
+  const s0 = b.sid, k0 = b.sscale;
   for (const s of [-1, 1]) {
-    for (let i = 0; i < rows; i++) {
+    b.surf(rs, psc(rs));
+    for (let i = 0; i < rows; i++) { // the covering pattern draws the courses; the bands only add a soft drift
       const xa = s * hw * (1 - i / rows), xb = s * hw * (1 - (i + 1) / rows);
       const ya = h - Math.abs(xa) * sl, yb = h - Math.abs(xb) * sl;
-      b.quad([xa, ya, -hd], [xa, ya, hd], [xb, yb, hd], [xb, yb, -hd], shade(col, i % 2 ? 0.9 : 1.03));
+      b.quad([xa, ya, -hd], [xa, ya, hd], [xb, yb, hd], [xb, yb, -hd], shade(col, i % 2 ? 0.96 : 1.01));
     }
+    b.surf(0);
     for (const z of [hd + 0.01, -hd - 0.01]) b.quad([s * hw, ye, z], [0, h, z], [0, h - 0.28, z], [s * (hw - 0.02), ye - 0.26, z], trim);
   }
+  b.surf(endSurf, psc(endSurf));
   b.tri([-w / 2, 0, d / 2], [w / 2, 0, d / 2], [0, h, d / 2], endCol);
   b.tri([w / 2, 0, -d / 2], [-w / 2, 0, -d / 2], [0, h, -d / 2], endCol);
+  b.surf(0);
   b.box(0, h - 0.07, 0, 0.3, 0.16, hd * 2 + 0.06, shade(col, 0.72));
+  b.surf(s0, k0);
 }
 function chimney(b, ctx, x, y0, z, h, col = 0x9a5a48, smoke = false) {
-  b.box(x, y0, z, 0.66, h, 0.66, col);
+  b.with(((col >> 16) & 255) > (col & 255) * 1.25 ? SURF.BRICK : SURF.STONE, () => b.box(x, y0, z, 0.66, h, 0.66, col), 0.8);
   b.box(x, y0 + h * 0.5, z, 0.68, 0.08, 0.68, shade(col, 0.85));
   b.box(x, y0 + h, z, 0.84, 0.15, 0.84, shade(col, 0.78));
   b.cyl(x, y0 + h + 0.15, z, 0.17, 0.14, 0.32, 0x4a4a4a, 6);
   if (smoke) ctx.smoke.push(wp(b, x, y0 + h + 0.6, z));
 }
-function dormer(b, x, y, z, roofCol, wall, trim = C.white) {
-  b.box(x, y, z - 0.75, 1.3, 1.4, 1.5, wall);
+function dormer(b, x, y, z, roofCol, wall, trim = C.white, ws = 0) {
+  b.with(ws, () => b.box(x, y, z - 0.75, 1.3, 1.4, 1.5, wall), psc(ws));
   win(b, x, y + 0.75, z, 0.7, 0.8, { trim });
-  b.push().move(x, y + 1.4, z - 0.75); gable(b, 1.3, 0.62, 1.5, roofCol, 0.16, 2, wall, trim); b.pop();
-}
-function clapboard(b, w, d, y0, y1, col, step = 0.55) {
-  const c = shade(col, 0.88), e = 0.012;
-  for (let y = y0 + step * 0.8; y < y1 - 0.15; y += step) {
-    b.quad([-w / 2 + 0.1, y, d / 2 + e], [w / 2 - 0.1, y, d / 2 + e], [w / 2 - 0.1, y + 0.1, d / 2 + e], [-w / 2 + 0.1, y + 0.1, d / 2 + e], c);
-    for (const s of [-1, 1]) b.quad([s * (w / 2 + e), y, -d / 2 + 0.1], [s * (w / 2 + e), y, d / 2 - 0.1], [s * (w / 2 + e), y + 0.1, d / 2 - 0.1], [s * (w / 2 + e), y + 0.1, -d / 2 + 0.1], c);
-  }
+  b.push().move(x, y + 1.4, z - 0.75); gable(b, 1.3, 0.62, 1.5, roofCol, 0.16, 2, wall, trim, ws); b.pop();
 }
 
 // Generic colourful townhouse. o: {x,y,z,rot,w,d,floors,fh,wall,trim,roof,rh,gable,door,shut,boxes,chim,smoke,cols,seed,sign}
 function townhouse(b, ctx, o) {
   const w = o.w, d = o.d, fl = o.floors ?? 2, fh = o.fh ?? 2.6, H = fl * fh + 0.3, rh = o.rh ?? w * 0.55;
-  const trim = o.trim ?? C.white, wall = o.wall, seed = o.seed ?? 0;
+  const trim = o.trim ?? C.white, wall = o.wall, seed = o.seed ?? 0, ws = o.ws ?? wallSurf(wall, seed);
   b.push().move(o.x, o.y, o.z).rotY(o.rot ?? 0);
-  b.box(0, -3, 0, w + 0.26, 3.3, d + 0.26, seed % 2 ? C.stoneB : C.stoneA, { noBottom: true });
-  b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true });
-  clapboard(b, w, d, 0.3, H, wall);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.26, 3.3, d + 0.26, seed % 2 ? C.stoneB : C.stoneA, { noBottom: true }));
+  b.with(ws, () => b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true }), psc(ws));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.2, H - 0.3, 0.2, trim, { noBottom: true });
   for (let f = 1; f < fl; f++) b.box(0, 0.3 + f * fh - 0.07, 0, w + 0.1, 0.14, d + 0.1, trim);
   b.box(0, H - 0.12, 0, w + 0.14, 0.14, d + 0.14, trim);
@@ -454,20 +497,20 @@ function townhouse(b, ctx, o) {
   const ww = Math.min(0.95, w / n - 0.85), wh = 1.25;
   for (let f = 0; f < fl; f++) for (let i = 0; i < n; i++) {
     const x = (i + 0.5 - n / 2) * (w / n), y = 0.3 + f * fh + fh * 0.56;
-    if (f === 0 && i === di) { door(b, x, 0.3, d / 2, { col: o.door, trim, lampSide: i === 0 ? 1 : -1, porch: o.porch }); continue; }
+    if (f === 0 && i === di) { door(b, x, 0.3, d / 2, { col: o.door, trim, lampSide: i === 0 ? 1 : -1, porch: o.porch, ctx }); continue; }
     win(b, x, y, d / 2, ww, wh, { trim, shut: o.shut, box: o.boxes && (f + i + seed) % 2 === 0, seed: seed + i + f });
   }
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => {
     for (let f = 0; f < fl; f++) for (const zx of d > 6.5 ? [-d * 0.22, d * 0.22] : [0]) win(b, zx, 0.3 + f * fh + fh * 0.56, 0, 0.8, 1.15, { trim, shut: f > 0 ? o.shut : null });
   });
   b.push().move(0, H, 0);
-  if (o.gable === 'side') { b.rotY(HP); gable(b, d, rh, w, o.roof, 0.35, 4, wall, trim); } else gable(b, w, rh, d, o.roof, 0.35, 4, wall, trim);
+  if (o.gable === 'side') { b.rotY(HP); gable(b, d, rh, w, o.roof, 0.35, 4, wall, trim, ws); } else gable(b, w, rh, d, o.roof, 0.35, 4, wall, trim, ws);
   b.pop();
   if (o.gable !== 'side') { // attic window + hoist beam in the street gable
     if (rh > 2) win(b, 0, H + rh * 0.36, d / 2, 0.6, 0.7, { trim });
     if (seed % 3 === 0) { b.box(0, H + rh * 0.72, d / 2 + 0.4, 0.12, 0.12, 0.9, C.dark); b.box(0, H + rh * 0.72 - 0.3, d / 2 + 0.78, 0.1, 0.3, 0.1, C.iron); }
   } else if (o.dormers !== false) {
-    for (const x of w > 6 ? [-w * 0.24, w * 0.24] : [0]) dormer(b, x, H + rh * 0.12, d / 2 - 0.55, o.roof, wall, trim);
+    for (const x of w > 6 ? [-w * 0.24, w * 0.24] : [0]) dormer(b, x, H + rh * 0.12, d / 2 - 0.55, o.roof, wall, trim, ws);
   }
   if (o.chim !== false) {
     const cx = o.gable === 'side' ? (seed % 2 ? -1 : 1) * (w / 2 - 0.7) : (seed % 2 ? -1 : 1) * w * 0.22, cz = o.gable === 'side' ? -0.3 : -d * 0.2;
@@ -488,20 +531,19 @@ function townhouse(b, ctx, o) {
 function fishMarket(b, ctx) {
   const w = 13, d = 8, H = 3.65, wall = 0x3f8f8a, roofC = 0xc4573a;
   b.push().move(22.5, QY, 2);
-  b.box(0, -3, 0, w + 0.3, 3.25, d + 0.3, C.stoneA, { noBottom: true, topColor: 0x6c6862 });
-  b.box(0, 0.25, -d / 2 + 0.15, w, H - 0.25, 0.3, wall); // back wall
-  b.box(0, 0.25, -d / 2 + 0.32, w - 0.4, H - 0.4, 0.04, 0xe9dfc8);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.25, d + 0.3, C.stoneA, { noBottom: true, topColor: 0x6c6862 }));
+  b.with(SURF.PLANK_H, () => b.box(0, 0.25, -d / 2 + 0.15, w, H - 0.25, 0.3, wall), 1.4); // back wall
+  b.with(SURF.PLASTER, () => b.box(0, 0.25, -d / 2 + 0.32, w - 0.4, H - 0.4, 0.04, 0xe9dfc8));
   for (const s of [-1, 1]) {
-    b.box(s * (w / 2 - 0.15), 0.25, -0.6, 0.3, H - 0.25, d - 1.2, wall);
+    b.with(SURF.PLANK_H, () => b.box(s * (w / 2 - 0.15), 0.25, -0.6, 0.3, H - 0.25, d - 1.2, wall), 1.4);
     side(b, s, w / 2, () => { win(b, s * 0.8, 2.1, 0, 1.3, 1.2, {}); });
-    for (let y = 0.9; y < H - 0.2; y += 0.55) b.quad([s * (w / 2 + 0.012), y, -d / 2 + 0.1], [s * (w / 2 + 0.012), y, d / 2 - 1.3], [s * (w / 2 + 0.012), y + 0.1, d / 2 - 1.3], [s * (w / 2 + 0.012), y + 0.1, -d / 2 + 0.1], shade(wall, 0.88));
   }
   const px = [-6.3, -3.15, 0, 3.15, 6.3];
   for (const x of px) {
-    b.box(x, 0.25, d / 2 - 0.2, 0.3, H - 0.25, 0.3, C.white);
+    b.with(SURF.WOOD, () => b.box(x, 0.25, d / 2 - 0.2, 0.3, H - 0.25, 0.3, C.white));
     for (const s of [-1, 1]) if (Math.abs(x + s * 0.5) < 6.4) b.beam([x, H - 0.9, d / 2 - 0.2], [x + s * 0.7, H - 0.15, d / 2 - 0.2], 0.06, C.white, 4);
   }
-  b.box(0, H - 0.15, d / 2 - 0.2, w, 0.32, 0.36, C.white);
+  b.with(SURF.WOOD, () => b.box(0, H - 0.15, d / 2 - 0.2, w, 0.32, 0.36, C.white));
   // interior: ice chest, stacked crates, barrels, shelves, hanging fish
   b.box(-3.6, 0.25, -2.6, 3.4, 0.9, 1.3, 0xe9f4f7); b.box(-3.6, 1.15, -2.6, 3.5, 0.1, 1.4, 0x4f8fc0);
   for (let i = 0; i < 5; i++) fishCrate(b, -4.9 + i * 0.66, 1.25, -2.6, i, 0.6);
@@ -512,10 +554,10 @@ function fishMarket(b, ctx) {
   for (let i = 0; i < 7; i++) b.box(-2.2 + i * 0.8, 2.38, -3.6, 0.3, 0.3 + (i % 3) * 0.08, 0.26, [0xd9822b, 0x4f8fc0, 0xf2c230, 0x8a5a86][i % 4]);
   for (let i = 0; i < 9; i++) { const x = -5.4 + i * 1.35 + (i % 2) * 0.2; b.box(x, H - 0.95, d / 2 - 0.55, 0.14, 0.62, 0.28, i % 3 ? C.silver : 0x8fa8ba); b.box(x, H - 0.34, d / 2 - 0.55, 0.03, 0.2, 0.03, C.iron); }
   // roof (ridge along the street) + cupola + fish weathervane
-  b.push().move(0, H, -0.2).rotY(HP); gable(b, d + 0.4, 2.7, w, roofC, 0.4, 5, wall); b.pop();
+  b.push().move(0, H, -0.2).rotY(HP); gable(b, d + 0.4, 2.7, w, roofC, 0.4, 5, wall, C.white, SURF.PLANK_H); b.pop();
   b.box(0, H + 2.5, -0.2, 1.3, 0.9, 1.3, C.white);
   for (const s of [-1, 1]) b.box(s * 0.66, H + 2.75, -0.2, 0.02, 0.45, 0.8, 0x34506b), b.box(0, H + 2.75, -0.2 + s * 0.66, 0.8, 0.45, 0.02, 0x34506b);
-  b.cyl(0, H + 3.4, -0.2, 1.15, 0, 0.9, roofC, 4, { phase: PI / 4 });
+  b.with(SURF.TILE, () => b.cyl(0, H + 3.4, -0.2, 1.15, 0, 0.9, roofC, 4, { phase: PI / 4 }));
   b.box(0, H + 4.3, -0.2, 0.05, 0.9, 0.05, C.iron);
   b.push().move(0, H + 5.2, -0.2).rotY(0.5); fishShape(b, 1.0, C.brass, 0.05); b.pop();
   // sign board above the awning
@@ -531,7 +573,7 @@ function fishMarket(b, ctx) {
   // counters with the day's catch
   for (let k = 0; k < 3; k++) {
     const x = -4.3 + k * 4.3, z = d / 2 + 1.25;
-    b.box(x, 0, z, 3.3, 0.8, 1.15, C.woodB, { noBottom: true }); b.box(x, 0.8, z, 3.5, 0.08, 1.3, C.woodC);
+    b.with(SURF.PLANK_H, () => { b.box(x, 0, z, 3.3, 0.8, 1.15, C.woodB, { noBottom: true }); b.box(x, 0.8, z, 3.5, 0.08, 1.3, C.woodC); });
     b.box(x, 0.1, z + 0.59, 3.3, 0.6, 0.03, k === 1 ? 0x2f7fb8 : C.red);
     b.box(x, 0.88, z - 0.1, 3.1, 0.16, 0.95, C.ice, { noBottom: true });
     for (let i = 0; i < 4; i++) {
@@ -563,23 +605,21 @@ function clockFace(b, x, y, z, r = 0.8) {
 function harbourOffice(b, ctx) {
   const navy = 0x34506b, white = 0xf4efe2;
   b.push().move(33.5, QY, 3.5);
-  b.box(0, -3, 0, 5.4, 3, 5.4, C.stoneB, { noBottom: true });
+  b.with(SURF.STONE, () => { b.box(0, -3, 0, 5.4, 3, 5.4, C.stoneB, { noBottom: true }); b.box(0, 0, 0, 5.1, 3.0, 5.1, C.warmB, { noBottom: true }); });
   b.push().move(-2.6, 0, 2.6); stoneWall(b, 5.2, 0, 3.0, { cols: [C.warmA, C.warmB, C.warmC], thick: 0.2, course: 0.6 }); b.pop();
   b.push().move(2.6, 0, 2.6).rotY(HP); stoneWall(b, 5.2, 0, 3.0, { cols: [C.warmA, C.warmB, C.warmC], thick: 0.2, course: 0.6, seed: 3 }); b.pop();
-  b.box(0, 0, 0, 5.1, 3.0, 5.1, C.warmB, { noBottom: true });
   b.box(0, 3.0, 0, 5.5, 0.2, 5.5, navy);
-  b.box(0, 3.2, 0, 4.6, 5.0, 4.6, white, { noBottom: true });
-  clapboard(b, 4.6, 4.6, 3.2, 8.2, white);
+  b.with(SURF.PLANK_H, () => b.box(0, 3.2, 0, 4.6, 5.0, 4.6, white, { noBottom: true }), 1.4);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 2.3, 3.2, sz * 2.3, 0.24, 5.0, 0.24, navy, { noBottom: true });
   b.box(0, 8.2, 0, 5.6, 0.26, 5.6, navy);
-  door(b, -0.9, 0, 2.6 + 0.1, { col: navy, trim: white, lampSide: -1, porch: navy });
+  door(b, -0.9, 0, 2.6 + 0.1, { col: navy, trim: white, lampSide: -1, porch: navy, ctx });
   win(b, 1.2, 1.75, 2.7, 0.95, 1.3, { trim: white, shut: navy });
   win(b, 0, 4.6, 2.3, 1.0, 1.3, { trim: navy, box: true, seed: 2 });
   clockFace(b, 0, 6.85, 2.3, 0.82);
   for (const sg of [-1, 1]) side(b, sg, 2.3, () => { win(b, 0, 4.6, 0, 1.0, 1.3, { trim: navy }); clockFace(b, 0, 6.85, 0, 0.82); });
   side(b, 1, 2.7, () => win(b, 0, 1.75, 0, 0.95, 1.3, { trim: white, shut: navy }));
   // lookout room with a ring of windows and a balcony
-  b.box(0, 8.46, 0, 3.5, 2.1, 3.5, white, { noBottom: true });
+  b.with(SURF.PLANK_H, () => b.box(0, 8.46, 0, 3.5, 2.1, 3.5, white, { noBottom: true }), 1.4);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 1.75, 8.46, sz * 1.75, 0.2, 2.1, 0.2, navy, { noBottom: true });
   b.layer('window');
   for (const s of [-1, 1]) for (const k of [-0.75, 0.75]) {
@@ -590,7 +630,7 @@ function harbourOffice(b, ctx) {
   for (const sx of [-1, 0, 1]) for (const sz of [-1, 0, 1]) if (sx || sz) b.box(sx * 2.65, 8.46, sz * 2.65, 0.09, 0.95, 0.09, white);
   for (const s of [-1, 1]) { b.box(0, 9.36, s * 2.65, 5.4, 0.08, 0.1, white); b.box(s * 2.65, 9.36, 0, 0.1, 0.08, 5.4, white); b.box(0, 8.9, s * 2.65, 5.3, 0.05, 0.05, white); b.box(s * 2.65, 8.9, 0, 0.05, 0.05, 5.3, white); }
   b.box(0, 10.56, 0, 4.0, 0.16, 4.0, navy);
-  b.cyl(0, 10.72, 0, 2.95, 0, 2.3, 0x3f6485, 4, { phase: PI / 4 });
+  b.with(SURF.SLATE, () => b.cyl(0, 10.72, 0, 2.95, 0, 2.3, 0x3f6485, 4, { phase: PI / 4 }), 1.2);
   b.cyl(0, 12.8, 0, 0.16, 0.16, 0.2, C.brass, 6);
   b.cyl(0, 13.0, 0, 0.09, 0.06, 3.4, white, 5);
   b.sphere(0, 16.45, 0, 0.11, C.brass, 5);
@@ -614,7 +654,7 @@ function boatHull(b) { // half-built hull, local +Z = bow, keel on y = 0
   const hb = (t) => (B / 2) * Math.max(0.06, t < 0.4 ? lerp(0.72, 1, t / 0.4) : 1 - Math.pow((t - 0.4) / 0.6, 2.2));
   const sheer = (t) => Hs * (1 + 0.35 * Math.pow(t, 2.4));
   const rib = (t, s) => { const h = hb(t), y = sheer(t), z = -L / 2 + L * t; return [[0, 0.1, z], [s * h * 0.62, 0.28, z], [s * h * 0.95, y * 0.5, z], [s * h, y, z]]; };
-  b.box(0, -0.12, 0, 0.22, 0.26, L, C.woodB);
+  b.with(SURF.WOOD, () => b.box(0, -0.12, 0, 0.22, 0.26, L, C.woodB));
   b.beam([0, 0, L / 2 - 0.1], [0, sheer(1) + 0.5, L / 2 + 0.75], 0.12, C.woodB, 4);
   b.beam([0, 0, -L / 2], [0, sheer(0) + 0.1, -L / 2 - 0.15], 0.1, C.woodB, 4);
   for (let i = 0; i <= n; i++) for (const s of [-1, 1]) {
@@ -622,8 +662,10 @@ function boatHull(b) { // half-built hull, local +Z = bow, keel on y = 0
     for (let k = 0; k < 3; k++) b.beam(r[k], r[k + 1], 0.07, wood, 4);
     if (i < n) { // planking: two strakes on the far side, one on the near side
       const r2 = rib((i + 1) / n, s);
+      b.surf(SURF.HULL, 0.8);
       b.quad(r[0], r2[0], r2[1], r[1], i % 2 ? 0xc49a5a : 0xb98d52);
       if (s < 0 || i < 5) b.quad(r[1], r2[1], r2[2], r[2], i % 2 ? 0xcfa665 : 0xc49a5a);
+      b.surf(0);
       b.beam(r[3], r2[3], 0.06, C.woodA, 4);
     }
   }
@@ -635,8 +677,8 @@ function boatHull(b) { // half-built hull, local +Z = bow, keel on y = 0
 function shipyard(b, ctx) {
   const w = 12, d = 10, H = 5.2, wall = 0xd9a441, trim = C.white, teal = 0x2f7f86, rh = 3.0;
   b.push().move(50, QY, 2);
-  b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true });
-  b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true });
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true }));
+  b.with(SURF.PLANK_V, () => b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true }), 1.4);
   // board-and-batten
   for (let x = -w / 2 + 0.5; x < w / 2; x += 0.75) { if (Math.abs(x) < 3.6) continue; b.box(x, 0.3, d / 2 + 0.02, 0.1, H - 0.3, 0.04, shade(wall, 0.86)); }
   for (const s of [-1, 1]) for (let z = -d / 2 + 0.5; z < d / 2; z += 0.75) b.box(s * (w / 2 + 0.02), 0.3, z, 0.04, H - 0.3, 0.1, shade(wall, 0.86));
@@ -647,13 +689,13 @@ function shipyard(b, ctx) {
   b.box(0, 4.55, d / 2 + 0.06, 7.5, 0.3, 0.14, trim);
   for (const s of [-1, 1]) {
     b.box(s * 3.6, 0.05, d / 2 + 0.06, 0.28, 4.5, 0.14, trim);
-    b.box(s * 4.75, 0.25, d / 2 + 0.09, 2.2, 4.1, 0.1, teal);
+    b.with(SURF.PLANK_V, () => b.box(s * 4.75, 0.25, d / 2 + 0.09, 2.2, 4.1, 0.1, teal), 1.4);
     b.beam([s * 3.75, 0.4, d / 2 + 0.16], [s * 5.75, 4.2, d / 2 + 0.16], 0.07, trim, 4); b.beam([s * 5.75, 0.4, d / 2 + 0.16], [s * 3.75, 4.2, d / 2 + 0.16], 0.07, trim, 4);
     b.box(s * 4.75, 4.3, d / 2 + 0.15, 2.3, 0.12, 0.06, trim); b.box(s * 4.75, 0.25, d / 2 + 0.15, 2.3, 0.12, 0.06, trim);
   }
   b.box(0, 4.86, d / 2 + 0.12, 11.6, 0.1, 0.1, C.iron);
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => { for (const x of [-2.8, 0, 2.8]) win(b, x, 3.3, 0, 1.1, 1.3, { trim }); });
-  b.push().move(0, H, 0); gable(b, w, rh, d, 0x5f7a78, 0.45, 6, wall, trim); b.pop();
+  b.push().move(0, H, 0); gable(b, w, rh, d, 0x5f7a78, 0.45, 6, wall, trim, SURF.PLANK_V, SURF.METAL); b.pop();
   // round sign in the gable: white disc + anchor
   b.push().move(0, H + 1.25, d / 2 + 0.03).rotX(HP); b.cyl(0, 0, 0, 1.05, 1.05, 0.08, teal, 10); b.cyl(0, 0.08, 0, 0.9, 0.9, 0.04, 0xfbf7ea, 10); b.pop();
   b.push().move(0, H + 1.33, d / 2 + 0.17); anchorIcon(b, 1.15, teal, 0.04); b.pop();
@@ -667,40 +709,47 @@ function shipyard(b, ctx) {
   const { x0, x1, z0, z1 } = SLIP, xc = (x0 + x1) / 2;
   for (let z = z0, i = 0; z < z1; z += 1, i++) {
     const ya = slipY(z), yb = slipY(z + 1);
-    b.quad([x0, ya, z], [x0, yb, z + 1], [x1, yb, z + 1], [x1, ya, z], [0x9a958a, 0x8e897f, 0xa39e92][i % 3]);
+    b.surf(SURF.COBBLE).quad([x0, ya, z], [x0, yb, z + 1], [x1, yb, z + 1], [x1, ya, z], [0x9a958a, 0x969186, 0x9d988c][i % 3]);
+    b.surf(SURF.STONE);
     if (z >= Q) for (const x of [x0, x1]) b.quad([x, ya, z], [x, yb, z + 1], [x, -1.6, z + 1], [x, -1.6, z], ya < 0.4 ? mixHex(C.stoneB, C.algae, 0.6) : C.stoneB);
+    b.surf(SURF.WOOD);
     if (i % 2 === 0) b.box(xc, (ya + yb) / 2 - 0.02, z + 0.5, 6.4, 0.12, 0.22, yb < 0.25 ? 0x4c5c46 : C.dark);
   }
+  b.surf(0);
   for (const x of [xc - 1.6, xc + 1.6]) b.beam([x, slipY(z0 + 0.5) + 0.12, z0 + 0.5], [x, slipY(z1) + 0.12, z1], 0.09, C.woodA, 4);
   b.push().move(xc, slipY(13.5) + 0.75, 13.5).rotX(Math.atan2(QY + 1, SLIP.z1 - SLIP.z0)); boatHull(b); b.pop();
   // scaffold + ladder beside the hull
+  b.surf(SURF.WOOD);
   for (const z of [10.5, 13.5, 16.5]) { b.box(x1 - 1.0, slipY(z), z, 0.12, 2.6, 0.12, C.woodB); }
   b.box(x1 - 1.0, slipY(13.5) + 1.9, 13.5, 0.7, 0.08, 6.6, C.woodC);
+  b.surf(0);
   b.beam([x1 - 0.4, slipY(17.5), 17.8], [x1 - 0.9, slipY(16.5) + 2.0, 16.4], 0.05, C.woodA, 4); b.beam([x1 - 0.4, slipY(17.5), 17.3], [x1 - 0.9, slipY(16.5) + 2.0, 15.9], 0.05, C.woodA, 4);
   // harbour crane on the east side of the slip
   b.push().move(55.7, QY, 11.7);
-  b.box(0, 0, 0, 2.6, 0.9, 2.6, C.stoneA, { noBottom: true, topColor: C.cap }); b.cyl(0, 0.9, 0, 0.95, 0.8, 0.5, C.iron, 8);
+  b.with(SURF.STONE, () => b.box(0, 0, 0, 2.6, 0.9, 2.6, C.stoneA, { noBottom: true, topColor: C.cap })); b.cyl(0, 0.9, 0, 0.95, 0.8, 0.5, C.iron, 8);
   b.rotY(-1.25);
   const cy = 1.4, yel = 0xf2c230;
-  b.box(0, cy, -0.3, 2.0, 2.0, 2.5, yel); b.box(0, cy + 2.0, -0.3, 2.3, 0.14, 2.8, 0x34506b);
+  b.with(SURF.METAL, () => b.box(0, cy, -0.3, 2.0, 2.0, 2.5, yel), 0.7); b.box(0, cy + 2.0, -0.3, 2.3, 0.14, 2.8, 0x34506b);
   b.box(0, cy, -0.3, 2.06, 0.3, 2.56, 0x2a2d32);
   b.layer('window').quad([-0.7, cy + 0.95, 0.96], [0.7, cy + 0.95, 0.96], [0.7, cy + 1.75, 0.96], [-0.7, cy + 1.75, 0.96], 0xffffff).quad([1.01, cy + 0.95, -1.1], [1.01, cy + 0.95, 0.5], [1.01, cy + 1.75, 0.5], [1.01, cy + 1.75, -1.1], 0xffffff).layer('main');
-  b.box(0, cy, -1.85, 1.7, 1.2, 0.6, 0x4a545c);
+  b.with(SURF.METAL, () => b.box(0, cy, -1.85, 1.7, 1.2, 0.6, 0x4a545c), 0.7);
   const tip = [0, 10.4, 6.4];
   for (const s of [-1, 1]) b.beam([s * 0.7, cy + 1.2, 0.95], [s * 0.14, tip[1], tip[2]], 0.11, yel, 4);
   for (let i = 0; i < 7; i++) { const t = i / 7, t2 = (i + 1) / 7, sg = i % 2 ? 1 : -1; b.beam([sg * lerp(0.7, 0.14, t), lerp(cy + 1.2, tip[1], t), lerp(0.95, tip[2], t)], [-sg * lerp(0.7, 0.14, t2), lerp(cy + 1.2, tip[1], t2), lerp(0.95, tip[2], t2)], 0.05, 0xd9a82a, 3); }
   b.beam([0, cy + 2.1, -0.9], [0, cy + 4.6, -1.3], 0.09, yel, 4); b.beam([0, cy + 4.6, -1.3], tip, 0.03, C.iron, 3); b.beam([0, cy + 4.6, -1.3], [0, cy + 2.0, -1.5], 0.03, C.iron, 3);
   b.beam(tip, [0, 7.0, tip[2]], 0.03, C.iron, 3); b.box(0, 6.6, tip[2], 0.3, 0.4, 0.3, C.iron);
-  b.box(0, 5.95, tip[2], 0.6, 0.4, 3.0, C.pale); b.box(0, 5.95, tip[2] - 0.9, 0.66, 0.44, 0.1, C.iron); b.box(0, 5.95, tip[2] + 0.9, 0.66, 0.44, 0.1, C.iron);
+  b.with(SURF.WOOD, () => b.box(0, 5.95, tip[2], 0.6, 0.4, 3.0, C.pale)); b.box(0, 5.95, tip[2] - 0.9, 0.66, 0.44, 0.1, C.iron); b.box(0, 5.95, tip[2] + 0.9, 0.66, 0.44, 0.1, C.iron);
   b.beam([0, 6.6, tip[2]], [0, 6.38, tip[2] - 0.9], 0.02, C.iron, 3); b.beam([0, 6.6, tip[2]], [0, 6.38, tip[2] + 0.9], 0.02, C.iron, 3);
   b.pop();
   // timber stacks, sawhorse, tar barrels, anchor
+  b.surf(SURF.WOOD);
   for (let l = 0; l < 4; l++) for (let i = 0; i < 4 - (l > 2 ? 1 : 0); i++) b.box(43.6 + i * 0.46, QY + l * 0.22, 10.4, 0.42, 0.2, 4.6 - l * 0.3, (i + l) % 2 ? C.pale : 0xcba868, { noBottom: true });
   for (let i = 0; i < 5; i++) { b.push().move(44.0 + (i % 3) * 0.5 + (i > 2 ? 0.25 : 0), QY + 0.22 + (i > 2 ? 0.42 : 0), 6.6).rotX(HP); b.cyl(0, -1.5, 0, 0.24, 0.22, 3.0, 0x8a6a46, 6, { topColor: 0xd9b77a }); b.pop(); }
   b.push().move(56.0, QY, 7.6).rotY(0.3);
   for (const s of [-1, 1]) { b.beam([s * 0.9, 0, -0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); b.beam([s * 0.9, 0, 0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); }
   b.box(0, 0.8, 0, 2.2, 0.1, 0.14, C.woodB); b.box(0.2, 0.9, 0, 3.0, 0.06, 0.3, C.pale);
   b.pop();
+  b.surf(0);
   barrel(b, 45.0, QY, 4.6, 0.36, 0.95, 0x2a2a2e); barrel(b, 45.3, QY, 3.7, 0.36, 0.95, 0x3a2e26);
   crate(b, 56.3, QY, 4.2, 0.8, 0x9a7a4a); ropeCoil(b, 55.4, QY, 5.6, 0.4);
   ctx.gullSpots.push(new THREE.Vector3(55.6, QY + 0.02, 13.6));
@@ -709,9 +758,8 @@ function shipyard(b, ctx) {
 function tackleShop(b, ctx) {
   const w = 8, d = 8, fh = 2.9, H = fh * 2 + 0.3, wall = 0x5aa468, trim = 0xf7efd8, rh = 2.9, roofC = 0x8c3a30;
   b.push().move(2, QY, 45.5).rotY(HP);
-  b.box(0, -3, 0, w + 0.26, 3.3, d + 0.26, C.stoneA, { noBottom: true });
-  b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true });
-  clapboard(b, w, d, 0.3 + fh, H, wall);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.26, 3.3, d + 0.26, C.stoneA, { noBottom: true }));
+  b.with(SURF.PLANK_H, () => b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true }), 1.4);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.22, H - 0.3, 0.22, trim, { noBottom: true });
   b.box(0, 0.3 + fh - 0.1, 0, w + 0.12, 0.2, d + 0.12, trim); b.box(0, H - 0.12, 0, w + 0.14, 0.14, d + 0.14, trim);
   // shop front: two big display windows around the door
@@ -729,10 +777,10 @@ function tackleShop(b, ctx) {
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => { for (const x of [-1.9, 1.9]) { win(b, x, 1.9, 0, 0.9, 1.2, { trim }); win(b, x, 0.3 + fh + 1.55, 0, 0.9, 1.2, { trim, shut: 0x2f6f4a }); } });
   awning(b, -w / 2 + 0.1, w / 2 - 0.1, 3.05, d / 2 + 0.05, 2.5, d / 2 + 1.7, 0x2f8f5a, 0xf7efd8, 0.65);
   // roof with the big wooden fish
-  b.push().move(0, H, 0).rotY(HP); gable(b, d, rh, w, roofC, 0.4, 5, wall, trim); b.pop();
+  b.push().move(0, H, 0).rotY(HP); gable(b, d, rh, w, roofC, 0.4, 5, wall, trim, SURF.PLANK_H); b.pop();
   chimney(b, ctx, w / 2 - 0.8, H + rh * 0.5, -0.4, 2.2);
   for (const x of [-1.6, 1.6]) b.box(x, H - 0.2, d / 2 + 0.3, 0.12, 1.0, 0.12, C.iron);
-  b.push().move(0, H + 1.75, d / 2 + 0.3); fishShape(b, 5.4, 0x3f9fc8, 0.26, 0xe8782e);
+  b.push().move(0, H + 1.75, d / 2 + 0.3); b.with(SURF.SCALE, () => fishShape(b, 5.4, 0x3f9fc8, 0.26, 0xe8782e), 3.5);
   b.box(-0.2, -0.75, 0, 0.9, 0.3, 0.2, 0xe8782e, { top: 0.5 }); b.box(0.1, 0.72, 0, 1.3, 0.34, 0.2, 0xe8782e, { top: 0.4 });
   for (let i = 0; i < 3; i++) b.box(-0.9 + i * 0.75, -0.55, 0.12, 0.09, 1.1, 0.02, 0x2f7fa8);
   b.pop();
@@ -757,15 +805,15 @@ function tackleShop(b, ctx) {
 function tavern(b, ctx) {
   const w = 11, d = 8, g = 2.9, u = 2.6, H = 0.3 + g + u, plaster = 0xeadfc4, timber = 0x4e3a2a, roofC = 0x9a4034, rh = 3.5;
   b.push().move(2, QY, 22.5).rotY(HP);
-  b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true });
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true }));
   // stone ground floor
-  b.box(0, 0.3, 0, w - 0.1, g, d - 0.1, C.warmB, { noBottom: true });
+  b.with(SURF.STONE, () => b.box(0, 0.3, 0, w - 0.1, g, d - 0.1, C.warmB, { noBottom: true }));
   b.push().move(-w / 2, 0, d / 2); stoneWall(b, w, 0.3, 0.3 + g, { cols: [C.warmA, C.warmB, C.warmC, 0xa3927a], thick: 0.2, course: 0.58 }); b.pop();
   for (const sg of [-1, 1]) { b.push().move(sg * w / 2, 0, sg * d / 2).rotY(sg * HP); stoneWall(b, d, 0.3, 0.3 + g, { cols: [C.warmA, C.warmB, C.warmC, 0xa3927a], thick: 0.2, course: 0.58, seed: 5 }); b.pop(); }
   // jettied half-timbered upper floor
   const y1 = 0.3 + g, o = 0.3;
-  b.box(0, y1, 0, w + 0.2, 0.22, d + o * 2, timber);
-  b.box(0, y1 + 0.22, 0, w, u - 0.22, d + o * 2 - 0.2, plaster, { noBottom: true });
+  b.with(SURF.WOOD, () => b.box(0, y1, 0, w + 0.2, 0.22, d + o * 2, timber));
+  b.with(SURF.PLASTER, () => b.box(0, y1 + 0.22, 0, w, u - 0.22, d + o * 2 - 0.2, plaster, { noBottom: true }));
   const zf = d / 2 + o - 0.1 + 0.02;
   for (let i = 0; i <= 6; i++) { const x = -w / 2 + 0.1 + i * (w - 0.2) / 6; b.box(x, y1 + 0.2, zf, 0.18, u - 0.2, 0.06, timber); if (i < 6 && i % 2 === 0) b.beam([x + 0.1, y1 + 0.3, zf + 0.02], [x + (w - 0.2) / 6 - 0.1, y1 + 1.0, zf + 0.02], 0.07, timber, 4); if (i > 0 && i % 2 === 0) b.beam([x - 0.1, y1 + 0.3, zf + 0.02], [x - (w - 0.2) / 6 + 0.1, y1 + 1.0, zf + 0.02], 0.07, timber, 4); }
   b.box(0, y1 + 1.0, zf, w - 0.2, 0.14, 0.05, timber); b.box(0, H - 0.16, zf, w, 0.18, 0.08, timber);
@@ -777,12 +825,12 @@ function tavern(b, ctx) {
   });
   for (const i of [0, 2, 3, 5]) win(b, -w / 2 + 0.1 + (i + 0.5) * (w - 0.2) / 6, y1 + 1.72, zf - 0.03, 0.95, 0.85, { trim: timber, box: i % 2 === 0, seed: i });
   // ground floor: door, lit windows
-  door(b, -1.2, 0.3, d / 2 + 0.1, { col: 0x7a2f2a, trim: timber, w: 1.1, porch: roofC, lampSide: 1 });
+  door(b, -1.2, 0.3, d / 2 + 0.1, { col: 0x7a2f2a, trim: timber, w: 1.1, porch: roofC, lampSide: 1, ctx });
   for (const x of [-4.0, 1.6, 4.0]) win(b, x, 1.9, d / 2 + 0.1, 1.25, 1.25, { trim: timber, box: x > 3 || x < -3, seed: 1 });
   // roof, dormers, big stone chimney
-  b.push().move(0, H, 0).rotY(HP); gable(b, d + o * 2, rh, w, roofC, 0.4, 6, plaster, timber); b.pop();
-  for (const x of [-2.9, 2.9]) dormer(b, x, H + rh * 0.1, d / 2 - 0.2, roofC, plaster, timber);
-  b.box(w / 2 - 0.2, 0.3, -1.6, 1.3, H + 1.2, 1.5, C.warmA); chimney(b, ctx, w / 2 - 0.2, H + 1.5, -1.6, rh + 0.2, C.warmB, true);
+  b.push().move(0, H, 0).rotY(HP); gable(b, d + o * 2, rh, w, roofC, 0.4, 6, plaster, timber, SURF.PLASTER); b.pop();
+  for (const x of [-2.9, 2.9]) dormer(b, x, H + rh * 0.1, d / 2 - 0.2, roofC, plaster, timber, SURF.PLASTER);
+  b.with(SURF.STONE, () => b.box(w / 2 - 0.2, 0.3, -1.6, 1.3, H + 1.2, 1.5, C.warmA), 0.8); chimney(b, ctx, w / 2 - 0.2, H + 1.5, -1.6, rh + 0.2, C.warmB, true);
   // hanging sign: The Rusty Anchor
   b.box(1.2, y1 + 0.75, d / 2 + o + 0.75, 0.08, 0.08, 1.5, C.iron); b.beam([1.2, y1 + 1.5, d / 2 + o], [1.2, y1 + 0.8, d / 2 + o + 1.3], 0.03, C.iron, 3);
   b.push().move(1.2, y1 - 0.72, d / 2 + o + 0.95).rotY(HP);
@@ -792,7 +840,7 @@ function tavern(b, ctx) {
   // outside: barrel tables with stools, barrels, old anchor, planters
   const tz = d / 2 + 3.0;
   for (const [x, z] of [[-3.4, tz], [0.3, tz + 0.7], [3.6, tz]]) {
-    barrel(b, x, 0, z, 0.36, 0.82); b.cyl(x, 0.82, z, 0.62, 0.62, 0.07, C.woodC, 8);
+    barrel(b, x, 0, z, 0.36, 0.82); b.with(SURF.PLANK_H, () => b.cyl(x, 0.82, z, 0.62, 0.62, 0.07, C.woodC, 8), 0.8);
     b.box(x + 0.2, 0.89, z + 0.1, 0.13, 0.17, 0.13, C.brass); b.box(x - 0.22, 0.89, z - 0.12, 0.13, 0.17, 0.13, 0xcfd6da);
     for (let i = 0; i < 3; i++) { const a = i * 2.1 + x; b.cyl(x + Math.cos(a) * 0.98, 0, z + Math.sin(a) * 0.98, 0.2, 0.22, 0.36, C.woodB, 6, { noBottom: true, topColor: C.woodC }); }
   }
@@ -809,9 +857,11 @@ function tavern(b, ctx) {
 function lighthouse(b, ctx) {
   const y0 = 4.4;
   b.push().move(LH.x, y0, LH.z);
-  b.cyl(0, -1.2, 0, 3.3, 3.0, 1.7, C.stoneA, 10, { noBottom: true, topColor: C.cap });
+  b.with(SURF.STONE, () => b.cyl(0, -1.2, 0, 3.3, 3.0, 1.7, C.stoneA, 10, { noBottom: true, topColor: C.cap }));
   const bands = 6, bh = 2.0;
+  b.surf(SURF.PLASTER);
   for (let i = 0; i < bands; i++) b.cyl(0, 0.5 + i * bh, 0, lerp(2.35, 1.5, i / bands), lerp(2.35, 1.5, (i + 1) / bands), bh, i % 2 ? C.white : C.red, 10, { noTop: true, noBottom: true });
+  b.surf(0);
   const yg = 0.5 + bands * bh;
   b.cyl(0, yg, 0, 1.7, 2.35, 0.3, 0x2a2d32, 10); b.cyl(0, yg + 0.3, 0, 2.35, 2.35, 0.12, 0x3b3f45, 10);
   for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283, a2 = (i + 1) / 10 * 6.283, r = 2.22; b.box(Math.cos(a) * r, yg + 0.4, Math.sin(a) * r, 0.07, 0.9, 0.07, C.white); b.beam([Math.cos(a) * r, yg + 1.3, Math.sin(a) * r], [Math.cos(a2) * r, yg + 1.3, Math.sin(a2) * r], 0.04, C.white, 3); b.beam([Math.cos(a) * r, yg + 0.85, Math.sin(a) * r], [Math.cos(a2) * r, yg + 0.85, Math.sin(a2) * r], 0.025, C.white, 3); }
@@ -820,7 +870,7 @@ function lighthouse(b, ctx) {
   b.layer('glow').cyl(0, yg + 0.82, 0, 1.2, 1.2, 1.7, 0xffe9a0, 10, { noTop: true, noBottom: true }).layer('main');
   for (let i = 0; i < 10; i++) { const a = PI / 10 + i / 10 * 6.283; b.box(Math.cos(a) * 1.22, yg + 0.82, Math.sin(a) * 1.22, 0.09, 1.7, 0.09, 0x2a2d32); }
   b.cyl(0, yg + 2.52, 0, 1.45, 1.45, 0.16, 0x2a2d32, 10);
-  b.cyl(0, yg + 2.68, 0, 1.6, 0, 1.5, C.red, 10); b.sphere(0, yg + 4.25, 0, 0.2, C.brass, 5); b.box(0, yg + 4.4, 0, 0.04, 0.9, 0.04, C.iron);
+  b.with(SURF.METAL, () => b.cyl(0, yg + 2.68, 0, 1.6, 0, 1.5, C.red, 10), 0.6); b.sphere(0, yg + 4.25, 0, 0.2, C.brass, 5); b.box(0, yg + 4.4, 0, 0.04, 0.9, 0.04, C.iron);
   ctx.beamAt = wp(b, 0, yg + 1.65, 0);
   // door (+X side) and little windows spiralling up
   b.push().rotY(HP).move(0, 0.5, 2.3); door(b, 0, 0, 0, { col: 0x2f5f8a, trim: C.white, lamp: false, porch: C.red }); b.pop();
@@ -834,24 +884,23 @@ function lighthouse(b, ctx) {
 function chapel(b, ctx) {
   const w = 5.4, d = 8.4, H = 3.9, wall = 0xf7f2e6, roofC = 0x4a5868, rh = 3.6;
   b.push().move(-10.5, T2, -11.6);
-  b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneA, { noBottom: true });
-  b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true });
-  clapboard(b, w, d, 0.3, H, wall);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneA, { noBottom: true }));
+  b.with(SURF.PLASTER, () => b.box(0, 0.3, 0, w, H - 0.3, d, wall, { noBottom: true }));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.2, H - 0.3, 0.2, 0xdcd4c0, { noBottom: true });
-  b.push().move(0, H, 0); gable(b, w, rh, d, roofC, 0.35, 5, wall); b.pop();
+  b.push().move(0, H, 0); gable(b, w, rh, d, roofC, 0.35, 5, wall, C.white, SURF.PLASTER); b.pop();
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => {
     for (const x of [-2.4, 0, 2.4]) { win(b, x, 2.1, 0, 0.7, 1.9, { plain: true }); b.layer('window').tri([x - 0.35, 3.05, 0.07], [x + 0.35, 3.05, 0.07], [x, 3.5, 0.07], 0xffffff).layer('main'); }
   });
   // tower + spire at the front
   const tz = d / 2 + 0.7, tw = 2.9, th = 8.6;
-  b.box(0, -0.5, tz, tw, th + 0.5, tw, wall, { noBottom: true });
+  b.with(SURF.PLASTER, () => b.box(0, -0.5, tz, tw, th + 0.5, tw, wall, { noBottom: true }));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * tw / 2, 0.3, tz + sz * tw / 2, 0.18, th - 0.3, 0.18, 0xdcd4c0, { noBottom: true });
   b.box(0, 5.6, tz, tw + 0.2, 0.18, tw + 0.2, 0xdcd4c0); b.box(0, th, tz, tw + 0.4, 0.22, tw + 0.4, 0xdcd4c0);
   door(b, 0, 0.3, tz + tw / 2, { col: 0x8c3a30, trim: 0xdcd4c0, w: 1.1, lamp: false });
   b.push().move(0, 4.1, tz + tw / 2 + 0.04).rotX(HP); b.cyl(0, 0, 0, 0.55, 0.55, 0.05, 0xdcd4c0, 8); b.pop();
   b.layer('window').push().move(0, 4.1, tz + tw / 2 + 0.1).rotX(HP).cyl(0, 0, 0, 0.42, 0.42, 0.01, 0xffffff, 8).pop().layer('main');
   for (const s of [-1, 1]) { b.box(0, 6.3, tz + s * (tw / 2 + 0.02), 1.0, 1.5, 0.04, 0x3a3f4a); for (let i = 0; i < 4; i++) b.box(0, 6.4 + i * 0.36, tz + s * (tw / 2 + 0.05), 1.0, 0.1, 0.06, 0x6a727a); b.box(s * (tw / 2 + 0.02), 6.3, tz, 0.04, 1.5, 1.0, 0x3a3f4a); for (let i = 0; i < 4; i++) b.box(s * (tw / 2 + 0.05), 6.4 + i * 0.36, tz, 0.06, 0.1, 1.0, 0x6a727a); }
-  b.cyl(0, th + 0.22, tz, (tw / 2 + 0.25) * 1.414, 0, 4.4, roofC, 4, { phase: PI / 4 });
+  b.with(SURF.SLATE, () => b.cyl(0, th + 0.22, tz, (tw / 2 + 0.25) * 1.414, 0, 4.4, roofC, 4, { phase: PI / 4 }), 1.2);
   b.box(0, th + 4.5, tz, 0.08, 1.3, 0.08, C.brass); b.box(0, th + 5.25, tz, 0.6, 0.08, 0.08, C.brass); b.sphere(0, th + 4.6, tz, 0.16, C.brass, 5);
   b.pop();
 }
@@ -859,12 +908,12 @@ function chapel(b, ctx) {
 function windmill(b, ctx) {
   const y0 = terrainH(HILL.x, HILL.z) - 0.2;
   b.push().move(HILL.x, y0, HILL.z);
-  b.cyl(0, -1, 0, 3.3, 3.1, 1.6, C.stoneA, 8, { noBottom: true });
-  b.cyl(0, 0.6, 0, 2.9, 1.9, 7.2, 0xf4efe2, 8, { noBottom: true, noTop: true });
+  b.with(SURF.STONE, () => b.cyl(0, -1, 0, 3.3, 3.1, 1.6, C.stoneA, 8, { noBottom: true }));
+  b.with(SURF.PLASTER, () => b.cyl(0, 0.6, 0, 2.9, 1.9, 7.2, 0xf4efe2, 8, { noBottom: true, noTop: true }));
   b.cyl(0, 2.9, 0, 2.62, 2.56, 0.2, 0xdcd4c0, 8, { noTop: true, noBottom: true }); b.cyl(0, 5.3, 0, 2.26, 2.2, 0.2, 0xdcd4c0, 8, { noTop: true, noBottom: true });
   b.cyl(0, 7.8, 0, 2.15, 2.15, 0.25, C.dark, 8);
   b.push().rotY(PI / 4);
-  b.box(0, 8.05, 0, 3.0, 1.1, 3.6, 0x7a5236, { top: 0.78 }); b.box(0, 9.15, 0, 2.4, 0.5, 2.9, 0x6a4630, { top: 0.6 });
+  b.with(SURF.PLANK_H, () => { b.box(0, 8.05, 0, 3.0, 1.1, 3.6, 0x7a5236, { top: 0.78 }); b.box(0, 9.15, 0, 2.4, 0.5, 2.9, 0x6a4630, { top: 0.6 }); });
   b.box(0, 8.3, 2.1, 0.4, 0.4, 1.2, C.dark);
   b.beam([0, 8.6, -1.8], [0, 5.2, -4.4], 0.08, C.dark, 4);
   ctx.sailAt = wp(b, 0, 8.5, 2.75);
@@ -876,11 +925,13 @@ function windmill(b, ctx) {
 
 function fountain(b, ctx, x, z) {
   b.push().move(x, QY, z);
+  b.surf(SURF.MASON);
   b.cyl(0, 0, 0, 2.7, 2.7, 0.16, C.cap, 10, { noBottom: true }); b.cyl(0, 0.16, 0, 2.15, 2.15, 0.6, C.stoneC, 10, { noBottom: true, topColor: C.cap });
+  b.surf(0);
   b.cyl(0, 0.68, 0, 1.85, 1.85, 0.1, 0x5fc4d8, 10, { noBottom: true });
-  b.cyl(0, 0.3, 0, 0.6, 0.45, 1.5, C.stoneA, 6); b.cyl(0, 1.8, 0, 0.9, 0.5, 0.2, C.cap, 8);
+  b.with(SURF.MASON, () => { b.cyl(0, 0.3, 0, 0.6, 0.45, 1.5, C.stoneA, 6); b.cyl(0, 1.8, 0, 0.9, 0.5, 0.2, C.cap, 8); });
   b.cyl(0, 1.9, 0, 0.72, 0.72, 0.1, 0x5fc4d8, 8);
-  b.push().move(0, 2.85, 0).rotY(PI / 4).rotZ(0.95); fishShape(b, 1.9, 0x4fa89a, 0.34, 0x3f8f86); b.pop();
+  b.push().move(0, 2.85, 0).rotY(PI / 4).rotZ(0.95); b.with(SURF.SCALE, () => fishShape(b, 1.9, 0x4fa89a, 0.34, 0x3f8f86), 2.5); b.pop();
   b.cyl(0, 2.0, 0, 0.14, 0.1, 0.5, 0x4fa89a, 5);
   for (let i = 0; i < 4; i++) { const a = i * HP + 0.4; b.box(Math.cos(a) * 0.95, 0.78, Math.sin(a) * 0.95, 0.1, 1.1, 0.1, 0xd8f2f8, { top: 0.4 }); }
   b.pop();
@@ -890,7 +941,7 @@ function stall(b, x, z, ry, colA, colB, goods = 0) {
   b.push().move(x, QY, z).rotY(ry);
   for (const s of [-1, 1]) { b.box(s * 1.45, 0, 0.85, 0.1, 2.25, 0.1, C.woodA, { noBottom: true }); b.box(s * 1.45, 0, -0.85, 0.1, 2.75, 0.1, C.woodA, { noBottom: true }); }
   awning(b, -1.75, 1.75, 2.8, -1.05, 2.2, 1.2, colA, colB, 0.5);
-  b.box(0, 0, 0.3, 2.9, 0.8, 1.0, C.woodB, { noBottom: true }); b.box(0, 0.8, 0.3, 3.1, 0.07, 1.15, C.woodC);
+  b.with(SURF.PLANK_H, () => { b.box(0, 0, 0.3, 2.9, 0.8, 1.0, C.woodB, { noBottom: true }); b.box(0, 0.8, 0.3, 3.1, 0.07, 1.15, C.woodC); });
   b.box(0, 0.08, 0.81, 2.9, 0.66, 0.03, colA);
   const pal = [[0xe8502e, 0xf2c230, 0x4fa85a, 0xff9a3a, 0xb56bd9], [C.silver, C.salmon, C.mackerel, C.crab, 0x8fa8ba], [0xcbb48a, 0xf4efe2, 0xe0a040, 0x9a6b42, 0xf2c230]][goods];
   for (let i = 0; i < 5; i++) {
@@ -904,8 +955,10 @@ function stall(b, x, z, ry, colA, colB, goods = 0) {
 
 function nettingRack(b, x, y, z, ry, len = 5) {
   b.push().move(x, y, z).rotY(ry);
-  for (let i = 0; i <= 2; i++) b.box(-len / 2 + i * len / 2, -0.3, 0, 0.12, 2.7, 0.12, C.woodB, { noBottom: true });
-  b.box(0, 2.3, 0, len + 0.3, 0.1, 0.1, C.woodB);
+  b.with(SURF.WOOD, () => {
+    for (let i = 0; i <= 2; i++) b.box(-len / 2 + i * len / 2, -0.3, 0, 0.12, 2.7, 0.12, C.woodB, { noBottom: true });
+    b.box(0, 2.3, 0, len + 0.3, 0.1, 0.1, C.woodB);
+  });
   const n = Math.round(len / 0.55);
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
     const xa = -len / 2 + 0.1 + i * (len - 0.2) / n, xb = xa + (len - 0.2) / n, sag = (t) => Math.sin(t * 2.2) * 0.14;
@@ -928,11 +981,13 @@ function dryingRack(b, x, y, z, ry, len = 5.5) {
 function upturnedBoat(b, x, y, z, ry, col = 0x2f6f8f) {
   b.push().move(x, y, z).rotY(ry);
   const L = 3.8, n = 6;
+  b.surf(SURF.HULL, 0.6);
   for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
     const t0 = i / n, t1 = (i + 1) / n, hb = (t) => 0.8 * Math.max(0.05, Math.sin(Math.min(1, t * 1.25 + 0.1) * PI * 0.85)), z0 = -L / 2 + t0 * L, z1 = -L / 2 + t1 * L;
     b.quad([s * hb(t0), 0, z0], [s * hb(t1), 0, z1], [s * hb(t1) * 0.55, 0.45, z1], [s * hb(t0) * 0.55, 0.45, z0], i % 2 ? col : shade(col, 0.9));
     b.quad([s * hb(t0) * 0.55, 0.45, z0], [s * hb(t1) * 0.55, 0.45, z1], [0, 0.62, z1], [0, 0.62, z0], shade(col, 1.1));
   }
+  b.surf(0);
   b.box(0, 0.6, 0, 0.08, 0.08, L, C.dark);
   b.pop();
 }
@@ -961,22 +1016,26 @@ function quayWalls(b, ctx) {
   const seg = (x0, x1, rot, ox, oz) => {
     // only build where the terrace is at full height
     b.push().move(ox, 0, oz).rotY(rot); stoneWall(b, x1 - x0, QY - 0.1, T2, { cols, thick: 0.5, cap: true, capH: 0.12, seed: x0 });
+    b.surf(SURF.MASON);
     for (let x = 0.3; x < x1 - x0; x += 2.2) b.box(x, T2 + 0.12, -0.05, 0.3, 0.75, 0.3, C.warmC);
     b.box((x1 - x0) / 2, T2 + 0.55, -0.05, x1 - x0, 0.14, 0.22, C.cap); b.box((x1 - x0) / 2, T2 + 0.25, -0.05, x1 - x0, 0.08, 0.12, C.warmB);
+    b.surf(0);
     b.pop();
   };
   const s = STAIRS;
   seg(tw, s.a0 - 0.45, 0, tw, tw + 0.2); seg(s.a1 + 0.45, 50, 0, s.a1 + 0.45, tw + 0.2);
   // the X-facing wall is built in a frame rotated by +90deg, so it runs from high z to low z
-  const segB = (z0, z1) => { b.push().move(tw + 0.2, 0, z1).rotY(HP); stoneWall(b, z1 - z0, QY - 0.1, T2, { cols, thick: 0.5, cap: true, capH: 0.12, seed: z0 + 3 }); for (let x = 0.3; x < z1 - z0; x += 2.2) b.box(x, T2 + 0.12, -0.05, 0.3, 0.75, 0.3, C.warmC); b.box((z1 - z0) / 2, T2 + 0.55, -0.05, z1 - z0, 0.14, 0.22, C.cap); b.box((z1 - z0) / 2, T2 + 0.25, -0.05, z1 - z0, 0.08, 0.12, C.warmB); b.pop(); };
+  const segB = (z0, z1) => { b.push().move(tw + 0.2, 0, z1).rotY(HP); stoneWall(b, z1 - z0, QY - 0.1, T2, { cols, thick: 0.5, cap: true, capH: 0.12, seed: z0 + 3 }); b.surf(SURF.MASON); for (let x = 0.3; x < z1 - z0; x += 2.2) b.box(x, T2 + 0.12, -0.05, 0.3, 0.75, 0.3, C.warmC); b.box((z1 - z0) / 2, T2 + 0.55, -0.05, z1 - z0, 0.14, 0.22, C.cap); b.box((z1 - z0) / 2, T2 + 0.25, -0.05, z1 - z0, 0.08, 0.12, C.warmB); b.surf(0); b.pop(); };
   segB(tw, s.a0 - 0.45); segB(s.a1 + 0.45, 50);
   // stairs (two flights flanking the terrace corner)
   const steps = Math.round((s.lo - s.hi) / s.run);
+  b.surf(SURF.MASON);
   for (let i = 0; i < steps; i++) {
     const c = s.lo - (i + 0.5) * s.run, h = s.rise * (i + 1), col = i % 2 ? C.cap : shade(C.cap, 0.92), mid = (s.a0 + s.a1) / 2, wd = s.a1 - s.a0;
     b.box(mid, QY, c, wd, h, s.run, col, { noBottom: true }); b.box(c, QY, mid, s.run, h, wd, col, { noBottom: true });
     for (const e of [s.a0 - 0.22, s.a1 + 0.22]) { b.box(e, QY, c, 0.44, h + 0.5, s.run, C.warmA, { noBottom: true }); b.box(c, QY, e, s.run, h + 0.5, 0.44, C.warmB, { noBottom: true }); }
   }
+  b.surf(0);
   for (const e of [s.a0 - 0.22, s.a1 + 0.22]) { lampPost(b, ctx, e, QY + s.rise + 0.5, s.lo - 0.3, 2.2); }
   lampPost(b, ctx, s.lo - 0.3, QY + s.rise + 0.5, s.a1 + 0.22, 2.2);
 }
@@ -984,15 +1043,17 @@ function quayWalls(b, ctx) {
 function mainPier(b, ctx) {
   const { x0, x1, z0, z1, hx0, hz0 } = PIER, y = QY;
   const pl = [C.woodA, C.woodB, C.woodC, C.woodD];
+  b.surf(SURF.WOOD); // every deck board, stringer and cross-beam is its own timber
   for (let z = z0 + 0.2, i = 0; z < z1 - 0.2; z += 0.5, i++) {
     const xa = z >= hz0 ? hx0 : x0, e = (i * 7) % 3 === 0 ? 0.12 : 0;
     b.box((xa + x1) / 2, y - 0.14, z + 0.25, x1 - xa + e, 0.14, 0.46, pl[(i * 7 + (i >> 2)) % 4], { noBottom: true });
   }
   b.box(x0 + 0.12, y - 0.42, (z0 + hz0) / 2, 0.22, 0.28, hz0 - z0, C.dark); b.box(x1 - 0.12, y - 0.42, (z0 + z1) / 2, 0.22, 0.28, z1 - z0, C.dark);
   b.box(hx0 + 0.12, y - 0.42, (hz0 + z1) / 2, 0.22, 0.28, z1 - hz0, C.dark); b.box((hx0 + x1) / 2, y - 0.42, z1 - 0.12, x1 - hx0, 0.28, 0.22, C.dark); b.box((hx0 + x0) / 2, y - 0.42, hz0 + 0.12, x0 - hx0, 0.28, 0.22, C.dark);
+  b.surf(0);
   for (let z = z0 + 3, i = 0; z <= z1; z += 4, i++) {
     const xa = z >= hz0 ? hx0 : x0;
-    b.box((xa + x1) / 2, y - 0.6, z, x1 - xa + 0.5, 0.2, 0.26, C.dark);
+    b.with(SURF.WOOD, () => b.box((xa + x1) / 2, y - 0.6, z, x1 - xa + 0.5, 0.2, 0.26, C.dark));
     const xs = z >= hz0 ? [xa - 0.05, (xa + x1) / 2 - 1.4, x1 + 0.05] : [xa - 0.05, x1 + 0.05];
     xs.forEach((x, k) => { const up = (i + k) % 2 === 0 || z > 60; piling(b, x, z, up ? y + 0.6 : y - 0.2); if (up && (i + k) % 3 === 0) b.cyl(x, y + 0.6, z, 0.27, 0.27, 0.07, 0xf4efe2, 6); });
     if (z + 4 <= z1) { b.beam([x1 + 0.05, y - 0.55, z], [x1 + 0.05, -0.2, z + 4], 0.06, C.tar, 4); b.beam([xa - 0.05, y - 0.55, z + 4], [xa - 0.05, -0.2, z], 0.06, C.tar, 4); }
@@ -1036,13 +1097,15 @@ function mainPier(b, ctx) {
 // Side jetty in a local frame: runs along local +Z from the quay edge.
 function jetty(b, ctx, len, seed = 0) {
   const hw = 1.1, y = 1.0, pl = [C.woodC, C.woodA, C.woodD, C.woodB];
+  b.surf(SURF.WOOD);
   for (let z = 0.25, i = 0; z < len; z += 0.5, i++) {
     const yy = lerp(QY, y, clamp((z - 0.1) / 3, 0, 1));
     b.box(0, yy - 0.12, z + 0.2, hw * 2 + ((i * 5) % 3 === 0 ? 0.1 : 0), 0.12, 0.46, pl[(i * 3 + seed) % 4], { noBottom: true });
   }
   for (const s of [-1, 1]) b.beam([s * (hw - 0.1), QY - 0.4, 0.2], [s * (hw - 0.1), y - 0.4, 3.2], 0.1, C.dark, 4), b.box(s * (hw - 0.1), y - 0.42, (len + 3.2) / 2, 0.18, 0.26, len - 3.2, C.dark);
+  b.surf(0);
   for (let z = 3.2, i = 0; z <= len + 0.01; z += (len - 3.4) / 3, i++) {
-    b.box(0, y - 0.55, z, hw * 2 + 0.4, 0.16, 0.2, C.dark);
+    b.with(SURF.WOOD, () => b.box(0, y - 0.55, z, hw * 2 + 0.4, 0.16, 0.2, C.dark));
     for (const s of [-1, 1]) { const up = (i + (s > 0 ? 1 : 0) + seed) % 2 === 0 || z > len - 0.5; piling(b, s * (hw + 0.05), z, up ? y + 0.55 : y - 0.2, 0.18); }
   }
   ladder(b, hw + 0.1, -0.5, y + 0.4, len - 2, HP);
@@ -1080,7 +1143,7 @@ function scatter(b, g, rng) {
     if (d < 6.5) { if (k < 0.5) for (let j = 0; j < 3; j++) { const a = rng() * 6.28; g.tri([x + Math.cos(a) * 0.25, h, z + Math.sin(a) * 0.25], [x - Math.cos(a) * 0.25, h, z - Math.sin(a) * 0.25], [x + rng.range(-0.2, 0.2), h + rng.range(0.5, 0.9), z + rng.range(-0.2, 0.2)], 0x9ab560); } continue; }
     if (!free(x, z, 0.5)) continue;
     if (k < 0.2) bush(b, x, h, z, rng.range(0.7, 1.3), rng() < 0.5 ? 0x4c9442 : 0x5aa84a);
-    else if (k < 0.5) { flowers(b, x, h, z, 4, 0.5, Math.floor(rng() * 6)); g.quad([x - 0.5, h + 0.04, z - 0.4], [x - 0.4, h + 0.04, z + 0.5], [x + 0.5, h + 0.04, z + 0.4], [x + 0.4, h + 0.04, z - 0.5], 0x4f9a40); }
+    else if (k < 0.5) { flowers(b, x, h, z, 4, 0.5, Math.floor(rng() * 6)); g.with(SURF.GRASS, () => g.quad([x - 0.5, h + 0.04, z - 0.4], [x - 0.4, h + 0.04, z + 0.5], [x + 0.5, h + 0.04, z + 0.4], [x + 0.4, h + 0.04, z - 0.5], 0x4f9a40)); }
     else for (let j = 0; j < 3; j++) { const a = rng() * 6.28, ox = rng.range(-0.5, 0.5), oz = rng.range(-0.5, 0.5); g.tri([x + ox + Math.cos(a) * 0.22, h, z + oz + Math.sin(a) * 0.22], [x + ox - Math.cos(a) * 0.22, h, z + oz - Math.sin(a) * 0.22], [x + ox, h + rng.range(0.45, 0.8), z + oz], j % 2 ? 0x4c9442 : 0x7fc050); }
   }
   // rocks on the hill and along the shore
@@ -1102,7 +1165,7 @@ export function buildHarbor() {
   const rng = makeRng(90210);
   const g = new Builder(); g.jit = 0.05;
   const b = new Builder();
-  const ctx = { smoke: [], flagAt: [], lamps: [], gullSpots: [], seats: [], places: {}, beamAt: null, sailAt: null };
+  const ctx = { smoke: [], flagAt: [], lamps: [], doorLamps: [], gullSpots: [], seats: [], places: {}, beamAt: null, sailAt: null };
   const group = new THREE.Group();
   group.name = 'harbor';
 
@@ -1148,7 +1211,7 @@ export function buildHarbor() {
   stall(b, 0.2, 11.2, HP, 0x2f7fb8, C.white, 1);
   stall(b, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
   roundTree(b, -1.2, QY, -1.2, 1.15, 2);
-  b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 });
+  b.with(SURF.MASON, () => b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 }));
   bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a);
   planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
   roundTree(b, 30.2, QY, 4.5, 0.75, 2);
@@ -1180,11 +1243,11 @@ export function buildHarbor() {
   // log steps on the path up to the windmill
   { const pth = PATHS[0];
     for (let i = 1; i < pth.length - 1; i++) { const ax = pth[i][0], az = pth[i][1], dx = pth[i + 1][0] - ax, dz = pth[i + 1][1] - az, len = Math.hypot(dx, dz);
-      for (let t = 0.6; t < len; t += 1.1) { const x = ax + dx * t / len, z = az + dz * t / len; b.push().move(x, terrainH(x, z) - 0.05, z).rotY(Math.atan2(dx, dz)); b.box(0, 0, 0, 1.9, 0.2, 0.3, t % 2.2 < 1.1 ? C.woodB : C.woodA, { noBottom: true }); b.pop(); } } }
+      for (let t = 0.6; t < len; t += 1.1) { const x = ax + dx * t / len, z = az + dz * t / len; b.push().move(x, terrainH(x, z) - 0.05, z).rotY(Math.atan2(dx, dz)); b.with(SURF.WOOD, () => b.box(0, 0, 0, 1.9, 0.2, 0.3, t % 2.2 < 1.1 ? C.woodB : C.woodA, { noBottom: true })); b.pop(); } } }
   // cottage gardens with picket fences, clothes lines
   const garden = (x, z, w, d) => {
     const y = terrainH(x, z);
-    b.box(x, y - 0.6, z, w - 0.4, 0.7, d - 0.4, 0x7a5a3a, { noBottom: true });
+    b.with(SURF.DIRT, () => b.box(x, y - 0.6, z, w - 0.4, 0.7, d - 0.4, 0x7a5a3a, { noBottom: true }));
     for (let i = 0; i < 4; i++) for (let k = 0; k < Math.floor(w - 1); k++) b.box(x - w / 2 + 0.8 + k, y + 0.1, z - d / 2 + 0.8 + i * (d - 1.6) / 3, 0.5, 0.24 + ((i + k) % 2) * 0.1, 0.4, [0x4c9442, 0x6cb84f, 0x8fc04f, 0xd9822b][i], { noBottom: true });
     for (let k = 0; k <= Math.round(w / 0.5); k++) for (const s of [-1, 1]) b.box(x - w / 2 + k * 0.5, y - 0.4, z + s * d / 2, 0.14, 1.15, 0.07, C.white, { noBottom: true });
     for (let k = 1; k < Math.round(d / 0.5); k++) for (const s of [-1, 1]) b.box(x + s * w / 2, y - 0.4, z - d / 2 + k * 0.5, 0.07, 1.15, 0.14, C.white, { noBottom: true });
@@ -1199,7 +1262,7 @@ export function buildHarbor() {
   };
   washing(-31.5, 17.7, -26.5, 17.9); washing(17.7, -31.5, 17.9, -26.5); washing(LH.x + 4.4, LH.z - 7.2, LH.x - 0.4, LH.z - 7.4);
   // driftwood on the beaches
-  for (let i = 0; i < 26; i++) { const a = rng() * 6.283, c = ISLES[i % 3], r = c.r - rng.range(1.5, 4), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, h = terrainH(x, z); if (h < 0.3 || h > 1.2 || (x > 0 && z > 0 && Math.max(Q - x, Q - z) < 10)) continue; const l = rng.range(0.8, 1.8), ang = rng() * 3.14; b.beam([x - Math.cos(ang) * l, h + 0.1, z - Math.sin(ang) * l], [x + Math.cos(ang) * l, h + 0.16, z + Math.sin(ang) * l], rng.range(0.09, 0.15), rng() < 0.5 ? 0xc9b99a : 0xa89474, 5, 0.06); }
+  for (let i = 0; i < 26; i++) { const a = rng() * 6.283, c = ISLES[i % 3], r = c.r - rng.range(1.5, 4), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, h = terrainH(x, z); if (h < 0.3 || h > 1.2 || (x > 0 && z > 0 && Math.max(Q - x, Q - z) < 10)) continue; const l = rng.range(0.8, 1.8), ang = rng() * 3.14; b.surf(SURF.WOOD).beam([x - Math.cos(ang) * l, h + 0.1, z - Math.sin(ang) * l], [x + Math.cos(ang) * l, h + 0.16, z + Math.sin(ang) * l], rng.range(0.09, 0.15), rng() < 0.5 ? 0xc9b99a : 0xa89474, 5, 0.06); b.surf(0); }
   // crags around the lighthouse
   for (let i = 0; i < 46; i++) { const a = rng() * 6.283, r = rng.range(5.2, 11.5), x = LH.x + Math.cos(a) * r, z = LH.z + Math.sin(a) * r, h = terrainH(x, z); if (h < -0.8 || Math.hypot(x - LH.x - 4.4, z - LH.z + 3.6) < 3.4 || (x > LH.x + 2 && Math.abs(z - LH.z) < 2)) continue; rock(b, x, h + 0.1, z, rng.range(0.5, 1.5), rng); }
   // perched gulls
@@ -1225,7 +1288,7 @@ export function buildHarbor() {
     sb.box(0, 0.2, 0, 0.14, 5.6, 0.12, C.dark);
     sb.box(0.55, 1.3, 0, 0.06, 4.4, 0.05, 0xe8dcc0); sb.box(1.05, 1.3, 0, 0.06, 4.4, 0.05, 0xe8dcc0);
     for (let k = 0; k < 6; k++) sb.box(0.55, 1.3 + k * 0.86, 0, 1.06, 0.07, 0.05, 0xe8dcc0);
-    sb.quad([0.1, 1.3, -0.02], [1.05, 1.3, -0.02], [1.05, 5.7, -0.02], [0.1, 5.7, -0.02], 0xf4efe2);
+    sb.with(SURF.CLOTH, () => sb.quad([0.1, 1.3, -0.02], [1.05, 1.3, -0.02], [1.05, 5.7, -0.02], [0.1, 5.7, -0.02], 0xf4efe2));
     sb.pop();
   }
   sb.cyl(0, -0.2, 0, 0.3, 0.3, 0.4, C.dark, 6);
@@ -1293,14 +1356,18 @@ export function buildHarbor() {
   // floating landing stage at the berth; setDockBeam() sizes it to the docked hull (hidden for wide ships)
   const stage = new THREE.Group();
   const pb = new Builder();
+  pb.surf(SURF.WOOD);
   for (let z = -4.5, i = 0; z < 4.5; z += 0.5, i++) pb.box(0.5, 0.24, z + 0.25, 1, 0.14, 0.46, [C.woodC, C.woodA, C.woodD, C.woodB][(i * 3) % 4], { noBottom: true });
+  pb.surf(0);
   pb.box(0.5, -0.3, 0, 0.96, 0.54, 8.8, 0x3f5560, { noBottom: true });
   pb.box(0.985, 0.12, 0, 0.03, 0.2, 9.0, 0xf4efe2);
   for (const z of [-3.3, 0, 3.3]) pb.box(0.93, 0.38, z, 0.05, 0.12, 0.4, C.iron);
   const pontoon = pb.mesh();
   const gbd = new Builder();
+  gbd.surf(SURF.PLANK_H);
   gbd.box(0.2, QY - 0.14, -7.6, 1.7, 0.14, 1.3, C.woodB); // bracket landing on the pier side
   for (let i = 0; i < 6; i++) { const t0 = i / 6, t1 = (i + 1) / 6; gbd.quad([0.1, lerp(QY, 0.42, t0), lerp(-7.0, -3.6, t0)], [0.95, lerp(QY, 0.42, t0), lerp(-7.0, -3.6, t0)], [0.95, lerp(QY, 0.42, t1), lerp(-7.0, -3.6, t1)], [0.1, lerp(QY, 0.42, t1), lerp(-7.0, -3.6, t1)], i % 2 ? C.woodC : C.woodA); }
+  gbd.surf(0);
   for (const x of [0.1, 0.95]) { gbd.beam([x, QY + 0.8, -7.0], [x, 1.22, -3.6], 0.035, C.white, 4); gbd.box(x, QY, -7.0, 0.07, 0.8, 0.07, C.white); gbd.box(x, 0.42, -3.6, 0.07, 0.8, 0.07, C.white); gbd.beam([x, QY, -7.0], [x, 0.42, -3.6], 0.05, C.dark, 4); }
   const gangway = gbd.mesh();
   stage.add(pontoon, gangway); stage.position.set(PIER.x1 + 0.6, 0, DOCK.z); group.add(stage);
@@ -1435,6 +1502,39 @@ export function buildHarbor() {
   for (const [x, z, s] of seaRocks) colliders.push({ x, z, r: s * 1.5 + 0.6 });
   for (const bu of buoys) colliders.push({ x: bu.x, z: bu.z, r: 0.6 });
 
+  // Lantern lights: every lamp post and door lamp, plus the few things that
+  // really glow. The renderer picks the nearest ones to the view each frame.
+  const r2 = (v) => +v.toFixed(2);
+  const WARM = [0xffc27a, 0xffcb88, 0xffd294, 0xffd9a0];
+  const lights = [];
+  ctx.lamps.forEach((p, i) => lights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1 }));
+  ctx.doorLamps.forEach((p, i) => lights.push({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 3 + 1) % 4], range: 5, power: 0.7 }));
+  lights.push(
+    { x: 7, y: QY + 5, z: 7, color: 0xffc27a, range: 26, power: 0.35 },                          // soft fill over the plaza
+    { x: 22.5, y: QY + 2.4, z: 7.6, color: 0xffd9a0, range: 9, power: 0.8 },                     // fish market, under the awning
+    { x: 50, y: QY + 2.2, z: 7.8, color: 0xff9a4a, range: 9, power: 0.8 },                       // shipyard forge glowing in the doorway
+    { x: 7.4, y: QY + 2.2, z: 45.5, color: 0xffd294, range: 7, power: 0.7 },                     // tackle shop windows
+    { x: 7.6, y: QY + 2.0, z: 24.5, color: 0xffb866, range: 7, power: 0.7 },                     // tavern windows
+    { x: PIER.hx0 + 0.55, y: QY + 2.75, z: PIER.z1 - 1.4, color: 0x8dffb0, range: 6, power: 0.6 }, // pier-head beacon
+    { x: r2(ctx.beamAt.x), y: r2(ctx.beamAt.y), z: r2(ctx.beamAt.z), color: 0xffe9a0, range: 20, power: 1.1 }, // lighthouse lantern
+  );
+
+  // Moored hulls (waterline size) so the sea can draw froth and a contact shadow around them.
+  const hulls = moored.map((m) => ({ x: m.x, z: m.z, heading: m.h, L: r2(m.ship.L * 0.96), B: r2(m.ship.B * 0.92), speed: 0 }));
+
+  // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
+  const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });
+  const quays = [
+    // the two quay legs: only their basin-side edge touches water, the other three lie inland
+    box(-8, 57.5, -8, Q),                                        // land behind the quay leg along z = Q
+    box(-8, Q, Q, 57.5),                                         // land behind the quay leg along x = Q
+    box(PIER.x0, PIER.x1, Q, PIER.z1),                           // main pier
+    box(PIER.hx0, PIER.x1, PIER.hz0, PIER.z1),                   // pier head
+    box(J1.x0, J1.x1, J1.z - J1.hw, J1.z + J1.hw),               // side jetty along +X
+    box(J2.x - J2.hw, J2.x + J2.hw, J2.z0, J2.z1),               // side jetty along +Z
+    box(SLIP.x0, SLIP.x1, Q, 19.6),                              // slipway, down to where it meets the water
+  ];
+
   const pl = ctx.places;
   const P2 = (v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2) });
   return {
@@ -1443,11 +1543,9 @@ export function buildHarbor() {
     colliders,
     isles: ISLES.map((c) => ({ ...c })),
     dock: { ...DOCK },
-    lights: [
-      { x: 8, y: QY + 4.5, z: 8, color: 0xffc27a, range: 30 },
-      { x: 40.2, y: QY + 4.2, z: 46, color: 0xffd9a0, range: 34 },
-      { x: 26, y: QY + 4.2, z: 10, color: 0xffb866, range: 30 },
-    ],
+    lights,           // [{ x, y, z, color, range, power }] lamp posts, door lamps and a few glows
+    hulls,            // [{ x, z, heading, L, B, speed: 0 }] moored boats
+    quays,            // [{ x, z, hx, hz }] quay edges, piers, jetties, slipway (world XZ boxes)
     places: { market: P2(pl.market), shipyard: P2(pl.shipyard), tackle: P2(pl.tackle), tavern: P2(pl.tavern), office: P2(pl.office), lighthouse: P2(pl.lighthouse) },
     groundY,          // (x, z) -> walkable height of quay / piers / terrain
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam

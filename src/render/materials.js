@@ -24,11 +24,12 @@ const toonRamp = gradient([0.38, 0.38, 0.6, 0.82, 1.0, 1.0]);
 // ---------------------------------------------------------------------------
 // World lighting shared by every lit material and the sea
 // ---------------------------------------------------------------------------
-export const NLAMP = 16;
+export const NLAMP = 28;
 export const WORLD_U = {
   uTexel: { value: 0.06 },                                                              // world size of one screen texel
   uLampPos: { value: Array.from({ length: NLAMP }, () => new THREE.Vector4(0, 0, 0, 0)) }, // xyz, range (0 = off)
   uLampCol: { value: Array.from({ length: NLAMP }, () => new THREE.Color(0, 0, 0)) },      // colour * intensity
+  uLampN: { value: 0 },                                                                 // lamps in use this frame
   uWet: { value: 0 },                                                                    // 0 dry .. 1 soaked
   uSkyRef: { value: new THREE.Color(0x9fb4c4) },                                         // what puddles reflect
   uWTime: { value: 0 },
@@ -55,10 +56,12 @@ float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 export const LAMP_GLSL = /* glsl */ `
 uniform vec4 uLampPos[${NLAMP}];
 uniform vec3 uLampCol[${NLAMP}];
+uniform int uLampN;
 vec3 lampLight(vec3 wp, vec3 wN, float wrap) {
   vec3 sum = vec3(0.0);
   float dth = bayer4(gl_FragCoord.xy);
   for (int i = 0; i < ${NLAMP}; i++) {
+    if (i >= uLampN) break;
     vec4 L = uLampPos[i];
     if (L.w <= 0.0) continue;
     vec3 d = L.xyz - wp;
@@ -76,6 +79,7 @@ vec3 lampLight(vec3 wp, vec3 wN, float wrap) {
 vec3 lampStreak(vec3 wp, float spread, float wob) {
   vec3 sum = vec3(0.0);
   for (int i = 0; i < ${NLAMP}; i++) {
+    if (i >= uLampN) break;
     vec4 L = uLampPos[i];
     if (L.w <= 0.0) continue;
     vec2 q = wp.xz - L.xz;
@@ -97,13 +101,14 @@ uniform float uTexel;
 uniform float uWet;
 uniform vec3 uSkyRef;
 uniform float uWTime;
-varying vec3 vSurf;
+varying vec4 vSurf;
+float sTx; // size of one screen texel in pattern units
 varying vec3 vWPos;
 
 // 1 inside a line of width w metres (never thinner than a texel) at the start of a cell
-float sLine(float f, float cell, float w) { return step(f * cell, max(w, uTexel * 1.05)); }
+float sLine(float f, float cell, float w) { return step(f * cell, max(w, sTx * 1.05)); }
 // 0 when a cell of this size is too small on screen to draw, 1 when comfortable
-float sVis(float cell) { return clamp(cell / (uTexel * 2.6) - 0.55, 0.0, 1.0); }
+float sVis(float cell) { return clamp(cell / (sTx * 2.6) - 0.55, 0.0, 1.0); }
 
 // Jittered cells: x = distance to the border, y = cell id, z = lit side (+) / shaded side (-)
 vec3 sVoro(vec2 p) {
@@ -120,9 +125,11 @@ vec3 sVoro(vec2 p) {
   return vec3(sqrt(d2) - sqrt(d1), id, c1.x + c1.y);
 }
 
-vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
+vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
   int id = int(sf.z + 0.5);
   if (id == 0) return c;
+  bool planar = id == 7 || id == 9 || id == 10 || id == 13 || id == 14 || id == 21;
+  sTx = planar ? uTexel : uTexel / max(sf.w, 0.05);
   vec2 uv = sf.xy;
   float m = 1.0;
   if (id == 1) { // WOOD: a single timber, grain along u
@@ -144,7 +151,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float seam = max(sLine(fy, bw, 0.03), sLine(fract(ux), bl, 0.03));
     m = mix(1.0, m, 0.35 + 0.65 * vis) * (1.0 - 0.3 * seam * vis);
     // nail heads at board ends
-    float nail = step(abs(fract(ux) * bl - 0.14), max(0.03, uTexel * 0.55)) * step(abs(fy - 0.5) * bw, max(0.03, uTexel * 0.55));
+    float nail = step(abs(fract(ux) * bl - 0.14), max(0.03, sTx * 0.55)) * step(abs(fy - 0.5) * bw, max(0.03, sTx * 0.55));
     m *= 1.0 - 0.25 * nail * vis;
   } else if (id == 4) { // TILE: clay roof tiles in half-offset rows
     const float th = 0.34, tw = 0.3;
@@ -156,10 +163,10 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     m = 0.86 + 0.26 * floor(tid * 5.0) / 4.0;
     m *= 1.0 - 0.16 * step(0.93, sH(vec2(floor(ux) + 3.0, row + 7.0)));                 // the odd weathered tile
     float rnd = 0.16 + 0.2 * abs(fx - 0.5);                                              // scalloped lower edge
-    float lip = step(fy * th, max(rnd * th, uTexel * 1.05));
+    float lip = step(fy * th, max(rnd * th, sTx * 1.05));
     float gap = sLine(fx, tw, 0.028) * (1.0 - lip);
-    float hi = step(1.0 - max(0.14, uTexel * 1.05 / th), fy);
-    m = mix(1.0, m, 0.4 + 0.6 * vis) * (1.0 - (0.3 * lip + 0.16 * gap) * vis) * (1.0 + 0.1 * hi * vis);
+    float hi = step(1.0 - max(0.14, sTx * 1.05 / th), fy);
+    m = mix(1.0, m, 0.4 + 0.6 * vis) * (1.0 - (0.4 * lip + 0.24 * gap) * vis) * (1.0 + 0.13 * hi * vis);
     // moss creeping in from the eaves on some roofs
     float moss = step(0.78, sN(uv * 0.55 + 3.0)) * step(0.6, sN(uv * 2.3));
     c = mix(c, c * vec3(0.72, 0.95, 0.6), moss * 0.5);
@@ -182,7 +189,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float bid = sH(vec2(floor(ux), row));
     float vis = sVis(ch);
     float mort = max(sLine(fract(ux), bl, 0.035), sLine(fy, ch, 0.035));
-    float hi = step(1.0 - max(0.09, uTexel * 1.05 / ch), fy) * (1.0 - sLine(fract(ux), bl, 0.035));
+    float hi = step(1.0 - max(0.09, sTx * 1.05 / ch), fy) * (1.0 - sLine(fract(ux), bl, 0.035));
     m = 0.88 + 0.24 * floor(bid * 4.0) / 3.0;
     m *= 1.0 + 0.05 * (step(0.9, sH(floor(uv / 0.08))) - step(sH(floor(uv / 0.08) + 9.0), 0.1));
     m = mix(1.0, m, 0.4 + 0.6 * vis) * (1.0 - 0.32 * mort * vis) * (1.0 + 0.08 * hi * vis);
@@ -191,7 +198,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float cell = id == 7 ? 0.5 : 1.15;
     vec3 v = sVoro(rr / cell);
     float vis = sVis(cell * 0.8);
-    float seam = step(v.x * cell, max(id == 7 ? 0.045 : 0.05, uTexel * 0.75));
+    float seam = step(v.x * cell, max(id == 7 ? 0.045 : 0.05, sTx * 0.75));
     m = 0.88 + 0.24 * floor(v.y * 5.0) / 4.0;
     if (id == 7) m *= 1.0 + 0.09 * step(0.16, v.z) - 0.08 * step(v.z, -0.2);
     else m *= 1.0 + 0.05 * (step(0.9, sH(floor(rr / 0.09))) - step(sH(floor(rr / 0.09) + 9.0), 0.1));
@@ -211,11 +218,11 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float hh = sH(cl);
     float vis = sVis(0.26);
     float bx = 0.2 + 0.6 * sH(cl + 5.3);
-    float blade = step(abs(f.x - bx) * cs.x, uTexel * 0.6) * step(0.2, f.y) * step(f.y, 0.45 + 0.35 * hh);
+    float blade = step(abs(f.x - bx) * cs.x, sTx * 0.6) * step(0.2, f.y) * step(f.y, 0.45 + 0.35 * hh);
     m *= 1.0 + (hh > 0.55 ? 0.2 : -0.16) * blade * step(0.22, hh) * vis;
     float fl = sH(cl + 11.0);
     if (fl > 0.972) {
-      float dot_ = step(length((f - 0.5) * cs), max(0.065, uTexel * 0.8)) * vis;
+      float dot_ = step(length((f - 0.5) * cs), max(0.065, sTx * 0.8)) * vis;
       vec3 fc = fl > 0.99 ? vec3(0.98, 0.55, 0.62) : fl > 0.981 ? vec3(1.0, 0.86, 0.3) : vec3(0.97, 0.97, 0.92);
       c = mix(c, fc, dot_);
       m = mix(m, 1.0, dot_);
@@ -253,7 +260,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float vis = sVis(cs.y * 0.5);
     float seam = max(sLine(f.x, cs.x, 0.028), sLine(f.y, cs.y, 0.028));
     m = 0.95 + 0.1 * sH(vec2(floor(ux), row));
-    float rv = step(abs(f.y * cs.y - 0.1), max(0.028, uTexel * 0.55)) * step(abs(fract(uv.x / 0.2) - 0.5) * 0.2, max(0.028, uTexel * 0.55));
+    float rv = step(abs(f.y * cs.y - 0.1), max(0.028, sTx * 0.55)) * step(abs(fract(uv.x / 0.2) - 0.5) * 0.2, max(0.028, sTx * 0.55));
     m *= (1.0 - 0.22 * seam * vis) * (1.0 + 0.16 * rv * vis * (1.0 - seam));
     float rust = step(0.74, sN(vec2(uv.x * 2.4, uv.y * 0.4))) * step(0.35, sN(uv * 3.0));
     c = mix(c, c * vec3(1.1, 0.78, 0.55), rust * 0.45);
@@ -276,7 +283,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     float vis = sVis(th);
     m = 0.9 + 0.2 * floor(tid * 4.0) / 3.0;
     float lip = sLine(fy, th, 0.04), gap = sLine(fract(ux), tw, 0.026) * (1.0 - lip);
-    m = mix(1.0, m, 0.4 + 0.6 * vis) * (1.0 - (0.3 * lip + 0.18 * gap) * vis);
+    m = mix(1.0, m, 0.4 + 0.6 * vis) * (1.0 - (0.4 * lip + 0.24 * gap) * vis);
   } else if (id == 18) { // MASON: one dressed stone
     float hh = sH(floor(uv / 0.08));
     m = 1.0 + 0.06 * step(0.9, hh) - 0.08 * step(hh, 0.08);
@@ -285,7 +292,7 @@ vec3 surfColor(vec3 c, vec3 sf, vec3 wp) {
     const float sw = 0.3;
     float fy = fract(uv.y / sw);
     float vis = sVis(sw);
-    m = 1.0 - 0.2 * sLine(fy, sw, 0.03) * vis + 0.06 * step(1.0 - max(0.12, uTexel * 1.05 / sw), fy) * vis;
+    m = 1.0 - 0.2 * sLine(fy, sw, 0.03) * vis + 0.06 * step(1.0 - max(0.12, sTx * 1.05 / sw), fy) * vis;
     m *= 1.0 - 0.07 * step(0.7, sN(vec2(uv.x * 0.7, uv.y * 5.0)));
     m *= 1.0 - 0.06 * step(sH(floor(uv / 0.09)), 0.04);
   } else if (id == 20) { // THATCH
@@ -309,7 +316,7 @@ export function extendToon(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WORLD_U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nvarying vec4 vSurf;\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSurf = surf;\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL)
@@ -337,7 +344,7 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-1';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-2';
   return mat;
 }
 

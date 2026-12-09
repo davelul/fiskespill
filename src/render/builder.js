@@ -125,7 +125,7 @@ export class Builder {
       const p = _P[order[i]];
       L.p.push(p.x, p.y, p.z);
       L.c.push(r, g, bl);
-      L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id);
+      L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id, this.sscale);
     }
   }
 
@@ -272,7 +272,7 @@ export class Builder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(L.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3));
-    if (name === 'main' || L.s.some((v, i) => i % 3 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 3));
+    if (name === 'main' || L.s.some((v, i) => i % 4 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 4)); // u, v, type, scale
     g.computeVertexNormals(); // non-indexed => flat normals
     g.computeBoundingSphere();
     return g;

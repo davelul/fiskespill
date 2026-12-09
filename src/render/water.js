@@ -387,6 +387,7 @@ export class Sea {
     // lantern uniforms are shared with every lit material
     this.uniforms.uLampPos = WORLD_U.uLampPos;
     this.uniforms.uLampCol = WORLD_U.uLampCol;
+    this.uniforms.uLampN = WORLD_U.uLampN;
     this.hulls = [];  // {x, z, heading, L, B, speed} — filled by the game each frame
     this.quays = [];  // {x, z, hx, hz}
     this.material = new THREE.ShaderMaterial({

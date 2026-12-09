@@ -508,18 +508,23 @@ class Game {
         if (!list) continue;
         for (const l of list) { const d = Math.hypot(l.x - tx, l.z - tz); if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, d }); }
       }
-      c.sort((a, b) => a.d - b.d);
+      // big lamps reach further, so they stay in the list longer
+      for (const l of c) l.k = l.d - l.range * 1.5;
+      c.sort((a, b) => a.k - b.k);
     }
     const lp = WORLD_U.uLampPos.value, lc = WORLD_U.uLampCol.value;
     // lamps at the edge of the list fade out so they never pop
-    const far = c.length > NLAMP ? c[NLAMP].d : Infinity;
+    const far = c.length > NLAMP ? c[NLAMP].k : Infinity;
+    let n = 0;
     for (let i = 0; i < NLAMP; i++) {
       const l = c[i];
       if (!l) { lp[i].w = 0; continue; }
-      const fade = far === Infinity ? 1 : clamp((far - l.d) / 6, 0, 1);
+      const fade = far === Infinity ? 1 : clamp((far - l.k) / 6, 0, 1);
       lp[i].set(l.x, l.y + 0.3, l.z, l.range * 1.35);
       lc[i].setHex(l.color).multiplyScalar(night * fade * (l.power ?? 1) * 1.15);
+      n = i + 1;
     }
+    WORLD_U.uLampN.value = n;
   }
 
   // Context prompt at the bottom of the screen.
