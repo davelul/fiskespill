@@ -268,7 +268,7 @@ export class PlayerShip {
       this.wakeT = 0.45;
       const k = clamp(sp / 10, 0.25, 1.6), w = this.B * 0.3;
       const sx = this.x - fx_ * this.L * 0.48, sz = this.z - fz_ * this.L * 0.48;
-      for (const sg of [1, -1]) this.fx.foamAt(sx + px_ * w * sg + rand(-0.2, 0.2), sz + pz_ * w * sg + rand(-0.2, 0.2), (0.6 + k) * (0.6 + this.B * 0.12), 1.6 + k * 1.4, px_ * sg * 0.9 - fx_ * 0.3, pz_ * sg * 0.9 - fz_ * 0.3);
+      for (const sg of [1, -1]) this.fx.foamAt(sx + px_ * w * sg + rand(-0.2, 0.2), sz + pz_ * w * sg + rand(-0.2, 0.2), (0.6 + k) * (0.6 + this.B * 0.12), 3.2 + k * 2.2, px_ * sg * 0.9 - fx_ * 0.3, pz_ * sg * 0.9 - fz_ * 0.3);
       if (sp > 2) {
         const bx = this.x + fx_ * this.L * 0.36, bz = this.z + fz_ * this.L * 0.36;
         for (const sg of [1, -1]) this.fx.foamAt(bx + px_ * w * sg, bz + pz_ * w * sg, 0.5 + k * 0.5, 1.2, px_ * sg * (1.5 + k), pz_ * sg * (1.5 + k));

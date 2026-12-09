@@ -8,6 +8,7 @@ import { zoneInfo, ZONES, WORLD_EDGE } from '../data/zones.js';
 import { speciesIn, hourMatches } from '../game/state.js';
 import { makeRng, hash2, rand, pick, TAU, angDiff, clamp, lerp } from '../util.js';
 import { disposeObject } from '../render/builder.js';
+import { Drift } from './drift.js';
 
 const CHUNK = 120;
 const RANGE = 2; // chunks each side
@@ -29,6 +30,7 @@ export class World {
     this.day = 0;
     this.tick = 0;
     this.info = zoneInfo(0, 0);
+    this.drift = new Drift(scene, sea);
   }
 
   _gen(cx, cz, day) {
@@ -229,7 +231,15 @@ export class World {
     return best;
   }
 
+  // Open water here? (no rock, wreck or island underneath; passing boats don't count)
+  openWater(x, z, r = 1.5) {
+    for (const c of this.colliders) if (Math.hypot(x - c.x, z - c.z) < c.r + r) return false;
+    for (const i of this.isles) if (Math.hypot(x - i.x, z - i.z) < i.r + r + 4) return false;
+    return true;
+  }
+
   clear() {
+    this.drift.clear();
     for (const ch of this.chunks.values()) for (const p of ch.props) disposeObject(p.group);
     this.chunks.clear();
     for (const s of this.shadows) disposeObject(s.mesh);

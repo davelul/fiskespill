@@ -461,6 +461,7 @@ class Game {
     world.update(dt, at.x, at.z, s.day, s.time);
     const info = world.info, zone = info.zone;
     weather.update(dt, zone, s.time);
+    world.drift.update(dt, at.x, at.z, weather.windDir, (x, z) => !world.openWater(x, z));
     const distHome = Math.hypot(at.x, at.z);
     const shelter = lerp(0.3, 1, smoothstep(70, 230, distHome));
     const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
