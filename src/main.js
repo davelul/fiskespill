@@ -31,7 +31,7 @@ import { root } from './ui/hud.js';
 import { ico } from './ui/icons.js';
 import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
-import { clamp, lerp, damp, smoothstep, rand, fmtMoney } from './util.js';
+import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
 const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 };
 
@@ -483,7 +483,10 @@ class Game {
     const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
     sea.amp = damp(sea.amp, ampT, 0.45, dt);
     sea.chop = lerp(0.75, 1, smoothstep(40, 200, distHome));     // the harbour is sheltered, never still
-    sea.setWind(weather.windDir, weather.windTarget);
+    // Near the island the swell always runs in toward land, whatever the wind: it breaks on the shore and in the
+    // harbour, never runs out from it. Far out it follows the wind.
+    const toLand = Math.atan2(-at.x, -at.z), landK = 1 - smoothstep(180, 450, distHome);
+    sea.setWind(weather.windDir + angDiff(weather.windDir, toLand) * landK, weather.windTarget + angDiff(weather.windTarget, toLand) * landK);
     sea.setPalette(zonePalette(info), 1 - Math.exp(-dt * 1.5));
     sea.update(dt);
 
