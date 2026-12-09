@@ -144,8 +144,8 @@ uniform float uStyle;      // 5 = the chosen look (crisp bands on bright fields,
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
-uniform vec4 uHullC[${NH}]; // her path astern: how far to the side (+lx) it lies at four points...
-uniform vec4 uHullD[${NH}]; // ...and how far astern of her middle those points are
+uniform sampler2D uWake;    // the wake map: r breaking crests, g churned water, b crest lift, a hollow
+uniform vec3 uWakeC;        // its centre x, z and width in metres
 uniform vec4 uQuay[${NQ}];  // straight walls / piers: centre x, z, half x, half z
 uniform vec4 uCalm;         // x0, z0, x1, z1: sheltered box with no shore breakers (the harbour basin)
 varying vec3 vWorld;
@@ -356,8 +356,8 @@ void main() {
 
   // --- hulls: a dark contact shadow, a froth line along the planking, and the water a moving hull breaks ---
   // White water piles up at the stem and breaks along both sides, two arms of short breaking crests peel off at
-  // the classic 19 degrees and fade astern, and churned pale water trails from the stern. Everything behind the
-  // hull follows the path she has just steered (uHullC/uHullD), so the wake bends when she turns.
+  // the classic 19 degrees and fade astern, and churned pale water trails from the stern. What she leaves behind is
+  // painted into the wake map, in the sea, so it stays where it broke when she turns away and fades there.
   float hullShade = 0.0, hullLift = 0.0, hullTrough = 0.0, aer = 0.0;
   float foam0 = foam;
   for (int i = 0; i < ${NH}; i++) {
@@ -369,11 +369,7 @@ void main() {
     float lx = dot(q, vec2(ha.w, -ha.z));
     float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
     float fwd = step(0.0, hb.z) * step(0.08, sp);                   // the wave pattern only when she makes way ahead
-    float wakeLen = (hb.x * 2.0 * (1.0 + 2.2 * sp) + 3.0) * fwd;
-    float behind = max(0.0, -lz - hb.x * 0.2);
-    vec4 pa = uHullC[i], pb = uHullD[i];
-    float swing = max(max(abs(pa.x), abs(pa.y)), max(abs(pa.z), abs(pa.w))) * fwd;   // how far her path bends aside
-    if (lz > hb.x * 2.6 + 6.0 || lz < -hb.x * 2.6 - 6.0 - wakeLen || abs(lx) > hb.y * 3.0 + 6.0 + behind * 0.5 + swing) continue;
+    if (abs(lz) > hb.x * 2.6 + 6.0 || abs(lx) > hb.y * 3.0 + 6.0) continue;
     // pointed-oval footprint, distance in metres (approximate)
     float nz = lz / hb.x;
     float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
@@ -394,44 +390,19 @@ void main() {
     float ridge = ringW + hs * (0.25 + 0.5 * sp);
     hullLift = max(hullLift, step(d + wob, ridge) * step(ringW * 0.8, d + wob) * smoothstep(-0.3, 0.4, nz) * sp * fwd * hb.w);
     hullTrough = max(hullTrough, step(d + wob, ringW + hs * 0.7) * step(ringW * 0.8, d + wob) * (1.0 - smoothstep(-0.6, 0.0, abs(nz + 0.2) - 0.35)) * sp * fwd * hb.w);
-    if (fwd > 0.5) {
-      // follow the path she came along: how far to the side it lies this far astern, between the four points
-      float bl = -lz, off, slope;
-      if (bl < pb.x) { slope = pa.x / pb.x * step(0.0, bl); off = slope * max(bl, 0.0); }
-      else if (bl < pb.y) { slope = (pa.y - pa.x) / (pb.y - pb.x); off = pa.x + slope * (bl - pb.x); }
-      else if (bl < pb.z) { slope = (pa.z - pa.y) / (pb.z - pb.y); off = pa.y + slope * (bl - pb.y); }
-      else { slope = (pa.w - pa.z) / (pb.w - pb.z); off = pa.z + slope * (bl - pb.z); }
-      float lxp = lx - off;
-      float side = abs(lxp) / sqrt(1.0 + slope * slope);           // measured across her path, not across her
-      float bendFade = 1.0 - smoothstep(1.5, 4.0, abs(slope));      // where she turned too hard for this to follow, let it go
-      float armBend = 1.0 - smoothstep(0.4, 1.2, abs(slope));       // the crests smear out sooner in a turn
-      float back = hb.x * 0.9 - lz;                                 // metres astern of the stem
-      // two arms of short breaking crests ("feathers") along the 19 degree lines
-      float cusp = wid * 0.25 + back * 0.36;
-      float c = side - cusp;
-      float armW = (0.22 + 0.05 * back) * (0.5 + hs);
-      float fade = (1.0 - smoothstep(0.0, wakeLen + hb.x, back)) * mix(1.0, armBend, step(0.0, bl));
-      float fq = floor(fade * 4.0 + dth) / 4.0;                     // fades out in dithered steps, like the bands
-      float env = step(0.0, back) * step(c, armW) * step(-armW * 2.2, c);
-      float lam = max(2.6, hb.x * 0.9);
-      float fv = fract((back - side * 1.35) / lam + (sN(p * 0.45) - 0.5) * 0.25);
-      float crest = step(fv, 0.32) * env;
-      float hollow = step(0.32, fv) * step(fv, 0.6) * env;
-      hullLift = max(hullLift, crest * fq * sp * hb.w);
-      hullTrough = max(hullTrough, hollow * fq * sp * hb.w * 0.8);
-      // near the boat the crests break white; further back only their outer tips still break
-      float breakLen = hb.x * (1.2 + 2.8 * sp);
-      float tip = step(-armW * 0.6, c);
-      float brk = crest * step(back, breakLen * mix(0.55, 1.0, tip)) * step(0.25, fade);
-      foam = max(foam, brk * step(fv, 0.08 + 0.16 * (1.0 - back / max(breakLen, 0.01))) * lace(p * 1.5, uTime * 1.3) * step(0.25, sp) * hb.w);
-      // churned pale water and drifting froth astern, as wide as her stern and spreading
-      float sb = back - hb.x * 1.8;                                 // metres astern of the stern
-      float ww = wid * 0.9 + max(sb, 0.0) * 0.11;
-      float washLen = hb.x * (1.5 + 3.0 * sp) + 2.0;
-      float wk = sp * bendFade * (1.0 - smoothstep(0.0, washLen, sb)) * step(-hb.x * 0.25, sb) * step(side + wob, ww) * mix(0.55, 1.0, hs);
-      aer = max(aer, (wk + (sN(p * 0.8 + uTime * 0.1) - 0.5) * 0.25) * hb.w);
-      float flk = lace(p * 1.8 + 3.0, uTime * 0.9) * step(0.5, wk + (sN(p * 0.55 + uTime * 0.05) - 0.5) * 0.7);
-      foam = max(foam, flk * hb.w);
+  }
+  // what moving hulls have left in the water: the wake map holds it where it broke, fading (see Sea.updateWake)
+  {
+    vec2 wuv = (p - uWakeC.xy) / uWakeC.z + 0.5;
+    if (wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) {
+      vec4 wm = texture2D(uWake, wuv);
+      float rimF = 1.0 - smoothstep(0.42, 0.5, max(abs(wuv.x - 0.5), abs(wuv.y - 0.5)));   // no hard edge where the map ends
+      wm *= rimF;
+      hullLift = max(hullLift, floor(wm.b * 4.0 + dth) / 4.0);
+      hullTrough = max(hullTrough, floor(wm.a * 4.0 + dth) / 4.0);
+      foam = max(foam, step(0.12 + 0.3 * sN(p * 0.6 + 4.0), wm.r) * lace(p * 1.5, uTime * 1.3));       // breaking crests, breaking up as they fade
+      aer = max(aer, wm.g + (sN(p * 0.8 + uTime * 0.1) - 0.5) * 0.25 * step(0.02, wm.g));
+      foam = max(foam, lace(p * 1.8 + 3.0, uTime * 0.9) * step(0.5, wm.g + (sN(p * 0.55 + uTime * 0.05) - 0.5) * 0.7));
     }
   }
   col = mix(col, mix(uLight, uFoam, 0.3), clamp(hullLift, 0.0, 1.0) * 0.6);   // the raised water catches the light
@@ -507,6 +478,84 @@ void main() {
 }
 `;
 
+// The wake map's painter. Each texel is a patch of sea: it fades a little (r breaking crests, g churned water,
+// b crest lift, a hollow), and every hull making way ahead paints what she breaks right now on top. The crests
+// are laid out along the distance she has run (uHullC.x), so in a straight run they sit still in the water.
+const WAKE_RES = 512, WAKE_W = 128;
+const WAKE_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const WAKE_FRAG = /* glsl */ `
+uniform sampler2D uPrev;
+uniform vec2 uShift;
+uniform float uFresh;
+uniform vec4 uMap;   // centre x, z, width (m), one texel in uv
+uniform float uDt;
+uniform float uTime;
+uniform vec4 uHull[${NH}];
+uniform vec4 uHullB[${NH}];
+uniform vec4 uHullC[${NH}]; // x: how far she has run, y: how fast she is turning (rad/s)
+varying vec2 vUv;
+${NOISE_GLSL}
+vec4 prevAt(vec2 uv) { return (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec4(0.0) : texture2D(uPrev, uv); }
+void main() {
+  vec2 suv = vUv + uShift;
+  vec4 v = uFresh > 0.5 ? vec4(0.0) : prevAt(suv);
+  if (uFresh < 0.5) {   // churned water spreads a little as it ages
+    float e = uMap.w;
+    float g4 = (prevAt(suv + vec2(e, 0.0)).g + prevAt(suv - vec2(e, 0.0)).g + prevAt(suv + vec2(0.0, e)).g + prevAt(suv - vec2(0.0, e)).g) * 0.25;
+    v.g = mix(v.g, g4, 0.3);
+  }
+  v = max(v - uDt * vec4(1.0 / 1.5, 1.0 / 4.5, 1.0 / 1.4, 1.0 / 1.4), 0.0);
+  vec2 p = uMap.xy + (vUv - 0.5) * uMap.z;
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < ${NH}; i++) {
+    vec4 hb = uHullB[i];
+    if (hb.w <= 0.0) continue;
+    float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
+    if (hb.z < 0.0 || sp < 0.08) continue;                          // the wave pattern only when she makes way ahead
+    vec4 ha = uHull[i];
+    vec2 q = p - ha.xy;
+    float lz = dot(q, ha.zw);
+    float lx = dot(q, vec2(ha.w, -ha.z));
+    float wakeLen = hb.x * 2.0 * (1.0 + 2.2 * sp) + 3.0;
+    if (lz > hb.x * 1.2 || lz < -hb.x - wakeLen - 2.0 || abs(lx) > hb.y * 2.0 + 2.0 + max(0.0, -lz) * 0.5) continue;
+    float nz = lz / hb.x;
+    float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
+    float hs = clamp(hb.y * 0.55, 0.22, 1.0);
+    float side = abs(lx);
+    float back = hb.x * 0.9 - lz;                                   // metres astern of the stem
+    // two arms of short breaking crests ("feathers") along the 19 degree lines
+    float cusp = wid * 0.25 + back * 0.36;
+    float c = side - cusp;
+    float armW = (0.22 + 0.05 * back) * (0.5 + hs);
+    float fade = 1.0 - smoothstep(0.0, wakeLen + hb.x, back);
+    // in a turn the far end of an arm would sweep across the water faster than she moves: paint only the part
+    // near her, and let what was painted before stay where it is and fade
+    fade *= 1.0 - smoothstep(0.3, 0.8, abs(uHullC[i].y) * back / max(abs(hb.z), 0.5));
+    float env = step(0.0, back) * step(c, armW) * step(-armW * 2.2, c);
+    float lam = max(2.6, hb.x * 0.9);
+    float fv = fract((uHullC[i].x - back + side * 1.35) / lam + (sN(p * 0.45) - 0.5) * 0.25);
+    float crest = step(fv, 0.32) * env;
+    float hollow = step(0.32, fv) * step(fv, 0.6) * env;
+    s.b = max(s.b, crest * fade * sp);
+    s.a = max(s.a, hollow * fade * sp * 0.8);
+    // near the boat the crests break white; further back only their outer tips still break
+    float breakLen = hb.x * (1.2 + 2.8 * sp);
+    float tip = step(-armW * 0.6, c);
+    float brk = crest * step(back, breakLen * mix(0.55, 1.0, tip)) * step(0.25, fade) * step(0.25, sp);
+    s.r = max(s.r, brk * step(fv, 0.08 + 0.16 * (1.0 - back / max(breakLen, 0.01))) * (0.5 + 0.5 * sp));
+    // churned water just astern of her stern; it stays behind as she runs on
+    float sb = back - hb.x * 1.8;
+    float wob = (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5 * hs;
+    float wk = sp * step(-hb.x * 0.25, sb) * step(sb, 1.0 + hb.x * 0.3) * step(side + wob, wid * 0.9) * mix(0.55, 1.0, hs);
+    s.g = max(s.g, wk);
+  }
+  gl_FragColor = max(v, s);
+}
+`;
+
 const _o = { y: 0, dx: 0, dz: 0 };
 
 export class Sea {
@@ -552,8 +601,7 @@ export class Sea {
         uIsles: { value: Array.from({ length: NI }, () => new THREE.Vector4()) },
         uHull: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uHullB: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
-        uHullC: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
-        uHullD: { value: Array.from({ length: NH }, () => new THREE.Vector4(1, 2, 3, 4)) },
+        uWake: { value: null }, uWakeC: { value: new THREE.Vector3(0, 0, 1) },
         uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
         uCalm: { value: new THREE.Vector4(0, 0, -1, -1) },
         uDeep: { value: new THREE.Color(0x14507a) },
@@ -575,6 +623,12 @@ export class Sea {
     this.uniforms.uLampPos = WORLD_U.uLampPos;
     this.uniforms.uLampCol = WORLD_U.uLampCol;
     this.uniforms.uLampN = WORLD_U.uLampN;
+    this._wakeU = {
+      uPrev: { value: null }, uShift: { value: new THREE.Vector2() }, uFresh: { value: 1 },
+      uMap: { value: new THREE.Vector4(0, 0, WAKE_W, 1 / WAKE_RES) }, uDt: { value: 0 }, uTime: { value: 0 },
+      uHull: this.uniforms.uHull, uHullB: this.uniforms.uHullB,
+      uHullC: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
+    };
     this.hulls = [];  // {x, z, heading, L, B, speed} — filled by the game each frame
     this.quays = [];  // {x, z, hx, hz}
     this.material = new THREE.ShaderMaterial({
@@ -674,15 +728,25 @@ export class Sea {
     const step = this.cell;                   // a square at a time: the vertices in view never swim
     this.mesh.position.set(Math.round(x / step) * step, 0, Math.round(z / step) * step);
     // nearest hulls and quay boxes to the view
-    const ha = this.uniforms.uHull.value, hb = this.uniforms.uHullB.value, hc = this.uniforms.uHullC.value, hd = this.uniforms.uHullD.value;
+    const ha = this.uniforms.uHull.value, hb = this.uniforms.uHullB.value, hc = this._wakeU.uHullC.value;
     const near = (a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2);
     if (this.hulls.length > NH) this.hulls.sort(near);
-    for (const h of this.hulls) this._trace(h);
     for (let i = 0; i < NH; i++) {
       const h = this.hulls[i];
-      if (h) { ha[i].set(h.x, h.z, Math.sin(h.heading), Math.cos(h.heading)); hb[i].set(h.L / 2, h.B / 2, h.speed || 0, h.on ?? 1); const w = h._wake; if (w) { hc[i].fromArray(w, 0); hd[i].fromArray(w, 4); } else { hc[i].set(0, 0, 0, 0); hd[i].set(1, 2, 3, 4); } }
-      else { hb[i].set(1, 1, 0, 0); hc[i].set(0, 0, 0, 0); hd[i].set(1, 2, 3, 4); }
+      if (h) {
+        // how far she has run: the crests she paints are laid out along it, so they stay put in the water
+        const moved = h._wx == null ? 0 : Math.hypot(h.x - h._wx, h.z - h._wz);
+        h._wx = h.x; h._wz = h.z;
+        const dt = this.time - (h._wt ?? this.time);                  // how fast she is turning (rad/s, smoothed)
+        if (dt > 0 && dt < 0.5) h._wr = (h._wr ?? 0) + (angDiff(h._wh, h.heading) / dt - (h._wr ?? 0)) * Math.min(1, dt * 6);
+        else if (!(dt > 0)) h._wr ??= 0; else h._wr = 0;
+        h._wt = this.time; h._wh = h.heading;
+        const lam = Math.max(2.6, h.L / 2 * 0.9);
+        h._odo = ((h._odo ?? 0) + (moved < 5 ? moved * Math.sign(h.speed || 0) : 0)) % (lam * 64);
+        ha[i].set(h.x, h.z, Math.sin(h.heading), Math.cos(h.heading)); hb[i].set(h.L / 2, h.B / 2, h.speed || 0, h.on ?? 1); hc[i].set(h._odo, h._wr || 0, 0, 0);
+      } else hb[i].set(1, 1, 0, 0);
     }
+    this._fx = x; this._fz = z;
     const qa = this.uniforms.uQuay.value;
     if (this.quays.length > NQ) this.quays.sort(near);
     for (let i = 0; i < NQ; i++) {
@@ -692,42 +756,40 @@ export class Sea {
     }
   }
 
-  // Where she has been: the path behind a hull, as four points in her own frame (how far astern, how far to the
-  // side), so the shader can lay her wake along the curve she steered rather than straight out behind her now.
-  _trace(h) {
-    const moved = h._wx == null ? 0 : Math.hypot(h.x - h._wx, h.z - h._wz);
-    if (moved > 5) h._trail = null;                                   // placed somewhere new
-    const tr = h._trail ??= [{ d: 0, x: h.x, z: h.z, h: h.heading }];
-    h._wx = h.x; h._wz = h.z;
-    const last = tr[tr.length - 1];
-    if (moved > 0) {
-      const d = last.d + moved;
-      if (tr.length > 1 && d - tr[tr.length - 2].d < 0.4) Object.assign(last, { d, x: h.x, z: h.z, h: h.heading });
-      else tr.push({ d, x: h.x, z: h.z, h: h.heading });
+  // The wake map: a square of sea round the view, WAKE_W metres a side, that moving hulls paint their breaking
+  // crests and churned water into each frame. It fades by itself and scrolls with the view, so what a boat
+  // breaks stays in the water where she left it. Call once per drawn frame, before the scene is drawn.
+  updateWake(renderer) {
+    const res = WAKE_RES, W = WAKE_W, tx = W / res;
+    if (!this._wakeRT) {
+      const mk = () => new THREE.WebGLRenderTarget(res, res, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+      this._wakeRT = [mk(), mk()];
+      this._wakeScene = new THREE.Scene();
+      this._wakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      this._wakeMat = new THREE.ShaderMaterial({ uniforms: this._wakeU, vertexShader: WAKE_VERT, fragmentShader: WAKE_FRAG, depthTest: false, depthWrite: false });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._wakeMat);
+      quad.frustumCulled = false;
+      this._wakeScene.add(quad);
+      this._wakeC = null;
     }
-    // the same span as the shader's: four steps of S astern of her middle
-    const S = ((h.L / 2) * (2.6 + 4 * Math.min(1, Math.abs(h.speed || 0) / 6)) + 3) / 4;
-    const now = tr[tr.length - 1];
-    while (tr.length > 2 && now.d - tr[1].d > 4 * S) tr.shift();
-    const w = h._wake ??= new Array(8).fill(0);
-    const sn = Math.sin(h.heading), cs = Math.cos(h.heading);
-    let j = tr.length - 1, prevB = 0;
-    for (let k = 1; k <= 4; k++) {
-      const want = now.d - k * S;
-      while (j > 0 && tr[j].d > want) j--;
-      let px, pz;
-      if (tr[j].d <= want && j + 1 < tr.length) {                     // between two points of the trail
-        const a = tr[j], b = tr[j + 1], t = (want - a.d) / Math.max(1e-4, b.d - a.d);
-        px = a.x + (b.x - a.x) * t; pz = a.z + (b.z - a.z) * t;
-      } else {                                                         // older than the trail: run on straight back
-        const o = tr[0], r = o.d - want;
-        px = o.x - Math.sin(o.h) * r; pz = o.z - Math.cos(o.h) * r;
-      }
-      const dx = px - h.x, dz = pz - h.z;
-      const back = Math.max(prevB + 0.1, -(dx * sn + dz * cs));
-      w[k - 1] = clamp(dx * cs - dz * sn, -4 * S, 4 * S);
-      w[k + 3] = back; prevB = back;
-    }
+    const cx = Math.round((this._fx ?? 0) / tx) * tx, cz = Math.round((this._fz ?? 0) / tx) * tx;
+    const u = this._wakeU, prev = this._wakeRT[0], next = this._wakeRT[1];
+    const dt = clamp(this.time - (this._wakeT ?? this.time), 0, 0.25);
+    this._wakeT = this.time;
+    const sx = this._wakeC ? (cx - this._wakeC.x) / W : 9, sz = this._wakeC ? (cz - this._wakeC.z) / W : 9;
+    u.uShift.value.set(sx, sz);
+    u.uFresh.value = Math.abs(sx) >= 1 || Math.abs(sz) >= 1 ? 1 : 0;     // first frame, or jumped far: start clean
+    u.uMap.value.set(cx, cz, W, 1 / res);
+    u.uPrev.value = prev.texture;
+    u.uDt.value = dt; u.uTime.value = this.time % 3600;
+    const keep = renderer.getRenderTarget();
+    renderer.setRenderTarget(next);
+    renderer.render(this._wakeScene, this._wakeCam);
+    renderer.setRenderTarget(keep);
+    this._wakeRT = [next, prev];
+    this._wakeC = { x: cx, z: cz };
+    this.uniforms.uWake.value = next.texture;
+    this.uniforms.uWakeC.value.set(cx, cz, W);
   }
 
   setIsles(list) {

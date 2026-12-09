@@ -530,6 +530,7 @@ class Game {
     if (draw) {
       this._lights();
       this.gfx.updateCamera();
+      sea.updateWake(this.gfx.renderer);
       this.gfx.render(this.time);
     }
 
