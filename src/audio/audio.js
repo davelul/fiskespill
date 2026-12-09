@@ -1,7 +1,7 @@
 // Fiskespill – WebAudio sound engine.
 // Ambience, music and a full set of one-shots are procedural: oscillators, noise buffers, filters, envelopes,
 // a generated-impulse convolver reverb and a compressor + soft clipper on the master. On top of that come
-// recorded-style clips, which take over as they load: every one-shot (assets/sfx) and the sea and rain (assets/amb).
+// recorded-style clips, which take over as they load: every one-shot (assets/sfx) and the sea, rain and wind (assets/amb).
 //
 //   voice -> per-sound gain -> bus (sfx | music | ambience) -> master -> compressor -> soft clip -> out
 //                           -> wet send (mirrors bus volume) -> reverb ----^
@@ -460,11 +460,12 @@ const REC = {
 const bank = {};            // name -> AudioBuffer
 let recOn = true, recAsked = null;
 // Recorded ambience beds: seamless loops in assets/amb for the sea (calm lapping, open-sea swell, rough water) and
-// for rain. They take over from the synthesised sea and rain once all four have loaded. Each file carries a little
-// of the loop repeated at both ends, so the loop points sit inside the audio whatever a decoder trims off; the
+// for rain and wind (soft, strong). They take over from the synthesised sea, rain, wind and harbour murmur once all
+// have loaded. Each file carries a little of the loop repeated at both ends, so the loop points sit inside the
+// audio whatever a decoder trims off; the
 // number is the loop length in seconds. Every bed plays twice, at two speeds and panned apart, so the water never
 // lines up with itself and the loop is not heard as one.
-const BEDS = { sea_calm: 7.9, sea_open: 7.9, sea_rough: 7.9, rain: 7.9 };
+const BEDS = { sea_calm: 7.9, sea_open: 7.9, sea_rough: 7.9, rain: 7.9, wind_soft: 7.9, wind_strong: 7.9 };
 const beds = {};            // name -> AudioBuffer
 function startBeds() {
   if (!ctx || !A || A.bed) return;
@@ -605,7 +606,7 @@ function buildAmbience() {
 function applyAmbience() {
   const now = ctx.currentTime, set = (p, v, tc = 0.3) => p.setTargetAtTime(v, now, tc);
   const s = amb.sea, w = amb.wind, r = amb.rain, h = amb.harbor;
-  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded sea and rain, or the synthesised ones
+  const bed = recOn && A.bed ? 1 : 0, syn = 1 - bed;       // recorded sea, rain and wind, or the synthesised ones
   set(A.seaBody.gain, syn * 0.45 * Math.pow(s, 0.85)); set(A.seaLP.frequency, 250 + 1100 * s);
   set(A.wash.gain, syn * (0.09 * Math.pow(s, 0.85) + 0.08 * s * s)); set(A.washBP.frequency, 900 + 1300 * s); set(A.washMod.gain, 250 + 500 * s);
   if (A.bed) {
@@ -615,9 +616,11 @@ function applyAmbience() {
     set(A.bed.sea_open.gain, on * 0.7 * step(0.05, 0.4, t) * (1 - 0.6 * step(0.6, 1, t)), 0.8);
     set(A.bed.sea_rough.gain, on * 1.0 * step(0.45, 1, t), 0.8);
     set(A.bed.rain.gain, bed * 0.8 * r, 0.6);
+    set(A.bed.wind_soft.gain, bed * 0.45 * step(0.1, 0.6, w) * (1 - 0.7 * step(0.6, 1, w)), 0.8);
+    set(A.bed.wind_strong.gain, bed * 0.9 * step(0.45, 1, w), 0.8);
   }
   set(A.sw1.frequency, 0.09 + 0.08 * s); set(A.sw2.frequency, 0.14 + 0.12 * s);
-  const wl = 0.2 * Math.pow(w, 0.85), hl = 0.5 * Math.pow(w, 2.5);
+  const wl = syn * 0.2 * Math.pow(w, 0.85), hl = syn * 0.5 * Math.pow(w, 2.5);
   set(A.wind.gain, wl); set(A.gustA.gain, wl * (0.3 + 0.4 * w)); set(A.windBP.frequency, 280 + 700 * w); set(A.windBP.Q, 1.2 + 2.5 * w);
   set(A.whis.gain, hl); set(A.gustW.gain, hl * 0.8); set(A.whisBP.frequency, 700 + 1500 * w); set(A.gustF.gain, 60 + 320 * w);
   set(A.g1.frequency, 0.1 + 0.2 * w); set(A.g2.frequency, 0.23 + 0.5 * w);
@@ -631,7 +634,7 @@ function applyAmbience() {
     set(A.eWhG.gain, e.wh * (0.3 + 0.7 * thr)); set(A.eWh.frequency, 500 + 800 * thr);
     set(A.eng.gain, e.lvl * (0.2 + 0.8 * thr));
   }
-  set(A.harb.gain, 0.12 * h); set(A.deep.gain, 0.13 * amb.deep);
+  set(A.harb.gain, syn * 0.12 * h); set(A.deep.gain, 0.13 * amb.deep);
   set(A.night.gain, 0.012 * amb.night * Math.min(1, h * 2.5), 0.8);
 }
 
