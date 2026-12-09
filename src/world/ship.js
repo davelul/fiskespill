@@ -15,7 +15,7 @@ import { WATER } from '../render/water.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _s = {}, _d = {};
+const _v = new THREE.Vector3(), _s = {}, _d = {};
 const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
 
 export class PlayerShip {
@@ -420,7 +420,7 @@ export class PlayerShip {
         if (a.t > dur) {
           if (a.hooked && a.catch) {
             const f = a.fish = buildFish(a.catch.sp);
-            f.scale.setScalar(clamp(fishLength(a.catch.sp, a.catch.kg), 0.55, 1.1));
+            f.scale.setScalar(clamp(fishLength(a.catch.sp, a.catch.kg), 0.7, 1.2));
             f.rotation.order = 'YXZ'; f.rotation.x = -Math.PI / 2;
             this.scene.add(f);
             audio.play('splash', { volume: 0.3 });
@@ -429,21 +429,14 @@ export class PlayerShip {
         }
         break;
       }
-      case 'land': {                       // lifts it clear of the water, swings it aboard onto the deck, then shows it off
-        const f = a.fish, k = Math.min(1, a.t / 0.6), k2 = clamp((a.t - 0.6) / 0.6, 0, 1);
-        const dk = this.toWorld(c.spot.x - side * 0.5, this.deck.y + 0.1, c.spot.z + 0.5, _w), dx = dk.x, dy = dk.y, dz = dk.z;
-        pose = a.t < 1.2 ? 'strike' : 'proud';
-        const hx = lerp(rx, tip.x, 0.6), hz = lerp(rz, tip.z, 0.6), hy = tip.y - 0.9;
-        px = lerp(lerp(rx, hx, k), dx, k2); pz = lerp(lerp(rz, hz, k), dz, k2);
-        py = lerp(lerp(this.sea.height(rx, rz), hy, k), dy + 0.15, k2) + Math.sin(k2 * Math.PI) * 0.5;
+      case 'land': {                       // lifts it clear of the water and holds it up on the line to show it off
+        const f = a.fish, k = Math.min(1, a.t / 0.6);
+        pose = a.t < 0.7 ? 'strike' : 'proud';
+        px = lerp(rx, tip.x, k); pz = lerp(rz, tip.z, k);
+        py = lerp(this.sea.height(rx, rz), tip.y - 0.35, k);
         sag = 0;
-        if (f) {
-          const hang = 0.5 * f.scale.x * (1 - k2);
-          f.position.set(px, py - hang, pz);
-          f.rotation.x = -Math.PI / 2 * (1 - k2); f.rotation.y = k2 < 1 ? t * 1.3 : this.heading + 1; f.rotation.z = Math.sin(t * (k2 < 1 ? 9 : 14)) * (k2 < 1 ? 0.3 : 0.15);
-          animateFish(f, t * 3, 1.6);
-        }
-        if (a.t > 2.6) { if (f) disposeObject(f); a.fish = null; a.catch = null; a.hooked = false; go('empty'); }
+        if (f) { f.position.set(px, py - 0.5 * f.scale.x, pz); f.rotation.y = t * 1.3; f.rotation.z = Math.sin(t * 9) * 0.3; animateFish(f, t * 3, 1.6); }
+        if (a.t > 2.4) { if (f) disposeObject(f); a.fish = null; a.catch = null; a.hooked = false; go('empty'); }
         break;
       }
       case 'empty':                        // float dangling from the tip for a moment, then cast again
