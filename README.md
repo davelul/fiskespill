@@ -89,6 +89,8 @@ host leaves, the crew is dissolved and everybody carries on alone.
   grass ...), lanterns throw dithered pools of light with long reflections on
   wet stone and water, windows glow and bloom at night, and the sea has
   caustics, lacy foam, wakes around every hull and rain rings.
+- **Interface**: smooth type, its own line-icon set drawn in code, and a
+  minimap and fishing meters that stay sharp on any screen.
 - **Harbour town** with a fish market, shipyard, tackle shop, tavern and
   harbourmaster (standing orders and survey bounties).
 - Being wrecked is mild: you are towed home, lose half the catch on board and
@@ -106,10 +108,11 @@ src/render/               pixel pipeline and bloom, surface and lantern shaders,
 src/models/               boats, upgrade parts, fish, characters, harbour, props
 src/world/                zones and props, weather, the player's ship and physics
 src/game/                 state and economy, rod fishing, harpoon and monsters, nets
-src/ui/                   HUD, minigames, harbour menus, journal
+src/ui/                   HUD, minigames, harbour menus, journal, icon set
 src/data/                 fish, ships, upgrades, crew, zones
 src/audio/                synthesised sound effects, ambience and music
 src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development
 vendor/                   three.js (MIT), PeerJS (MIT)
+assets/fonts/             Nunito and Bree Serif (SIL Open Font License)
 ```

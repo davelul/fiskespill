@@ -5,6 +5,7 @@ import { G, boatStats, holdUsed, holdValue, sizeClass, salePrice } from '../game
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb } from './thumbs.js';
+import { icon, ico } from './icons.js';
 import { bus } from '../game/bus.js';
 import { audio } from '../audio/audio.js';
 import { fmtMoney, fmtWeight, clamp, lerp, cssHex } from '../util.js';
@@ -15,7 +16,7 @@ export function h(tag, props = {}, ...kids) {
     if (k === 'class') e.className = v;
     else if (k === 'html') e.innerHTML = v;
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'style') Object.assign(e.style, v);
+    else if (k === 'style') { for (const [p, val] of Object.entries(v)) if (p.startsWith('--')) e.style.setProperty(p, val); else e.style[p] = val; }
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
   for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
@@ -24,6 +25,19 @@ export function h(tag, props = {}, ...kids) {
 export const root = () => document.getElementById('ui');
 export const rarClass = (r) => 'r' + r;
 export const hourText = (t) => { const hh = Math.floor(t), mm = Math.floor((t - hh) * 6) * 10; return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+
+// A canvas that is drawn in CSS pixels but backed by enough real pixels to stay
+// sharp when the UI is zoomed on a big or dense screen.
+function hiCanvas(w, hgt, q = 3) {
+  const cv = h('canvas', { width: w * q, height: hgt * q, style: { width: w + 'px', height: hgt + 'px' } });
+  const c = cv.getContext('2d');
+  c.setTransform(q, 0, 0, q, 0, 0);
+  return [cv, c];
+}
+const rr = (c, x, y, w, hgt, r) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, hgt, Math.max(0, Math.min(r, w / 2, hgt / 2))); else c.rect(x, y, w, hgt); };
+const disc = (c, x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fillStyle = fill; c.fill(); };
+const WX_ICON = { clear: 'sun', cloudy: 'cloudsun', fog: 'fog', rain: 'rain', storm: 'storm', snow: 'snow' };
+const MAP = 170;
 
 export class Hud {
   constructor(game) {
@@ -34,21 +48,22 @@ export class Hud {
     this.money = h('span', { id: 'money' }, '$0');
     this.holdBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.hullBar = h('div', { class: 'bar' }, h('i'), h('span'));
-    this.seaState = h('div', { id: 'sea-state', class: 'frame' });
-    this.el.append(h('div', { id: 'hud-tl' },
-      h('div', { class: 'stat frame' }, h('span', { class: 'ico' }, '💰'), this.money),
-      h('div', { class: 'stat frame' }, h('span', { class: 'ico' }, '📦'), this.holdBar),
-      h('div', { class: 'stat frame' }, h('span', { class: 'ico' }, '⚓'), this.hullBar),
+    this.seaBar = h('div', { class: 'bar' }, h('i'), h('span'));
+    this.seaState = h('div', { class: 'stat', title: 'Wave height against what your hull can take' }, icon('wave'), this.seaBar);
+    this.el.append(h('div', { id: 'hud-tl', class: 'frame' },
+      h('div', { class: 'stat cash', title: 'Money' }, icon('coin'), this.money),
+      h('div', { class: 'stat', title: 'Fish hold' }, icon('crate'), this.holdBar),
+      h('div', { class: 'stat', title: 'Hull' }, icon('anchor'), this.hullBar),
       this.seaState));
-    this.clock = h('span'); this.wx = h('span'); this.windArrow = h('span', { id: 'wind-arrow' }, '➤'); this.dayEl = h('span');
-    this.mapCanvas = h('canvas', { width: 84, height: 84 });
+    this.clock = h('span', { class: 'time' }); this.wx = h('span', { class: 'wx' }); this.windArrow = h('span', { id: 'wind-arrow' }, icon('arrow')); this.dayEl = h('span', { class: 'day' });
+    [this.mapCanvas, this.mapCtx] = hiCanvas(MAP, MAP, 3);
     this.zoneName = h('div', { id: 'zone-name', class: 'frame' });
     this.el.append(h('div', { id: 'hud-tr' },
-      h('div', { id: 'clock', class: 'frame' }, this.dayEl, this.clock, this.wx, h('span', {}, '💨', this.windArrow)),
+      h('div', { id: 'clock', class: 'frame' }, this.dayEl, this.clock, this.wx, h('span', { class: 'wind', title: 'Wind' }, icon('wind'), this.windArrow)),
       h('div', { id: 'minimap', class: 'frame' }, this.mapCanvas), this.zoneName));
     this.tools = {};
-    const tool = (id, key, label) => (this.tools[id] = h('div', { class: 'tool frame' }, h('kbd', {}, key), label, h('div', { class: 'fillbar hidden' }, h('i'))));
-    this.el.append(h('div', { id: 'toolbar' }, tool('rod', 'SPACE', 'Rod'), tool('harpoon', '2', 'Harpoon'), tool('net', 'N', 'Net'), tool('walk', 'F', 'Walk'), tool('journal', 'J', 'Journal'), tool('hold', 'TAB', 'Hold')));
+    const tool = (id, key, ic, label) => (this.tools[id] = h('div', { class: 'tool frame' }, h('kbd', {}, key), icon(ic), h('span', { class: 'lbl' }, label), h('div', { class: 'fillbar hidden' }, h('i'))));
+    this.el.append(h('div', { id: 'toolbar' }, tool('rod', 'SPACE', 'rod', 'Rod'), tool('harpoon', '2', 'harpoon', 'Harpoon'), tool('net', 'N', 'net', 'Net'), tool('walk', 'F', 'walk', 'Walk'), tool('journal', 'J', 'book', 'Journal'), tool('hold', 'TAB', 'crate', 'Hold')));
     this.prompt = h('div', { id: 'prompt', class: 'frame hidden' });
     this.hint = h('div', { id: 'hint' });
     this.banner = h('div', { id: 'banner' });
@@ -59,12 +74,12 @@ export class Hud {
     this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.bite, this.warn);
 
     // reel minigame
-    this.mgCanvas = h('canvas', { width: 60, height: 150, style: { width: '120px', height: '300px' } });
+    [this.mgCanvas, this.mgCtx] = hiCanvas(120, 300, 3);
     this.mgName = h('div'); this.mgQte = h('div', { class: 'qte' }); this.mgInfo = h('div', { style: { color: 'var(--dim)' } });
     this.mg = h('div', { id: 'mg', class: 'frame hidden' }, this.mgCanvas, h('div', { class: 'side' }, this.mgName, this.mgQte, this.mgInfo));
     // horizontal minigames (harpoon fight, net haul, cast power)
-    this.mghCanvas = h('canvas', { width: 210, height: 26, style: { width: '420px', height: '52px' } });
-    this.mghT = h('div', { class: 't' }); this.mghS = h('div', { style: { fontSize: '14px', color: 'var(--dim)' } });
+    [this.mghCanvas, this.mghCtx] = hiCanvas(420, 52, 3);
+    this.mghT = h('div', { class: 't' }); this.mghS = h('div', { style: { fontSize: '14px', color: 'var(--dim)', minHeight: '18px' } });
     this.mgh = h('div', { id: 'mg-h', class: 'frame hidden' }, this.mghT, this.mghCanvas, this.mghS);
     this.el.append(this.mg, this.mgh);
     this.cardQueue = []; this.card = null; this.cardT = 0;
@@ -120,7 +135,7 @@ export class Hud {
       h('div', { class: 'pic' }, sp.rarity >= 2 ? h('div', { class: 'rays' }) : null, h('img', { class: 'px', src: fishThumb(sp.id, true) })),
       h('div', { class: `name ${rarClass(sp.rarity)}` }, sp.name),
       h('div', { class: 'tags' }, tags),
-      h('div', { class: 'row' }, h('span', {}, '⚖ ' + fmtWeight(kg)), h('span', { class: 'money' }, fmtMoney(salePrice(item)))),
+      h('div', { class: 'row' }, h('span', {}, icon('weight'), ' ' + fmtWeight(kg)), h('span', { class: 'money' }, icon('coin'), ' ' + fmtMoney(salePrice(item)))),
       h('div', { class: 'desc' }, sp.desc),
       h('div', { class: 'cont' }, 'SPACE / click to continue'));
     this.el.append(this.card);
@@ -142,7 +157,7 @@ export class Hud {
       const val = r.caught.reduce((a, c) => a + c.item.val, 0);
       const best = r.caught.reduce((a, c) => Math.max(a, c.sp.rarity), 0);
       const news = r.caught.filter((c) => c.isNew).length;
-      this.toast(`🕸️ Crew hauled the net: <b>${r.caught.length}</b> fish, <span class="money">${fmtMoney(val)}</span>${best >= 2 ? ` · best: <b class="${rarClass(best)}">${RARITY[best].name}</b>` : ''}${news ? ` <span class="tag new">${news} NEW</span>` : ''}`);
+      this.toast(`${ico('net')} Crew hauled the net: <b>${r.caught.length}</b> fish, <span class="money">${fmtMoney(val)}</span>${best >= 2 ? ` · best: <b class="${rarClass(best)}">${RARITY[best].name}</b>` : ''}${news ? ` <span class="tag new">${news} NEW</span>` : ''}`);
       return;
     }
     this.haul?.remove();
@@ -155,8 +170,8 @@ export class Hud {
       h('h3', {}, `Net hauled — ${r.caught.length} fish`),
       h('div', { class: 'note' }, r.bonus > 1.05 ? `Clean haul! +${Math.round((r.bonus - 1) * 100)}% catch` : r.bonus < 0.95 ? `Sloppy winching… ${Math.round((r.bonus - 1) * 100)}% catch` : 'A steady haul.', r.full ? ' The hold is full!' : ''),
       h('div', { class: 'list' }, list.map((g) => h('div', { class: 'li' }, h('img', { class: 'px', src: fishThumb(g.sp.id) }), h('span', { class: rarClass(g.sp.rarity) }, `${g.n}× ${g.sp.name}`), g.isNew ? h('span', { class: 'tag new' }, 'NEW') : null, h('span', { class: 'money' }, fmtMoney(g.val))))),
-      h('div', { class: 'row', style: { display: 'flex', justifyContent: 'space-between' } }, h('span', {}, 'Total'), h('b', { class: 'money' }, fmtMoney(total))),
-      h('div', { class: 'cont', style: { fontSize: '13px', color: 'var(--dim)', textAlign: 'center', marginTop: '6px' } }, 'SPACE / click to continue'));
+      h('div', { class: 'total' }, h('span', {}, 'Total'), h('b', { class: 'money' }, fmtMoney(total))),
+      h('div', { class: 'cont', style: { textAlign: 'center' } }, 'SPACE / click to continue'));
     this.el.append(this.haul);
     this.haulT = 0;
     audio.play('catch' + Math.min(best, 3));
@@ -192,13 +207,17 @@ export class Hud {
       this.hullBar.firstChild.style.background = s.hp < 0.3 ? 'var(--bad)' : s.hp < 0.6 ? 'var(--warn)' : 'var(--good)';
       this.hullBar.lastChild.textContent = `${Math.ceil(s.hp * st.hpMax)}/${st.hpMax}`;
       const r = ship.rough;
-      const [label, col] = r < 0.45 ? ['Calm', 'var(--good)'] : r < 0.75 ? ['Choppy', '#bfe36a'] : r < 1 ? ['Rough', 'var(--warn)'] : r < 1.3 ? ['Dangerous!', 'var(--bad)'] : ['DEADLY!', '#ff2a2a'];
-      this.seaState.innerHTML = `🌊 Sea: <b style="color:${col}">${label}</b> <span style="color:var(--dim)">${g.sea.amp.toFixed(1)}m / hull ${st.wave.toFixed(1)}m</span>`;
+      const [label, col] = r < 0.45 ? ['Calm', '#3fb6a8'] : r < 0.75 ? ['Choppy', '#8fbf4a'] : r < 1 ? ['Rough', 'var(--warn)'] : r < 1.3 ? ['Dangerous!', 'var(--bad)'] : ['DEADLY!', '#ff2a2a'];
+      this.seaBar.firstChild.style.width = clamp(r / 1.3, 0.05, 1) * 100 + '%';
+      this.seaBar.firstChild.style.background = col;
+      this.seaBar.lastChild.textContent = `${label} · ${g.sea.amp.toFixed(1)} / ${st.wave.toFixed(1)} m`;
       this.clock.textContent = hourText(s.time);
       this.dayEl.textContent = 'Day ' + s.day;
       const wi = WEATHER_INFO[g.weather.type];
       const nightSky = g.weather.night > 0.6;
-      this.wx.textContent = (nightSky && g.weather.type === 'clear' ? '🌙' : nightSky && g.weather.type === 'cloudy' ? '☁️' : wi.icon) + ' ' + (nightSky && g.weather.type === 'cloudy' ? 'Cloudy' : wi.name);
+      const wxIc = nightSky && g.weather.type === 'clear' ? 'moon' : nightSky && g.weather.type === 'cloudy' ? 'cloud' : WX_ICON[g.weather.type] ?? 'cloud';
+      const wxName = nightSky && g.weather.type === 'cloudy' ? 'Cloudy' : wi.name;
+      if (this._wx !== wxIc + wxName) { this._wx = wxIc + wxName; this.wx.innerHTML = ico(wxIc) + wxName; }
       // screen-space wind arrow: world angle -> isometric screen angle
       const wx = Math.sin(g.weather.windDir), wz = Math.cos(g.weather.windDir);
       const sx = (wx - wz) * 0.7071, sy = (wx + wz) * 0.7071 * 0.62;
@@ -206,14 +225,16 @@ export class Hud {
       const zi = g.world.info;
       this.zoneName.textContent = Math.hypot(ship.x, ship.z) < 120 ? 'Saltwhistle Harbour' : zi.zone.name;
       this.warn.classList.toggle('hidden', !(r > 1 || s.hp < 0.25 || ship.atEdge));
-      this.warn.textContent = ship.atEdge ? 'THE EDGE OF THE CHARTS' : s.hp < 0.25 ? '⚠ HULL CRITICAL — RETURN TO HARBOUR' : '⚠ WAVES TOO BIG FOR THIS HULL';
+      const wt = ship.atEdge ? 'THE EDGE OF THE CHARTS' : s.hp < 0.25 ? 'HULL CRITICAL — RETURN TO HARBOUR' : 'WAVES TOO BIG FOR THIS HULL';
+      if (this._warn !== wt) { this._warn = wt; this.warn.innerHTML = ico('warn') + ' ' + wt; }
       // toolbar
       const T = this.tools;
       T.rod.classList.toggle('on', g.fishing.active);
       T.harpoon.classList.toggle('on', g.hunt.active); T.harpoon.classList.toggle('na', !st.harpoon);
       T.net.classList.toggle('on', g.nets.out); T.net.classList.toggle('na', !st.net);
       T.walk.classList.toggle('on', ship.pl.mode !== 'helm');
-      T.walk.lastChild.previousSibling.textContent = ship.pl.mode === 'helm' ? 'Walk' : 'Helm';
+      const wl = ship.pl.mode === 'helm' ? 'Walk' : 'Helm';
+      if (this._walk !== wl) { this._walk = wl; T.walk.querySelector('.lbl').textContent = wl; T.walk.querySelector('.ic').replaceWith(icon(wl === 'Walk' ? 'walk' : 'helm')); }
       const fb = T.net.querySelector('.fillbar');
       fb.classList.toggle('hidden', !g.nets.out);
       if (g.nets.out && st.net) fb.firstChild.style.width = (g.nets.fill / st.net.cap) * 100 + '%';
@@ -228,7 +249,7 @@ export class Hud {
 
     this._minigames();
     this.mapT -= dt;
-    if (this.mapT <= 0) { this.mapT = 0.12; this._minimap(); }
+    if (this.mapT <= 0) { this.mapT = 0.066; this._minimap(); }
   }
 
   setPrompt(html) {
@@ -242,37 +263,42 @@ export class Hud {
   _minigames() {
     const g = this.g, m = g.fishing.mg;
     this.mg.classList.toggle('hidden', !m);
+    const well = 'rgba(8,15,28,0.78)', rim = 'rgba(170,205,245,0.45)';
     if (m) {
-      const c = this.mgCanvas.getContext('2d'), W = 60, H = 150;
+      const c = this.mgCtx, W = 120, H = 300, top = 6, bot = H - 6, span = bot - top, tx = 4, tw = 62;
       c.clearRect(0, 0, W, H);
-      // track
-      c.fillStyle = '#0a1a2e'; c.fillRect(8, 4, 26, H - 8);
-      const grad = c.createLinearGradient(0, 4, 0, H); grad.addColorStop(0, '#2a78a8'); grad.addColorStop(1, '#0f3458');
-      c.fillStyle = grad; c.fillRect(10, 6, 22, H - 12);
-      const y = (v) => 6 + (1 - v) * (H - 12);
+      const y = (v) => top + (1 - v) * span;
+      // the water column
+      const water = c.createLinearGradient(0, top, 0, bot); water.addColorStop(0, '#3d98c8'); water.addColorStop(1, '#0d2c4c');
+      rr(c, tx, top, tw, span, 12); c.fillStyle = water; c.fill();
+      c.save(); c.clip();
+      c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 1;
+      for (let i = 1; i < 8; i++) { const yy = top + (span * i) / 8; c.beginPath(); c.moveTo(tx, yy); c.lineTo(tx + (i % 2 ? 7 : 13), yy); c.stroke(); }
       // catch zone
-      const zh = m.zone * (H - 12);
-      c.fillStyle = m.inZone ? 'rgba(120,255,140,0.75)' : 'rgba(230,240,255,0.45)';
-      c.fillRect(10, y(m.p) - zh / 2, 22, zh);
-      c.fillStyle = m.inZone ? '#dfffe0' : '#ffffff'; c.fillRect(10, Math.round(y(m.p) - zh / 2), 22, 2); c.fillRect(10, Math.round(y(m.p) + zh / 2) - 2, 22, 2);
-      // fish marker
-      const fy = Math.round(y(m.f));
-      c.fillStyle = m.frenzy > 0 ? '#ff5d5d' : cssHex(m.sp.colA);
-      c.fillRect(14, fy - 4, 12, 8); c.fillRect(26, fy - 2, 3, 4); c.fillRect(10, fy - 5, 4, 3); c.fillRect(10, fy + 2, 4, 3);
-      c.fillStyle = '#fff'; c.fillRect(23, fy - 3, 2, 2);
-      // progress
-      c.fillStyle = '#0a1a2e'; c.fillRect(38, 4, 8, H - 8);
-      c.fillStyle = m.progress > 0.75 ? '#6fe36a' : m.progress > 0.3 ? '#ffc94a' : '#ff5d5d';
-      const ph = clamp(m.progress, 0, 1) * (H - 12); c.fillRect(40, H - 6 - ph, 4, ph);
-      // line stress
-      c.fillStyle = '#0a1a2e'; c.fillRect(49, 4, 8, H - 8);
-      c.fillStyle = m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb52e' : '#7de8ff';
-      const sh = clamp(m.stress, 0, 1) * (H - 12); c.fillRect(51, H - 6 - sh, 4, sh);
-      if (m.flash) { c.fillStyle = m.flash > 0 ? `rgba(120,255,140,${m.flash * 0.4})` : `rgba(255,80,80,${-m.flash * 0.4})`; c.fillRect(0, 0, W, H); }
+      const zh = m.zone * span, zy = y(m.p) - zh / 2;
+      rr(c, tx + 4, zy, tw - 8, zh, 9);
+      c.fillStyle = m.inZone ? 'rgba(120,255,150,0.42)' : 'rgba(235,245,255,0.2)'; c.fill();
+      c.lineWidth = 2.5; c.strokeStyle = m.inZone ? '#baffc6' : 'rgba(255,255,255,0.9)'; c.stroke();
+      fishGlyph(c, tx + tw / 2, y(m.f), 40, m.frenzy > 0 ? '#ff5d5d' : cssHex(m.sp.colA));
+      if (m.flash) { c.fillStyle = m.flash > 0 ? `rgba(120,255,140,${m.flash * 0.4})` : `rgba(255,80,80,${-m.flash * 0.4})`; c.fillRect(tx, top, tw, span); }
+      c.restore();
+      rr(c, tx, top, tw, span, 12); c.lineWidth = 1.5; c.strokeStyle = rim; c.stroke();
+      // catch progress and line stress
+      const gauge = (x, v, col) => {
+        rr(c, x, top, 16, span, 8); c.fillStyle = well; c.fill();
+        c.save(); c.clip();
+        const gh = clamp(v, 0, 1) * span;
+        c.fillStyle = col; c.fillRect(x, bot - gh, 16, gh);
+        c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x + 3, bot - gh, 3, gh);
+        c.restore();
+        rr(c, x, top, 16, span, 8); c.lineWidth = 1; c.strokeStyle = rim; c.stroke();
+      };
+      gauge(76, m.progress, m.progress > 0.75 ? '#6fdc7a' : m.progress > 0.3 ? '#ffcf5c' : '#ff6464');
+      gauge(100, m.stress, m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb84a' : '#7de8ff');
       const r = RARITY[m.sp.rarity];
       this.mgName.innerHTML = m.known ? `<b class="${rarClass(m.sp.rarity)}">${m.sp.name}</b><br><span style="color:var(--dim)">${r.name}</span>` : `<b class="${rarClass(m.sp.rarity)}">???</b><br><span style="color:var(--dim)">Something ${['small', 'lively', 'strong', 'powerful', 'enormous', 'impossible'][m.sp.rarity]}…</span>`;
-      this.mgQte.innerHTML = m.qte ? `<kbd>${m.qte.key}</kbd><div class="bar" style="height:8px;min-width:0;margin-top:6px"><i style="width:${(m.qte.t / m.qte.max) * 100}%;background:var(--warn)"></i></div>` : '';
-      this.mgInfo.innerHTML = `Hold <kbd>SPACE</kbd> to lift<br><span style="color:#6fe36a">▮</span> catch &nbsp;<span style="color:#7de8ff">▮</span> line stress${m.ratio > 1 ? '<br><b style="color:var(--bad)">Too heavy for your line!</b>' : ''}`;
+      this.mgQte.innerHTML = m.qte ? `<kbd>${m.qte.key}</kbd><div class="bar" style="height:8px;min-width:0;margin-top:8px"><i style="width:${(m.qte.t / m.qte.max) * 100}%;background:var(--warn)"></i></div>` : '';
+      this.mgInfo.innerHTML = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:#6fdc7a"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>line stress${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : ''}`;
     }
     // horizontal overlay: harpoon fight / net haul / charge meters
     const f = g.hunt.fight, n = g.nets.mg;
@@ -280,28 +306,41 @@ export class Hud {
     const showH = !!f || !!n || charge >= 0;
     this.mgh.classList.toggle('hidden', !showH);
     if (!showH) return;
-    const c = this.mghCanvas.getContext('2d'), W = 210, H = 26;
+    const c = this.mghCtx, W = 420, H = 52;
     c.clearRect(0, 0, W, H);
-    c.fillStyle = '#0a1a2e'; c.fillRect(0, 0, W, H);
+    // a rounded track, filled from the left to v (0..1)
+    const bar = (y, hh, v, col) => {
+      rr(c, 0.5, y, W - 1, hh, hh / 2); c.fillStyle = well; c.fill();
+      c.save(); c.clip();
+      const w = (W - 1) * clamp(v, 0, 1);
+      c.fillStyle = col; c.fillRect(0, y, w, hh);
+      c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(0, y + 3, w, Math.max(2, hh * 0.18));
+      c.restore();
+    };
+    const edge = (y, hh) => { rr(c, 0.5, y, W - 1, hh, hh / 2); c.lineWidth = 1; c.strokeStyle = rim; c.stroke(); };
     if (f) {
-      // tension (top) and distance (bottom)
-      const tcol = f.tension > 0.8 ? '#ff3030' : f.tension > 0.55 ? '#ffb52e' : '#6fe36a';
-      c.fillStyle = tcol; c.fillRect(2, 2, (W - 4) * clamp(f.tension, 0, 1), 10);
-      c.fillStyle = '#fff'; c.fillRect(2 + (W - 4) * 0.8, 1, 1, 12);
+      // rope tension on top, distance to the boat below
+      bar(2, 20, f.tension, f.tension > 0.8 ? '#ff3b3b' : f.tension > 0.55 ? '#ffb84a' : '#6fdc7a');
+      c.fillStyle = '#fff'; c.fillRect(W * 0.8 - 1, 2, 2, 20);
+      edge(2, 20);
       const k = clamp(1 - (f.dist - 3) / (f.maxDist - 3), 0, 1);
-      c.fillStyle = '#17405f'; c.fillRect(2, 15, W - 4, 9);
-      c.fillStyle = '#4fb4ff'; c.fillRect(2, 15, (W - 4) * k, 9);
-      c.fillStyle = f.thrash ? '#ff5d5d' : cssHex(f.c.sp.colA); c.fillRect(Math.round(2 + (W - 4) * k) - 3, 14, 6, 11);
+      bar(30, 20, k, '#4fb4ff'); edge(30, 20);
+      fishGlyph(c, clamp(W * k, 18, W - 18), 40, 34, f.thrash ? '#ff5d5d' : cssHex(f.c.sp.colA));
       this.mghT.innerHTML = f.thrash ? '<span style="color:var(--bad)">IT\'S THRASHING — EASE OFF!</span>' : '<span style="color:var(--good)">IT\'S TIRING — HOLD SPACE TO REEL!</span>';
       this.mghS.innerHTML = `${f.known ? `<b class="${rarClass(f.c.sp.rarity)}">${f.c.sp.name}</b>` : `<b class="${rarClass(f.c.sp.rarity)}">Unknown ${f.c.hostile ? 'monster' : 'creature'}</b>`} · rope tension (top) · distance (bottom)`;
     } else if (n) {
-      c.fillStyle = '#2f8f4a'; c.fillRect(2 + (W - 4) * (n.zoneC - n.zoneW / 2), 2, (W - 4) * n.zoneW, H - 4);
-      c.fillStyle = '#fff'; c.fillRect(Math.round(2 + (W - 4) * n.pos) - 1, 0, 3, H);
+      bar(6, 40, 0, '#000');
+      c.save(); rr(c, 0.5, 6, W - 1, 40, 20); c.clip();
+      rr(c, W * (n.zoneC - n.zoneW / 2), 6, W * n.zoneW, 40, 8); c.fillStyle = '#3aa858'; c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.2)'; c.fillRect(W * (n.zoneC - n.zoneW / 2), 10, W * n.zoneW, 6);
       if (n.flash) { c.fillStyle = n.flash > 0 ? `rgba(120,255,140,${n.flash * 0.5})` : `rgba(255,80,80,${-n.flash * 0.5})`; c.fillRect(0, 0, W, H); }
+      c.restore();
+      edge(6, 40);
+      rr(c, clamp(W * n.pos, 4, W - 4) - 3, 1, 6, 50, 3); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'rgba(6,13,24,0.8)'; c.stroke();
       this.mghT.textContent = `WINCH THE NET — press SPACE in the green (${n.round + 1}/3)`;
-      this.mghS.textContent = n.results.map((r) => (r ? '✔' : '✘')).join(' ');
+      this.mghS.innerHTML = n.results.map((r) => ico(r ? 'check' : 'close', r ? 'ok' : 'no')).join(' ');
     } else {
-      c.fillStyle = charge > 0.9 ? '#6fe36a' : '#ffc94a'; c.fillRect(2, 2, (W - 4) * charge, H - 4);
+      bar(12, 28, charge, charge > 0.9 ? '#6fdc7a' : '#ffcf5c'); edge(12, 28);
       this.mghT.textContent = g.hunt.state === 'charge' ? 'HARPOON POWER — release to fire' : 'CAST POWER — release to cast';
       this.mghS.textContent = '';
     }
@@ -309,44 +348,89 @@ export class Hud {
 
   // ---- minimap ------------------------------------------------------------------------
   _minimap() {
-    const g = this.g, ship = g.ship, c = this.mapCanvas.getContext('2d'), S = 84, st = ship.stats;
+    const g = this.g, ship = g.ship, c = this.mapCtx, S = MAP, C = S / 2, st = ship.stats;
     const range = clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
-    const k = S / 2 / range;
+    const k = C / range;
     // isometric-aligned: rotate world by 45deg so the map matches the screen
-    const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [S / 2 + (dx - dz) * 0.7071 * k, S / 2 + (dx + dz) * 0.7071 * k]; };
+    const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [C + (dx - dz) * 0.7071 * k, C + (dx + dz) * 0.7071 * k]; };
+    const now = performance.now(), blink = Math.floor(now / 300) % 2, pulse = (now % 1400) / 1400;
     const zi = g.world.info;
+    c.clearRect(0, 0, S, S);
     c.fillStyle = '#' + zi.zone.pal.mid.getHexString(); c.fillRect(0, 0, S, S);
+    const vg = c.createRadialGradient(C, C, S * 0.2, C, C, S * 0.75); vg.addColorStop(0, 'rgba(255,255,255,0.08)'); vg.addColorStop(1, 'rgba(4,10,22,0.42)');
+    c.fillStyle = vg; c.fillRect(0, 0, S, S);
     // zone borders
-    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 1;
     const [ox, oy] = P(0, 0);
-    for (let i = 2; i <= 9; i++) { const rr = ZONES[i].r0 * k; if (Math.abs(Math.hypot(ox - S / 2, oy - S / 2) - rr) < S) { c.beginPath(); c.arc(ox, oy, rr, 0, 7); c.stroke(); } }
-    // land + rocks
-    for (const col of g.world.colliders) { const [x, y] = P(col.x, col.z); if (x < -9 || y < -9 || x > S + 9 || y > S + 9) continue; c.fillStyle = col.ice ? '#eaf6fb' : col.r > 5 ? '#d9c98a' : '#6a7078'; const r = Math.max(1, col.r * k); c.fillRect(Math.round(x - r), Math.round(y - r), Math.ceil(r * 2), Math.ceil(r * 2)); }
+    c.strokeStyle = 'rgba(255,255,255,0.32)'; c.lineWidth = 1; c.setLineDash([5, 4]);
+    for (let i = 2; i <= 9; i++) { const rad = ZONES[i].r0 * k; if (Math.abs(Math.hypot(ox - C, oy - C) - rad) < S) { c.beginPath(); c.arc(ox, oy, rad, 0, 6.2832); c.stroke(); } }
+    c.setLineDash([]);
+    // how far the sonar reaches
+    if (st.sonar > 0 && st.sonar < range * 1.3) { c.strokeStyle = 'rgba(125,255,234,0.28)'; c.beginPath(); c.arc(C, C, st.sonar * k, 0, 6.2832); c.stroke(); }
+    // land and rocks: a darker shoreline first, then the ground on top
+    const near = [];
+    for (const col of g.world.colliders) { const [x, y] = P(col.x, col.z), r = Math.max(1.6, col.r * k); if (x < -r - 2 || y < -r - 2 || x > S + r + 2 || y > S + r + 2) continue; near.push([x, y, r, col.ice ? 2 : col.r > 5 ? 1 : 0]); }
+    for (const [x, y, r, t] of near) disc(c, x, y, r + 1.3, ['#3c424b', '#8d7b45', '#9fc3d6'][t]);
+    for (const [x, y, r, t] of near) disc(c, x, y, r, ['#7d848e', '#e3d394', '#f1f9fd'][t]);
     // hotspots & creatures within sonar range
-    const blink = Math.floor(performance.now() / 300) % 2;
     if (st.sonar > 0) {
-      for (const hs of g.world.hotspots) { if (Math.hypot(hs.x - ship.x, hs.z - ship.z) > st.sonar) continue; const [x, y] = P(hs.x, hs.z); c.fillStyle = hs.gold ? '#ffd76a' : '#7dffea'; c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3); if (blink) { c.fillStyle = '#fff'; c.fillRect(Math.round(x), Math.round(y), 1, 1); } }
-      for (const cr of g.hunt.creatures) { if (Math.hypot(cr.x - ship.x, cr.z - ship.z) > st.sonar) continue; const [x, y] = P(cr.x, cr.z); c.fillStyle = cr.hostile ? (blink ? '#ff3030' : '#8f1f1f') : '#ffb52e'; c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4); }
+      for (const hs of g.world.hotspots) {
+        if (Math.hypot(hs.x - ship.x, hs.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(hs.x, hs.z), col = hs.gold ? '#ffd76a' : '#7dffea';
+        c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 3 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        disc(c, x, y, 3, col);
+      }
+      for (const cr of g.hunt.creatures) {
+        if (Math.hypot(cr.x - ship.x, cr.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(cr.x, cr.z);
+        disc(c, x, y, 5, 'rgba(6,13,24,0.8)'); disc(c, x, y, 3.8, cr.hostile ? (blink ? '#ff4040' : '#a52323') : '#ffb84a');
+      }
     }
-    if (st.sonar >= 250) for (const pk of g.sea.packets) { const [x, y] = P(pk.x, pk.z); const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
-    // harbour pointer
+    if (st.sonar >= 250) {
+      c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5; c.lineCap = 'round';
+      for (const pk of g.sea.packets) { const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
+    }
+    // the harbour: a gold marker, or a pointer on the rim when it is off the map
     const hd = Math.hypot(ship.x, ship.z);
-    if (hd > range * 0.9) { const a = Math.atan2(oy - S / 2, ox - S / 2); c.fillStyle = '#ffc94a'; const ex = S / 2 + Math.cos(a) * (S / 2 - 5), ey = S / 2 + Math.sin(a) * (S / 2 - 5); c.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 5, 5); c.fillStyle = '#0d1626'; c.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 3, 3); c.fillStyle = '#ffc94a'; c.fillRect(Math.round(ex), Math.round(ey), 1, 1); }
-    else { c.fillStyle = '#ffc94a'; c.fillRect(Math.round(ox) - 2, Math.round(oy) - 2, 5, 5); }
-    // friends: a dot on the map, or an arrow on the rim when they are far off
+    const pointer = (x, y, ang, size, fill) => {
+      c.save(); c.translate(x, y); c.rotate(ang);
+      c.beginPath(); c.moveTo(size, 0); c.lineTo(-size * 0.75, -size * 0.72); c.lineTo(-size * 0.35, 0); c.lineTo(-size * 0.75, size * 0.72); c.closePath();
+      c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
+      c.restore();
+    };
+    if (hd > range * 0.9) { const a = Math.atan2(oy - C, ox - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
+    else { disc(c, ox, oy, 6, 'rgba(6,13,24,0.85)'); disc(c, ox, oy, 4.6, '#ffcf5c'); disc(c, ox, oy, 1.7, '#3a2a06'); }
+    // friends: a dot on the map, or pinned to the rim when they are far off
     if (g.coop?.active) for (const pl of g.coop.players.values()) {
       const gh = pl.ghost; if (!gh.st) continue;
       let [x, y] = P(gh.x, gh.z);
-      const ddx = x - S / 2, ddy = y - S / 2, dd = Math.hypot(ddx, ddy);
-      if (dd > S / 2 - 4) { x = S / 2 + (ddx / dd) * (S / 2 - 4); y = S / 2 + (ddy / dd) * (S / 2 - 4); }
-      c.fillStyle = '#0a1a2e'; c.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
-      c.fillStyle = '#' + gh.color.toString(16).padStart(6, '0'); c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+      const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
+      if (dd > C - 8) { x = C + (ddx / dd) * (C - 8); y = C + (ddy / dd) * (C - 8); }
+      disc(c, x, y, 5.5, 'rgba(6,13,24,0.9)'); disc(c, x, y, 4.2, '#' + gh.color.toString(16).padStart(6, '0'));
     }
-    // boat
+    // your boat, pointing the way she is heading
     const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
-    const dx = (fx - fz) * 0.7071, dy = (fx + fz) * 0.7071;
-    c.fillStyle = '#fff'; c.fillRect(S / 2 - 1, S / 2 - 1, 3, 3);
-    c.fillStyle = '#ff5d5d'; c.fillRect(Math.round(S / 2 + dx * 3), Math.round(S / 2 + dy * 3), 2, 2);
-    if (hd > 150) { c.fillStyle = 'rgba(13,22,38,0.7)'; c.fillRect(0, S - 9, S, 9); c.fillStyle = '#ffc94a'; c.font = '8px Silk, monospace'; c.fillText(`⌂ ${Math.round(hd)}m`, 2, S - 2); }
+    pointer(C, C, Math.atan2((fx + fz) * 0.7071, (fx - fz) * 0.7071), 7.5, '#ffffff');
+    if (hd > 150) {
+      const txt = `Harbour ${hd < 1000 ? Math.round(hd / 5) * 5 + ' m' : (hd / 1000).toFixed(1) + ' km'}`;
+      c.font = '800 11px Nunito, sans-serif'; c.textBaseline = 'middle';
+      const tw = c.measureText(txt).width + 14;
+      rr(c, 5, S - 23, tw, 18, 9); c.fillStyle = 'rgba(8,15,28,0.78)'; c.fill();
+      c.fillStyle = '#ffcf5c'; c.fillText(txt, 12, S - 13.5);
+    }
   }
+}
+
+// A little fish for the meters: nose to the right, tail to the left.
+function fishGlyph(c, x, y, len, col) {
+  const L = len / 2, t = len * 0.27;
+  c.save(); c.translate(x, y);
+  c.beginPath();
+  c.moveTo(L, 0);
+  c.quadraticCurveTo(L * 0.25, -t * 1.3, -L * 0.55, -t * 0.25);
+  c.lineTo(-L, -t * 0.95); c.lineTo(-L * 0.8, 0); c.lineTo(-L, t * 0.95); c.lineTo(-L * 0.55, t * 0.25);
+  c.quadraticCurveTo(L * 0.25, t * 1.3, L, 0);
+  c.closePath();
+  c.fillStyle = col; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.8)'; c.stroke();
+  disc(c, L * 0.5, -t * 0.2, 2.2, '#fff'); disc(c, L * 0.56, -t * 0.2, 1.1, '#0a1322');
+  c.restore();
 }

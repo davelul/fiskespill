@@ -1,5 +1,6 @@
-// Renders little pixel portraits of fish (and ships) with a second, tiny WebGL
-// renderer and caches them as data URLs for the HTML UI.
+// Renders portraits of fish (and ships) with a second WebGL renderer and caches
+// them as data URLs for the HTML UI. They are drawn several times larger than
+// they are shown, and antialiased, so they stay sharp on any screen.
 
 import * as THREE from 'three';
 import { buildFish } from '../models/fishmodel.js';
@@ -14,7 +15,7 @@ const cache = new Map();
 
 function setup() {
   const canvas = document.createElement('canvas');
-  renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
+  renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setClearColor(0x000000, 0);
   scene = new THREE.Scene();
@@ -54,7 +55,7 @@ export function fishThumb(id, big = false) {
   const ud = m.userData;
   const tall = Math.max(ud.height ?? 0.4, (ud.width ?? 0.3) * 0.8);
   const span = Math.max(0.72, tall * 1.5);
-  const url = shoot(m, big ? 192 : 80, big ? 128 : 54, span, [0.15, 0.42, 1]);
+  const url = shoot(m, big ? 1152 : 360, big ? 768 : 243, span, [0.15, 0.42, 1]);
   cache.set(key, url);
   return url;
 }
@@ -64,7 +65,7 @@ export function shipThumb(id, up = {}) {
   if (cache.has(key)) return cache.get(key);
   const ship = SHIP_BY_ID[id];
   const b = buildBoat(ship, up);
-  const url = shoot(b.group, 200, 130, ship.L * 0.82 + 2.5, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
+  const url = shoot(b.group, 800, 520, ship.L * 0.82 + 2.5, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
   cache.set(key, url);
   return url;
 }

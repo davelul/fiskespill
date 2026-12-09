@@ -21,7 +21,7 @@ function track(id, name, icon, blurb, mult, tiers) {
 }
 
 export const UPGRADES = [
-  track('rod', 'Fishing Rod', '🎣', 'Control when reeling, casting range and how tough a fish you can fight.', 1.2, [
+  track('rod', 'Fishing Rod', 'rod', 'Control when reeling, casting range and how tough a fish you can fight.', 1.2, [
     { name: 'Bamboo Pole', desc: 'A stick with ambitions.', power: 1, cast: 9, window: 0.75, col: 0xc9a35a },
     { name: 'Willow Rod', desc: 'Whippy and forgiving.', power: 2, cast: 11, window: 0.8, col: 0x8c6a3c },
     { name: 'Fiberglass Rod', desc: 'Bends without complaining.', power: 3, cast: 13, window: 0.85, col: 0xe9e3cf },
@@ -33,7 +33,7 @@ export const UPGRADES = [
     { name: 'Abyssal Rod', desc: 'Reaches where light gives up.', power: 9, cast: 25, window: 1.15, col: 0x7d3cff },
     { name: "Tidemother's Whisper", desc: 'The sea itself seems to help.', power: 10.5, cast: 28, window: 1.25, col: 0xffd76a, econ: 9, pm: 3 },
   ]),
-  track('line', 'Line & Reel', '🧵', 'Line strength. Heavier fish stress weak line until it snaps.', 0.8, [
+  track('line', 'Line & Reel', 'spool', 'Line strength. Heavier fish stress weak line until it snaps.', 0.8, [
     { name: 'Cotton Twine', desc: 'Mostly knots.', kg: 3, col: 0xe8e2cf },
     { name: 'Mono Line', desc: 'Clear and dependable.', kg: 9, col: 0xdff3ff },
     { name: 'Braided Line', desc: 'Thin, strong, zero stretch.', kg: 24, col: 0x9fd36a },
@@ -44,7 +44,7 @@ export const UPGRADES = [
     { name: 'Frostsilk', desc: 'Spun from something under the ice.', kg: 2200, col: 0xaef6ff },
     { name: 'Starlight Thread', desc: 'Does not seem to have an end.', kg: 6000, col: 0xff9df5 },
   ]),
-  track('lure', 'Bait & Lures', '🪱', 'Faster bites and better odds of rare fish.', 0.7, [
+  track('lure', 'Bait & Lures', 'lure', 'Faster bites and better odds of rare fish.', 0.7, [
     { name: 'Bread Ball', desc: 'Fish are not picky. Yet.', luck: 0, bite: 1, col: 0xe8d9a8 },
     { name: 'Wriggly Worm', desc: 'A classic for a reason.', luck: 0.1, bite: 1.1, col: 0xd9777a },
     { name: 'Silver Spinner', desc: 'Flash and flutter.', luck: 0.2, bite: 1.2, col: 0xdfe6ea },
@@ -55,7 +55,7 @@ export const UPGRADES = [
     { name: 'Abyss Lantern', desc: 'Something down there wants it.', luck: 0.92, bite: 1.7, col: 0xb56bff },
     { name: "Siren's Pearl", desc: 'Legends rise for this.', luck: 1.15, bite: 1.85, col: 0xfff0fa },
   ]),
-  track('harpoon', 'Harpoon', '🔱', 'Hunt big game and fight off monsters. Aim with the mouse.', 1.3, [
+  track('harpoon', 'Harpoon', 'harpoon', 'Hunt big game and fight off monsters. Aim with the mouse.', 1.3, [
     { name: 'No Harpoon', desc: '' },
     { name: 'Hand Harpoon', desc: 'A spear, a rope and optimism.', ship: 2, power: 2.5, range: 15, reload: 2.6 },
     { name: 'Crossbow Harpoon', desc: 'Swivel-mounted and surprisingly accurate.', ship: 3, power: 3.6, range: 19, reload: 2.3 },
@@ -65,7 +65,7 @@ export const UPGRADES = [
     { name: 'Tesla Lance', desc: 'Delivers a stunning argument.', ship: 7, power: 8.4, range: 36, reload: 1.4 },
     { name: 'Leviathan Piercer', desc: 'Forged for one purpose.', ship: 8, power: 10, range: 42, reload: 1.2 },
   ]),
-  track('net', 'Nets', '🕸️', 'Trawl behind the boat for a steady stream of small fish.', 1.5, [
+  track('net', 'Nets', 'net', 'Trawl behind the boat for a steady stream of small fish.', 1.5, [
     { name: 'No Net', desc: '' },
     { name: 'Hand Trawl', desc: 'A small net on two sticks.', ship: 1, cap: 5, rate: 1, luck: 0 },
     { name: 'Shrimp Trawl', desc: 'Fine mesh for the little ones.', ship: 2, cap: 8, rate: 1.25, luck: 0.05 },
@@ -75,7 +75,7 @@ export const UPGRADES = [
     { name: 'Deep Trawl', desc: 'Kilometres of cable.', ship: 6, cap: 27, rate: 2.8, luck: 0.3 },
     { name: 'Abyssal Dredge', desc: 'Scrapes the floor of the world.', ship: 8, cap: 34, rate: 3.4, luck: 0.4 },
   ]),
-  track('armor', 'Hull Plating', '🛡️', 'More hull strength, less damage from rocks, teeth and tentacles.', 1.1, [
+  track('armor', 'Hull Plating', 'shield', 'More hull strength, less damage from rocks, teeth and tentacles.', 1.1, [
     { name: 'Bare Hull', desc: '' },
     { name: 'Tarred Planks', desc: 'Sticky, smelly, watertight-ish.', ship: 1, hp: 1.2, guard: 0.06 },
     { name: 'Copper Sheathing', desc: 'Keeps worms and small teeth out.', ship: 2, hp: 1.4, guard: 0.13 },
@@ -86,7 +86,7 @@ export const UPGRADES = [
     { name: 'Abyssal Alloy', desc: 'Dark metal with glowing seams.', ship: 7, hp: 3.0, guard: 0.55 },
     { name: 'Leviathan Scale', desc: 'Wear the monster to beat the monster.', ship: 8, hp: 3.6, guard: 0.66 },
   ]),
-  track('keel', 'Stabilisers', '🌊', 'Raises the wave height your boat can take without damage.', 1.0, [
+  track('keel', 'Stabilisers', 'keel', 'Raises the wave height your boat can take without damage.', 1.0, [
     { name: 'None', desc: '' },
     { name: 'Ballast Stones', desc: 'Heavy rocks, low down.', ship: 1, wave: 1.12 },
     { name: 'Bilge Keels', desc: 'Fins along the hull to stop the roll.', ship: 2, wave: 1.24 },
@@ -95,7 +95,7 @@ export const UPGRADES = [
     { name: 'Gyro Stabiliser', desc: 'A spinning heart of steel.', ship: 6, wave: 1.66 },
     { name: 'Stormrider Foils', desc: 'Slices through anything.', ship: 8, wave: 1.85 },
   ]),
-  track('engine', 'Propulsion', '⚙️', 'Top speed and acceleration.', 1.4, [
+  track('engine', 'Propulsion', 'gear', 'Top speed and acceleration.', 1.4, [
     { name: 'Oars', desc: 'Powered by breakfast.', speed: 1, type: 0 },
     { name: 'Putter Outboard', desc: 'Two strokes, one cylinder, zero shame.', ship: 1, speed: 1.1, type: 1 },
     { name: 'Twin Outboards', desc: 'Twice the putter.', ship: 2, speed: 1.18, type: 1 },
@@ -106,7 +106,7 @@ export const UPGRADES = [
     { name: 'Hydrojet Drive', desc: 'No propeller. Just fury.', ship: 7, speed: 1.5, type: 3 },
     { name: 'Tidal Core', desc: 'Runs on the sea itself.', ship: 8, speed: 1.58, type: 3 },
   ]),
-  track('hold', 'Fish Hold', '📦', 'How much catch you can carry home.', 1.0, [
+  track('hold', 'Fish Hold', 'crate', 'How much catch you can carry home.', 1.0, [
     { name: 'Bucket', desc: 'It is a bucket.', cap: 1 },
     { name: 'Wicker Baskets', desc: 'Breathable. Smellable.', ship: 1, cap: 1.2 },
     { name: 'Fish Crates', desc: 'Stackable.', ship: 2, cap: 1.4 },
@@ -115,7 +115,7 @@ export const UPGRADES = [
     { name: 'Blast Freezer', desc: 'Frozen solid in minutes.', ship: 6, cap: 2.0 },
     { name: 'Cryo Vault', desc: 'Stores monsters. Probably safely.', ship: 8, cap: 2.25 },
   ]),
-  track('lights', 'Lights', '💡', 'See further at night and in fog; night fish bite more often.', 0.6, [
+  track('lights', 'Lights', 'bulb', 'See further at night and in fog; night fish bite more often.', 0.6, [
     { name: 'No Lights', desc: '', glow: 0, night: 1 },
     { name: 'Oil Lantern', desc: 'A warm little glow.', ship: 1, glow: 9, night: 1.15 },
     { name: 'Deck Lamps', desc: 'A string of bulbs along the cabin.', ship: 2, glow: 14, night: 1.3 },
@@ -123,7 +123,7 @@ export const UPGRADES = [
     { name: 'Floodlight Array', desc: 'Turns night into a car park.', ship: 5, glow: 28, night: 1.6 },
     { name: 'Arc Beacon', desc: 'Fish come to see what the fuss is.', ship: 7, glow: 38, night: 1.8 },
   ]),
-  track('sonar', 'Sonar & Radar', '📡', 'Reveals fishing hotspots and lurking monsters on the minimap.', 0.9, [
+  track('sonar', 'Sonar & Radar', 'radar', 'Reveals fishing hotspots and lurking monsters on the minimap.', 0.9, [
     { name: 'None', desc: '', range: 0 },
     { name: 'Lead Line', desc: 'A weight on a string. It works.', ship: 1, range: 70 },
     { name: 'Fishfinder', desc: 'Beeps when there are fish. Or weeds.', ship: 2, range: 120 },

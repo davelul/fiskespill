@@ -19,6 +19,7 @@ import { audio } from './audio/audio.js';
 import { bus } from './game/bus.js';
 import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
+import { ico } from './ui/icons.js';
 import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, fmtMoney } from './util.js';
@@ -62,8 +63,13 @@ class Game {
 
     this._cands = [];
 
-    // the HTML UI is authored for ~720p; scale it up on bigger screens
-    const fitUi = () => { const z = clamp(innerHeight / 800, 1, 2.4); document.getElementById('ui').style.zoom = z; this.hud.uiScale = z; };
+    // the HTML UI is authored for ~800 px of height; scale it with the screen
+    // (--sw / --sh give the stylesheet the screen size in the UI's own, zoomed units)
+    const fitUi = () => {
+      const z = clamp(innerHeight / 800, 0.7, 2.4), ui = document.getElementById('ui');
+      ui.style.zoom = z; this.hud.uiScale = z;
+      ui.style.setProperty('--sw', innerWidth / z + 'px'); ui.style.setProperty('--sh', innerHeight / z + 'px');
+    };
     fitUi(); addEventListener('resize', fitUi);
     this._input();
     this._events();
@@ -129,7 +135,7 @@ class Game {
       this.hurt = Math.min(0.75, this.hurt + (kind === 'strain' ? 0.012 : 0.2 + amount / this.ship.stats.hpMax * 2.5));
       if (amount >= 1) this.hud.floatAtShip('-' + Math.round(amount), '#ff5d5d');
       if (kind !== 'strain' && s().settings.shake) this.gfx.addShake(0.35);
-      if (s().hp < 0.3 && !this._critWarned) { this._critWarned = true; audio.play('warning'); this.hud.showHint('⚠ The hull is failing! Get back to harbour — <b>E</b> at the dock to repair.', 6); }
+      if (s().hp < 0.3 && !this._critWarned) { this._critWarned = true; audio.play('warning'); this.hud.showHint(ico('warn') + ' The hull is failing! Get back to harbour — <b>E</b> at the dock to repair.', 6); }
     };
     this.ship.onSink = (kind) => this._sink(kind);
     this.weather.onBolt = (near) => {
@@ -141,14 +147,14 @@ class Game {
     bus.on('catch', (c) => {
       const st = s();
       if (c.method === 'harpoon' && c.sp.hostile) st.stats.monsters++;
-      if (!st.flags.firstCatch && c.ok) { st.flags.firstCatch = true; this._later(4.5, () => this.hud.showHint('Fish go in the hold 📦. Sail back to the harbour dock and press <b>E</b> to sell.', 7)); }
+      if (!st.flags.firstCatch && c.ok) { st.flags.firstCatch = true; this._later(4.5, () => this.hud.showHint('Fish go in the hold. Sail back to the harbour dock and press <b>E</b> to sell.', 7)); }
       if (!c.ok) this._later(1.5, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5));
       this.saveT = Math.min(this.saveT, 2);
     });
     bus.on('lineSnap', () => { s().stats.snapped++; this.hud.floatAtShip('SNAP!', '#ff5d5d'); if (s().settings.shake) this.gfx.addShake(0.3); });
     bus.on('monster', (c) => {
       const known = s().journal[c.sp.id] || s().seen[c.sp.id];
-      this.hud.showBanner('⚠ DANGER ⚠', known ? c.sp.name : 'Something is hunting you', this.ship.stats.harpoon ? 'Fight it off with the harpoon — or run.' : 'You have no harpoon. Run!', 4);
+      this.hud.showBanner('DANGER', known ? c.sp.name : 'Something is hunting you', this.ship.stats.harpoon ? 'Fight it off with the harpoon — or run.' : 'You have no harpoon. Run!', 4);
     });
     bus.on('monsterCharge', () => { if (s().settings.shake) this.gfx.addShake(0.15); });
     bus.on('netHaul', (r) => { if (r.full) this._later(1, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5)); });
@@ -184,12 +190,12 @@ class Game {
   // Co-op entry points (also used by the pause menu).
   async hostCrew() {
     const code = await this.coop.host(this.netKind);
-    this.hud.toast(`⚓ Crew code <b>${code}</b> — share it with your friends`, 8);
+    this.hud.toast(`${ico('crew')} Crew code <b>${code}</b> — share it with your friends`, 8);
     return code;
   }
   async joinCrew(code) {
-    try { await this.coop.join(code, this.netKind); this.hud.toast('⚓ You joined the crew. Press <kbd>ENTER</kbd> to chat.', 6); return true; }
-    catch (e) { this.hud.toast(`⚓ ${e.message}`, 7); throw e; }
+    try { await this.coop.join(code, this.netKind); this.hud.toast(ico('crew') + ' You joined the crew. Press <kbd>ENTER</kbd> to chat.', 6); return true; }
+    catch (e) { this.hud.toast(`${ico('warn')} ${e.message}`, 7); throw e; }
   }
 
   _dock(silent = false) {
@@ -219,7 +225,7 @@ class Game {
     this.ship.stats = this.ship.stats; // (rebuilt by onBoatChanged when needed)
     this.zoneId = this.world.info.zone.id;
     if (!first && !G.s.flags.tSail) { G.s.flags.tSail = true; this.hud.showHint('Fish further out are worth more — but mind the sea state in the top-left corner.', 7); }
-    if (G.s.hp < 0.35) this.hud.showHint('⚠ Your hull is badly damaged. The shipyard can patch it up.', 6);
+    if (G.s.hp < 0.35) this.hud.showHint(ico('warn') + ' Your hull is badly damaged. The shipyard can patch it up.', 6);
   }
 
   _storePos() { G.s.pos = this.mode === 'sea' && !this.sinking ? { x: this.ship.x, z: this.ship.z, h: this.ship.heading } : null; }
@@ -268,7 +274,7 @@ class Game {
       saveGame();
     }, () => this.panels.renderHarbor());
   }
-  _newDay() { G.s.day++; if (this.mode === 'sea') this.hud.toast(`☀️ Day ${G.s.day} — new hotspots, new prices at the market`); }
+  _newDay() { G.s.day++; if (this.mode === 'sea') this.hud.toast(`${ico('dawn')} Day ${G.s.day} — new hotspots, new prices at the market`); }
 
   onBoatChanged(newShip = false) {
     this.ship.rebuild();
@@ -392,7 +398,7 @@ class Game {
         const pkx = ship.x - Math.sin(dir) * dist + Math.cos(dir) * side, pkz = ship.z - Math.cos(dir) * dist - Math.sin(dir) * side, pkl = Math.round(rand(40, 75));
         if (sea.spawnPacket(pkx, pkz, dir, big, 6 + big * 2, pkl, 8 + big * 2, 34)) {
           coop.packet(pkx, pkz, dir, big, 6 + big * 2, pkl, 8 + big * 2, 34);
-          if (ship.stats.sonar >= 250) { audio.play('warning', { volume: 0.5 }); this.hud.showHint('📡 Radar: a big breaker is coming in!', 3); }
+          if (ship.stats.sonar >= 250) { audio.play('warning', { volume: 0.5 }); this.hud.showHint(ico('radar') + ' Radar: a big breaker is coming in!', 3); }
         }
       }
     }
@@ -464,7 +470,7 @@ class Game {
       audio.play('unlock');
       refreshContracts();
     } else this.hud.showBanner(out ? 'ENTERING' : 'BACK IN', zone.name, '', 2.4);
-    if (out && zone.wave * 0.9 > this.ship.stats.wave) this._later(3, () => this.hud.showHint(`⚠ The swell out here is more than your ${this.ship.stats.ship.name} is built for.`, 6));
+    if (out && zone.wave * 0.9 > this.ship.stats.wave) this._later(3, () => this.hud.showHint(`${ico('warn')} The swell out here is more than your ${this.ship.stats.ship.name} is built for.`, 6));
     if (out && zone.danger >= 2 && !this.ship.stats.harpoon && !s.flags.tMonster) { s.flags.tMonster = true; this._later(7, () => this.hud.showHint('They say things with teeth live out here. A harpoon would be wise.', 6)); }
   }
 
@@ -544,7 +550,7 @@ class Game {
     else if (nearDock) p = '<kbd>E</kbd> Dock at Saltwhistle Harbour';
     else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
-    if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !nearDock) p = '📦 Hold full — sail home to sell';
+    if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !nearDock) p = ico('crate') + ' Hold full — sail home to sell';
     hud.setPrompt(p);
   }
 }

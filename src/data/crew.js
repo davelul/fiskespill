@@ -1,14 +1,14 @@
 // Crew you can hire at The Rusty Anchor. Each can be trained to level 5.
 
 export const CREW_ROLES = [
-  { id: 'deckhand', name: 'Deckhand', icon: '🧤', ship: 2, base: 600, desc: 'Hauls and resets the nets on their own. Nets fill faster.', perk: (l) => `Auto-hauls nets · +${l * 15}% net speed` },
-  { id: 'angler', name: 'Angler', icon: '🎣', ship: 2, base: 900, desc: 'Fishes off the rail whenever the boat is slow. Brings in catch by themselves.', perk: (l) => `A catch every ~${50 - l * 6}s · up to ${['Common', 'Uncommon', 'Uncommon', 'Rare', 'Rare', 'Epic'][l]}` },
-  { id: 'cook', name: 'Ship\'s Cook', icon: '🍲', ship: 3, base: 3000, desc: 'A fed crew is a fast crew. Fish also seem to like the smell.', perk: (l) => `+${l * 6}% to all crew effects · +${l * 4}% bite speed` },
-  { id: 'engineer', name: 'Engineer', icon: '🔧', ship: 3, base: 4500, desc: 'Squeezes extra knots out of the engine and patches the hull at sea.', perk: (l) => `+${l * 4}% speed · repairs ${(l * 0.25).toFixed(2)}% hull/s` },
-  { id: 'merchant', name: 'Fishmonger', icon: '⚖️', ship: 4, base: 12000, desc: 'Knows every buyer on the quay and exactly what they will pay.', perk: (l) => `+${l * 4}% sale prices` },
-  { id: 'harpooner', name: 'Harpooner', icon: '🔱', ship: 4, base: 16000, desc: 'Drives off anything that attacks the boat and steadies your aim.', perk: (l) => `Defends the hull · +${l * 8}% harpoon power` },
-  { id: 'navigator', name: 'Navigator', icon: '🧭', ship: 5, base: 55000, desc: 'Reads the swell. Takes waves on the bow so the hull suffers less.', perk: (l) => `-${l * 7}% wave damage · +${l * 10}% sonar range` },
-  { id: 'scientist', name: 'Naturalist', icon: '🔬', ship: 6, base: 210000, desc: 'Studies everything you land. Rare creatures turn up more often.', perk: (l) => `+${l * 6}% rare fish luck · reveals journal hints` },
+  { id: 'deckhand', name: 'Deckhand', icon: 'buoy', ship: 2, base: 600, desc: 'Hauls and resets the nets on their own. Nets fill faster.', perk: (l) => `Auto-hauls nets · +${l * 15}% net speed` },
+  { id: 'angler', name: 'Angler', icon: 'rod', ship: 2, base: 900, desc: 'Fishes off the rail whenever the boat is slow. Brings in catch by themselves.', perk: (l) => `A catch every ~${50 - l * 6}s · up to ${['Common', 'Uncommon', 'Uncommon', 'Rare', 'Rare', 'Epic'][l]}` },
+  { id: 'cook', name: 'Ship\'s Cook', icon: 'pot', ship: 3, base: 3000, desc: 'A fed crew is a fast crew. Fish also seem to like the smell.', perk: (l) => `+${l * 6}% to all crew effects · +${l * 4}% bite speed` },
+  { id: 'engineer', name: 'Engineer', icon: 'wrench', ship: 3, base: 4500, desc: 'Squeezes extra knots out of the engine and patches the hull at sea.', perk: (l) => `+${l * 4}% speed · repairs ${(l * 0.25).toFixed(2)}% hull/s` },
+  { id: 'merchant', name: 'Fishmonger', icon: 'scale', ship: 4, base: 12000, desc: 'Knows every buyer on the quay and exactly what they will pay.', perk: (l) => `+${l * 4}% sale prices` },
+  { id: 'harpooner', name: 'Harpooner', icon: 'harpoon', ship: 4, base: 16000, desc: 'Drives off anything that attacks the boat and steadies your aim.', perk: (l) => `Defends the hull · +${l * 8}% harpoon power` },
+  { id: 'navigator', name: 'Navigator', icon: 'compass', ship: 5, base: 55000, desc: 'Reads the swell. Takes waves on the bow so the hull suffers less.', perk: (l) => `-${l * 7}% wave damage · +${l * 10}% sonar range` },
+  { id: 'scientist', name: 'Naturalist', icon: 'flask', ship: 6, base: 210000, desc: 'Studies everything you land. Rare creatures turn up more often.', perk: (l) => `+${l * 6}% rare fish luck · reveals journal hints` },
 ];
 export const CREW_BY_ID = Object.fromEntries(CREW_ROLES.map((c) => [c.id, c]));
 export const MAX_CREW_LEVEL = 5;

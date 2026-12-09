@@ -8,12 +8,12 @@ import { setNightLevel, WORLD_U } from '../render/materials.js';
 
 export const WEATHER_TYPES = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'];
 export const WEATHER_INFO = {
-  clear: { name: 'Clear', icon: '☀️', wave: 0.75, wind: 0.22, fog: 0, rain: 0, snow: 0, cloud: 0.08, rays: 0.12, bolt: 0, dim: 1 },
-  cloudy: { name: 'Sun & Cloud', icon: '⛅', wave: 1.0, wind: 0.42, fog: 0, rain: 0, snow: 0, cloud: 0.8, rays: 0.6, bolt: 0, dim: 0.93 },
-  fog: { name: 'Fog', icon: '🌫️', wave: 0.6, wind: 0.08, fog: 0.8, rain: 0, snow: 0, cloud: 0.4, rays: 0.1, bolt: 0, dim: 0.82 },
-  rain: { name: 'Rain', icon: '🌧️', wave: 1.25, wind: 0.6, fog: 0.16, rain: 0.6, snow: 0, cloud: 0.9, rays: 0, bolt: 0, dim: 0.72 },
-  storm: { name: 'Thunderstorm', icon: '⛈️', wave: 1.75, wind: 1.0, fog: 0.22, rain: 1.0, snow: 0, cloud: 1.0, rays: 0, bolt: 1, dim: 0.55 },
-  snow: { name: 'Snow', icon: '🌨️', wave: 0.9, wind: 0.4, fog: 0.28, rain: 0, snow: 0.9, cloud: 0.7, rays: 0, bolt: 0, dim: 0.85 },
+  clear: { name: 'Clear', icon: 'sun', wave: 0.75, wind: 0.22, fog: 0, rain: 0, snow: 0, cloud: 0.08, rays: 0.12, bolt: 0, dim: 1 },
+  cloudy: { name: 'Sun & Cloud', icon: 'cloudsun', wave: 1.0, wind: 0.42, fog: 0, rain: 0, snow: 0, cloud: 0.8, rays: 0.6, bolt: 0, dim: 0.93 },
+  fog: { name: 'Fog', icon: 'fog', wave: 0.6, wind: 0.08, fog: 0.8, rain: 0, snow: 0, cloud: 0.4, rays: 0.1, bolt: 0, dim: 0.82 },
+  rain: { name: 'Rain', icon: 'rain', wave: 1.25, wind: 0.6, fog: 0.16, rain: 0.6, snow: 0, cloud: 0.9, rays: 0, bolt: 0, dim: 0.72 },
+  storm: { name: 'Thunderstorm', icon: 'storm', wave: 1.75, wind: 1.0, fog: 0.22, rain: 1.0, snow: 0, cloud: 1.0, rays: 0, bolt: 1, dim: 0.55 },
+  snow: { name: 'Snow', icon: 'snow', wave: 0.9, wind: 0.4, fog: 0.28, rain: 0, snow: 0.9, cloud: 0.7, rays: 0, bolt: 0, dim: 0.85 },
 };
 const KEYS = ['wave', 'wind', 'fog', 'rain', 'snow', 'cloud', 'rays', 'bolt', 'dim'];
 

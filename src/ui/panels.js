@@ -12,13 +12,20 @@ import { MAX_CREW_LEVEL } from '../data/crew.js';
 import { RARITY, ZONES, ZONE_COUNT } from '../data/zones.js';
 import { fishThumb, shipThumb } from './thumbs.js';
 import { h, root, rarClass } from './hud.js';
+import { icon, ico } from './icons.js';
 import { audio } from '../audio/audio.js';
 import { fmtMoney, fmtWeight } from '../util.js';
 
-const METHOD_ICON = { rod: '🎣', net: '🕸️', harpoon: '🔱' };
-const WHEN_ICON = { day: '☀️', night: '🌙', dawn: '🌅', dusk: '🌇' };
-const WEATHER_ICON = { clear: '🌤️', rain: '🌧️', storm: '⛈️', fog: '🌫️', snow: '❄️', cloudy: '☁️' };
+const METHOD_IC = { rod: 'rod', net: 'net', harpoon: 'harpoon' };
+const WHEN_IC = { day: 'sun', night: 'moon', dawn: 'dawn', dusk: 'dusk' };
+const WEATHER_IC = { clear: 'sun', rain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow', cloudy: 'cloud' };
+// "rod · dawn only · rain only", each with its icon, for the DOM helper
+const condBits = (f, only = ' only') => [[METHOD_IC[f.method], f.method], f.when ? [WHEN_IC[f.when], f.when + only] : null, f.weather ? [WEATHER_IC[f.weather], f.weather + only] : null, f.hostile ? ['warn', 'attacks boats'] : null]
+  .filter(Boolean).map(([ic, t], i) => [i ? ' · ' : '', icon(ic), ' ' + t]);
 const pct = (v) => Math.round(v * 100) + '%';
+const KEYS = [['W A S D', 'steer / walk'], ['SPACE', 'cast, hook, reel'], ['F', 'leave / take the helm'], ['E', 'dock at the harbour'], ['2', 'harpoon'], ['N', 'net'],
+  ['J', 'journal'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
+const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('span', {}, h('kbd', {}, k), t)));
 
 // One-line summary of what a tier of an upgrade track does.
 function tierStats(id, t) {
@@ -77,9 +84,9 @@ export class Panels {
       if (save && !this._confirmNew) { this._confirmNew = true; menu.lastChild.previousSibling.textContent = 'Erase the old save? Click again'; return; }
       this.hideTitle(); g.start(true);
     }, save ? '' : 'gold'));
-    menu.append(h('div', { class: 'keys', html: '<kbd>W A S D</kbd> steer &nbsp; <kbd>SPACE</kbd> fish &nbsp; <kbd>F</kbd> walk the deck &nbsp; <kbd>E</kbd> dock<br><kbd>2</kbd> harpoon &nbsp; <kbd>N</kbd> net &nbsp; <kbd>J</kbd> journal &nbsp; <kbd>TAB</kbd> hold &nbsp; <kbd>ESC</kbd> menu &nbsp; mouse wheel zoom' }));
+    menu.append(keyGrid());
     this.titleEl = h('div', { id: 'title', class: 'click' },
-      h('h1', {}, 'SALTWHISTLE'),
+      h('h1', {}, 'Saltwhistle'),
       h('div', { class: 'tagline' }, 'A deep sea fishing adventure'),
       menu,
       // which build is running, and how finely it is drawn: handy when a
@@ -116,10 +123,11 @@ export class Panels {
     refreshContracts();
     this.harbor = h('div', { id: 'harbor', class: 'frame click' });
     this.layer.append(this.harbor);
+    root().classList.add('docked');
     this.renderHarbor();
     audio.play('open');
   }
-  closeHarbor() { this.harbor?.remove(); this.harbor = null; }
+  closeHarbor() { this.harbor?.remove(); this.harbor = null; root().classList.remove('docked'); }
 
   _affordable(ids) { return ids.some((id) => { const o = upgradeOffer(id); return !o.maxed && !o.needShip && o.afford; }); }
 
@@ -129,23 +137,23 @@ export class Panels {
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
     const TABS = [
-      ['market', '🐟 Fish Market', s.hold.length > 0],
-      ['shipyard', '⚓ Shipyard', s.hp < 0.999 || this._affordable(['armor', 'keel', 'engine', 'hold', 'lights', 'sonar']) || SHIPS.some((sh) => { const o = shipOffer(sh); return !o.owned && !o.lower && o.afford; })],
-      ['tackle', '🎣 Tackle Shop', this._affordable(['rod', 'line', 'lure', 'harpoon', 'net'])],
-      ['tavern', '🍺 Rusty Anchor', CREW_ROLES.some((r) => { const o = hireOffer(r.id); return !o.maxed && !o.locked && !o.full && o.afford; })],
-      ['office', '📜 Harbourmaster', s.contracts.some((c) => s.hold.some((it) => it.id === c.id)) || this._claimable().length > 0],
+      ['market', 'fish', 'Market', s.hold.length > 0],
+      ['shipyard', 'anchor', 'Shipyard', s.hp < 0.999 || this._affordable(['armor', 'keel', 'engine', 'hold', 'lights', 'sonar']) || SHIPS.some((sh) => { const o = shipOffer(sh); return !o.owned && !o.lower && o.afford; })],
+      ['tackle', 'hook', 'Tackle Shop', this._affordable(['rod', 'line', 'lure', 'harpoon', 'net'])],
+      ['tavern', 'mug', 'Rusty Anchor', CREW_ROLES.some((r) => { const o = hireOffer(r.id); return !o.maxed && !o.locked && !o.full && o.afford; })],
+      ['office', 'scroll', 'Harbourmaster', s.contracts.some((c) => s.hold.some((it) => it.id === c.id)) || this._claimable().length > 0],
     ];
-    el.append(h('div', { class: 'head' }, h('h2', {}, 'Saltwhistle Harbour'), h('span', { class: 'money', style: { fontSize: '22px' } }, fmtMoney(s.money))));
-    el.append(h('div', { class: 'tabs' }, TABS.map(([id, label, dot]) => h('div', { class: 'tab click' + (this.tab === id ? ' on' : ''), onclick: () => { this.tab = id; audio.play('click'); this.renderHarbor(); } }, label, dot && this.tab !== id ? h('i', { class: 'dot' }) : null))));
+    el.append(h('div', { class: 'head' }, h('h2', {}, 'Saltwhistle Harbour'), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
+    el.append(h('div', { class: 'tabs' }, TABS.map(([id, ic, label, dot]) => h('div', { class: 'tab click' + (this.tab === id ? ' on' : ''), onclick: () => { this.tab = id; audio.play('click'); this.renderHarbor(); } }, icon(ic), label, dot && this.tab !== id ? h('i', { class: 'dot' }) : null))));
     const body = h('div', { class: 'body' });
     el.append(body);
     this['_' + this.tab](body);
     const st = boatStats();
     el.append(h('div', { class: 'foot' },
-      this._btn('📖 Journal', () => this.openJournal()),
-      h('span', { style: { color: 'var(--dim)', fontSize: '14px' } }, `Day ${s.day} · Hold ${Math.ceil(holdUsed())}/${st.holdCap} · Hull ${pct(s.hp)}`),
+      this._btn([icon('book'), 'Journal'], () => this.openJournal()),
+      h('span', { class: 'info' }, `Day ${s.day} · Hold ${Math.ceil(holdUsed())}/${st.holdCap} · Hull ${pct(s.hp)}`),
       h('span', { class: 'sp' }),
-      this._btn('Set sail ⛵', () => g.setSail(), 'gold')));
+      this._btn([icon('sail'), 'Set sail'], () => g.setSail(), 'gold')));
     body.scrollTop = scroll;
   }
   _refresh() { this.g.hud.lastMoney = -1; this.renderHarbor(true); saveGame(); }
@@ -169,19 +177,19 @@ export class Panels {
     const hot = Object.keys(s.journal).filter((id) => demandMult(id) > 1);
     if (hot.length) body.append(h('div', { class: 'note' }, 'In demand today: ', hot.map((id, i) => [i ? ', ' : '', h('b', { class: rarClass(FISH_BY_ID[id].rarity) }, FISH_BY_ID[id].name), ` ×${demandMult(id)}`])));
     if (!groups.length) {
-      body.append(h('div', { class: 'note', style: { textAlign: 'center', marginTop: '60px', fontSize: '18px' } }, 'Your hold is empty.', h('br'), 'The fishmongers look at you expectantly.'));
+      body.append(h('div', { class: 'note empty' }, 'Your hold is empty.', h('br'), 'The fishmongers look at you expectantly.'));
       return;
     }
     const total = groups.reduce((a, gr) => a + gr.val, 0);
     const keep = groups.filter((gr) => wanted.has(gr.sp.id));
-    body.append(h('div', { style: { display: 'flex', gap: '10px', marginBottom: '10px', alignItems: 'center' } },
+    body.append(h('div', { class: 'actions' },
       this._btn(`Sell everything · ${fmtMoney(total)}`, () => this._sell(G.s.hold.slice()), 'gold'),
       keep.length ? this._btn(`Sell all but contract fish · ${fmtMoney(total - keep.reduce((a, gr) => a + gr.val, 0))}`, () => this._sell(G.s.hold.filter((it) => !wanted.has(it.id)))) : null));
     for (const gr of groups) {
       const dm = demandMult(gr.sp.id);
       body.append(h('div', { class: 'fishrow' },
         h('img', { class: 'px', src: fishThumb(gr.sp.id) }),
-        h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`), dm > 1 ? h('span', { class: 'hot' }, ` HOT ×${dm}`) : null, wanted.has(gr.sp.id) ? h('span', { class: 'hot', style: { color: '#7dffea' } }, ' 📜 CONTRACT') : null),
+        h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`), dm > 1 ? h('span', { class: 'hot' }, `Hot ×${dm}`) : null, wanted.has(gr.sp.id) ? h('span', { class: 'hot order' }, icon('scroll'), 'Order') : null),
         h('span', { class: 'w' }, fmtWeight(gr.kg)),
         h('span', { class: 'v money' }, fmtMoney(gr.val)),
         this._btn('Sell', () => this._sell(gr.items), 'small')));
@@ -199,13 +207,13 @@ export class Panels {
     const right = h('div', { class: 'right' });
     if (o.maxed) right.append(h('div', { class: 'lv' }, 'FULLY UPGRADED'));
     else {
-      mid.append(h('div', { class: 'next' }, `▲ ${o.next.name} — ${tierStats(id, o.next)}`), h('div', { class: 'd' }, o.next.desc));
+      mid.append(h('div', { class: 'next' }, icon('up'), ` ${o.next.name} — ${tierStats(id, o.next)}`), h('div', { class: 'd' }, o.next.desc));
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
       else right.append(this._btn(fmtMoney(o.next.price), () => {
         if (buyUpgrade(id)) { audio.play('buy'); audio.play('equip', { delay: 0.25 }); this.g.onBoatChanged(); this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`); this._refresh(); }
       }, 'gold', !o.afford));
     }
-    return h('div', { class: 'item', title: tr.blurb }, h('div', { class: 'ico' }, tr.icon), mid, right);
+    return h('div', { class: 'item', title: tr.blurb }, h('div', { class: 'ico' }, icon(tr.icon)), mid, right);
   }
 
   _tackle(body) {
@@ -218,7 +226,7 @@ export class Panels {
     // repair
     const cost = repairCost();
     body.append(h('div', { class: 'sec' }, 'DRY DOCK'));
-    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, '🔨'),
+    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('mallet')),
       h('div', { class: 'mid' }, h('div', { class: 't' }, `Hull ${Math.ceil(s.hp * st.hpMax)} / ${st.hpMax}`), h('div', { class: 'd' }, s.hp >= 0.999 ? 'Shipshape. Not a scratch on her.' : 'Patch the planks before you head out again.')),
       h('div', { class: 'right' }, s.hp >= 0.999 ? h('div', { class: 'lv' }, 'NO REPAIRS NEEDED') : this._btn(`Repair · ${fmtMoney(Math.min(cost, s.money))}`, () => { repair(); audio.play('repair'); this._refresh(); }, 'gold'))));
     body.append(h('div', { class: 'sec' }, 'FITTINGS'));
@@ -230,15 +238,15 @@ export class Panels {
       const locked = ship.tier > cur.tier + 2;
       const card = h('div', { class: 'shipcard' + (o.owned ? ' cur' : '') + (locked ? ' locked' : '') },
         h('img', { class: 'px', src: shipThumb(ship.id, o.owned ? s.up : {}) }),
-        h('div', { class: 'mid', style: { flex: 1 } },
-          h('div', { class: 'lv', style: { fontFamily: 'Silk', fontSize: '11px', color: 'var(--gold)' } }, `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
-          h('div', { class: 't', style: { fontSize: '19px' } }, locked ? '???' : ship.name),
-          h('div', { class: 'd', style: { color: 'var(--dim)', fontSize: '14px' } }, locked ? 'The shipwright only shows this one to serious captains.' : ship.desc),
+        h('div', { class: 'mid' },
+          h('div', { class: 'lv' }, `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
+          h('div', { class: 't' }, locked ? '???' : ship.name),
+          h('div', { class: 'd' }, locked ? 'The shipwright only shows this one to serious captains.' : ship.desc),
           locked ? null : h('div', { class: 'specs' },
             h('span', {}, 'Hull ', h('b', {}, ship.hp)), h('span', {}, 'Waves ', h('b', {}, ship.wave.toFixed(2) + 'm')), h('span', {}, 'Speed ', h('b', {}, ship.speed.toFixed(1))),
             h('span', {}, 'Hold ', h('b', {}, ship.hold)), h('span', {}, 'Crew ', h('b', {}, ship.crew)), h('span', {}, 'Length ', h('b', {}, ship.L + 'm')))),
-        h('div', { class: 'right', style: { textAlign: 'right', minWidth: '130px' } },
-          o.owned ? h('div', { class: 'lv', style: { fontFamily: 'Silk', fontSize: '11px', color: 'var(--gold)' } }, 'OWNED') : o.lower ? h('div', { style: { color: 'var(--dim)', fontSize: '13px' } }, 'Outgrown') :
+        h('div', { class: 'right' },
+          o.owned ? h('div', { class: 'lv' }, 'OWNED') : o.lower ? h('div', { style: { color: 'var(--dim)', fontSize: '13px' } }, 'Outgrown') :
             this._btn(fmtMoney(o.cost), () => {
               if (buyShip(ship.id)) { audio.play('buy'); audio.play('levelup', { delay: 0.3 }); audio.play('horn', { delay: 0.9, volume: 0.6 }); this.g.onBoatChanged(true); this.g.hud.showBanner('NEW SHIP', ship.name, ship.desc, 4); this._refresh(); }
             }, 'gold', !o.afford)));
@@ -257,7 +265,8 @@ export class Panels {
         h('div', { class: 'lv' }, r.name.toUpperCase(), have ? h('span', { class: 'pips' }, Array.from({ length: MAX_CREW_LEVEL }, (_, i) => h('i', { class: i < have.lvl ? 'on' : '' }))) : null),
         h('div', { class: 't' }, have ? have.name : `Hire a ${r.name}`),
         h('div', { class: 'd' }, r.desc),
-        h('div', { class: 'next' }, have ? r.perk(have.lvl) + (o.maxed ? '' : `  ▲ ${r.perk(have.lvl + 1)}`) : r.perk(1)));
+        h('div', { class: 'next' }, have ? r.perk(have.lvl) : r.perk(1)),
+        have && !o.maxed ? h('div', { class: 'next' }, icon('up'), ' ' + r.perk(have.lvl + 1)) : null);
       const right = h('div', { class: 'right' });
       if (o.maxed) right.append(h('div', { class: 'lv' }, 'MASTER'));
       else if (o.locked) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.cost)), h('div', { class: 'req' }, `Needs ${SHIPS[r.ship - 1].name}`));
@@ -265,16 +274,16 @@ export class Panels {
       else right.append(this._btn(`${have ? 'Train' : 'Hire'} · ${fmtMoney(o.cost)}`, () => {
         if (hireOrTrain(r.id)) { audio.play('buy'); audio.play(have ? 'levelup' : 'quest', { delay: 0.2 }); this.g.onBoatChanged(); const m = G.s.crew.find((c) => c.role === r.id); this.g.hud.toast(have ? `${m.name} is now a level ${m.lvl} ${r.name}` : `<b>${m.name}</b> joined your crew as ${r.name}!`); this._refresh(); }
       }, 'gold', !o.afford));
-      if (have) right.append(h('div', { style: { marginTop: '4px' } }, this._btn('Dismiss', (e) => {
+      if (have) right.append(h('div', {}, this._btn('Dismiss', (e) => {
         if (e.target.dataset.sure) { dismissCrew(r.id); this.g.onBoatChanged(); this._refresh(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Sure?'; }
       }, 'small red')));
-      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, r.icon), mid, right));
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(r.icon)), mid, right));
     }
     body.append(h('div', { class: 'sec' }, 'A BED AND A PINT'));
     const hour = s.time;
-    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, '🛏️'),
+    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('bed')),
       h('div', { class: 'mid' }, h('div', { class: 't' }, 'Rest upstairs'), h('div', { class: 'd' }, 'Some fish only bite at dawn, at dusk or in the dead of night. Sleep until the hour suits you. A new day brings new hotspots and market prices.')),
-      h('div', { class: 'right', style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+      h('div', { class: 'right' },
         this._btn('Until dawn 05:30', () => this.g.rest(5.5), 'small', Math.abs(hour - 5.5) < 0.5),
         this._btn('Until noon 12:00', () => this.g.rest(12), 'small', Math.abs(hour - 12) < 0.5),
         this._btn('Until dusk 18:30', () => this.g.rest(18.5), 'small', Math.abs(hour - 18.5) < 0.5),
@@ -283,7 +292,7 @@ export class Panels {
     const maxZone = Math.max(...Object.keys(s.zones).map(Number));
     const price = Math.round(ZONES[maxZone].value * 2.5 / 5) * 5;
     const rumour = h('div', { class: 'd', style: { color: '#bfe0ff', marginTop: '4px' } }, this._rumour ?? '');
-    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, '🍻'),
+    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('mug')),
       h('div', { class: 'mid' }, h('div', { class: 't' }, 'Buy a round'), h('div', { class: 'd' }, 'Old sailors talk when their mugs are full. Sometimes they even tell the truth.'), rumour),
       h('div', { class: 'right' }, this._btn(fmtMoney(price), () => {
         s.money -= price; audio.play('buy'); this._rumour = this._makeRumour(maxZone); this._refresh();
@@ -315,11 +324,11 @@ export class Panels {
     s.contracts.forEach((c, i) => {
       const sp = FISH_BY_ID[c.id], inHold = s.hold.filter((it) => it.id === c.id).length;
       body.append(h('div', { class: 'item' },
-        h('img', { class: 'px', src: fishThumb(sp.id), style: { width: '80px', height: '54px' } }),
+        h('img', { class: 'px', src: fishThumb(sp.id) }),
         h('div', { class: 'mid' },
           h('div', { class: 't' }, `${c.need}× `, h('span', { class: rarClass(sp.rarity) }, G.s.journal[sp.id] || G.s.seen[sp.id] ? sp.name : sp.name)),
-          h('div', { class: 'd' }, `${ZONES[sp.zone].name} · ${METHOD_ICON[sp.method]} ${sp.method}${sp.when ? ' · ' + WHEN_ICON[sp.when] + ' ' + sp.when : ''}${sp.weather ? ' · ' + WEATHER_ICON[sp.weather] + ' ' + sp.weather : ''}`),
-          h('div', { class: 'bar', style: { marginTop: '4px', maxWidth: '220px' } }, h('i', { style: { width: (c.have / c.need) * 100 + '%', background: 'var(--good)' } }), h('span', {}, `${c.have}/${c.need}${inHold ? ` (+${inHold} in hold)` : ''}`))),
+          h('div', { class: 'd' }, `${ZONES[sp.zone].name} · `, condBits({ ...sp, hostile: false }, '')),
+          h('div', { class: 'bar', style: { marginTop: '5px', maxWidth: '230px' } }, h('i', { style: { width: (c.have / c.need) * 100 + '%', background: 'var(--good)' } }), h('span', {}, `${c.have}/${c.need}${inHold ? ` (+${inHold} in hold)` : ''}`))),
         h('div', { class: 'right' }, h('div', { class: 'money' }, fmtMoney(c.reward)),
           this._btn('Deliver', () => {
             const r = deliverContract(i);
@@ -334,15 +343,15 @@ export class Panels {
     body.append(h('div', { class: 'note' }, 'The Royal Ichthyological Society pays a bounty for a complete record of each stretch of sea.'));
     for (let z = 1; z <= ZONE_COUNT; z++) {
       const known = s.zones[z], p = journalProgress(z), done = p.have >= p.total, claimed = s.flags['zr' + z];
-      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, known ? '🗺️' : '❔'),
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(known ? 'map' : 'question')),
         h('div', { class: 'mid' }, h('div', { class: 't' }, known ? ZONES[z].name : 'Uncharted waters'), h('div', { class: 'd' }, known ? ZONES[z].tag : 'Sail further out to chart this sea.'),
-          known ? h('div', { class: 'bar', style: { marginTop: '4px', maxWidth: '260px' } }, h('i', { style: { width: (p.have / p.total) * 100 + '%', background: done ? 'var(--gold)' : '#4fb4ff' } }), h('span', {}, `${p.have}/${p.total} species`)) : null),
+          known ? h('div', { class: 'bar', style: { marginTop: '5px', maxWidth: '270px' } }, h('i', { style: { width: (p.have / p.total) * 100 + '%', background: done ? 'var(--gold)' : '#4fb4ff' } }), h('span', {}, `${p.have}/${p.total} species`)) : null),
         h('div', { class: 'right' }, h('div', { class: 'money', style: { opacity: known ? 1 : 0.4 } }, fmtMoney(zoneReward(z))),
           claimed ? h('div', { class: 'lv' }, 'CLAIMED') : known ? this._btn('Claim', () => { s.flags['zr' + z] = true; s.money += zoneReward(z); s.stats.earned += zoneReward(z); audio.play('levelup'); this.g.hud.showBanner('SURVEY COMPLETE', ZONES[z].name, `Bounty: ${fmtMoney(zoneReward(z))}`, 4); this._refresh(); }, 'small gold', !done) : null)));
     }
     const all = journalProgress(0), stt = s.stats, best = stt.bestCatch && FISH_BY_ID[stt.bestCatch.id];
     body.append(h('div', { class: 'sec' }, "CAPTAIN'S LOG"));
-    const row = (a, b) => h('div', { class: 'fishrow' }, h('span', { class: 'n' }, a), h('b', {}, b));
+    const row = (a, b) => h('div', { class: 'fishrow log' }, h('span', { class: 'n' }, a), h('b', {}, b));
     body.append(row('Species recorded', `${all.have} / ${all.total}`), row('Fish caught', stt.caught.toLocaleString()), row('Fish sold', stt.sold.toLocaleString()),
       row('Total earnings', fmtMoney(stt.earned)), row('Best catch', best ? `${best.name} (${fmtWeight(stt.bestCatch.kg)}, ${fmtMoney(stt.bestCatch.val)})` : '—'),
       row('Distance sailed', (stt.distance / 1000).toFixed(1) + ' km'), row('Trips', stt.trips), row('Lines snapped', stt.snapped), row('Monsters landed', stt.monsters), row('Times towed home', stt.sunk),
@@ -366,11 +375,11 @@ export class Panels {
   _renderJournal() {
     const el = this.journal, s = G.s, all = journalProgress(0);
     el.innerHTML = '';
-    el.append(h('div', { class: 'head', style: { display: 'flex', alignItems: 'center', padding: '10px 14px', gap: '12px', background: 'var(--panel2)' } },
-      h('h2', { style: { flex: 1, fontSize: '22px' } }, '📖 Fishing Journal'), h('span', { style: { color: 'var(--gold)' } }, `${all.have} / ${all.total} species`), this._btn('✕', () => this.closeJournal(), 'small')));
-    el.append(h('div', { class: 'tabs' }, Array.from({ length: ZONE_COUNT }, (_, i) => {
+    el.append(h('div', { class: 'head' },
+      h('h2', {}, 'Fishing Journal'), h('span', { class: 'count' }, `${all.have} / ${all.total} species`), this._btn(icon('close'), () => this.closeJournal(), 'small')));
+    el.append(h('div', { class: 'tabs wrap' }, Array.from({ length: ZONE_COUNT }, (_, i) => {
       const z = i + 1, known = s.zones[z], p = journalProgress(z);
-      return h('div', { class: 'tab click' + (this.jzone === z ? ' on' : ''), style: { fontSize: '14px', opacity: known ? 1 : 0.45 }, onclick: () => { if (!known) { audio.play('error'); return; } this.jzone = z; audio.play('click'); this._renderJournal(); } }, known ? `${ZONES[z].name} ${p.have}/${p.total}` : '???');
+      return h('div', { class: 'tab click' + (this.jzone === z ? ' on' : ''), style: { opacity: known ? 1 : 0.45 }, onclick: () => { if (!known) { audio.play('error'); return; } this.jzone = z; audio.play('click'); this._renderJournal(); } }, known ? [ZONES[z].name, h('small', {}, `${p.have}/${p.total}`)] : '???');
     })));
     const body = h('div', { class: 'body' }), grid = h('div', { class: 'jgrid' });
     const detail = h('div', { id: 'jdetail' }, h('span', { style: { color: 'var(--dim)' } }, ZONES[this.jzone].tag + ' Hover a fish for details.'));
@@ -378,20 +387,19 @@ export class Panels {
     const list = FISH.filter((f) => f.zone === this.jzone).sort((a, b) => a.rarity - b.rarity || (a.method > b.method ? -1 : a.method < b.method ? 1 : 0));
     for (const f of list) {
       const j = s.journal[f.id], seen = s.seen[f.id];
-      const cond = (f.when ? WHEN_ICON[f.when] : '') + (f.weather ? WEATHER_ICON[f.weather] : '');
+      const picky = !!(f.when || f.weather);
       const cell = h('div', { class: 'jcell click' + (j ? '' : seen ? ' seen' : ' unk'), style: j ? { boxShadow: `inset 0 -3px 0 ${RARITY[f.rarity].color}` } : {} },
-        h('span', { class: 'meth' }, METHOD_ICON[f.method]),
-        j || seen || hints ? h('span', { class: 'cond' }, cond) : null,
+        h('span', { class: 'meth' }, icon(METHOD_IC[f.method])),
+        j || seen || hints ? h('span', { class: 'cond' }, f.when ? icon(WHEN_IC[f.when]) : null, f.weather ? icon(WEATHER_IC[f.weather]) : null) : null,
         h('img', { class: 'px', src: fishThumb(f.id), loading: 'lazy' }),
         h('div', { class: 'nm ' + rarClass(f.rarity) }, j || seen ? f.name : '???'),
         h('div', { class: 'sub' }, j ? `×${j.n} · best ${fmtWeight(j.maxKg)}` : RARITY[f.rarity].name));
       cell.addEventListener('mouseenter', () => {
         detail.innerHTML = '';
-        const conds = [`${METHOD_ICON[f.method]} ${{ rod: 'Rod', net: 'Net', harpoon: 'Harpoon' }[f.method]}`, f.when ? `${WHEN_ICON[f.when]} ${f.when} only` : null, f.weather ? `${WEATHER_ICON[f.weather]} ${f.weather} only` : null, f.hostile ? '⚠ attacks boats' : null].filter(Boolean).join(' · ');
-        if (j) detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, f.name), ` · ${RARITY[f.rarity].name} · ${conds} · ${fmtWeight(f.kg[0])}–${fmtWeight(f.kg[1])}`),
+        if (j) detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, f.name), ` · ${RARITY[f.rarity].name} · `, condBits(f), ` · ${fmtWeight(f.kg[0])}–${fmtWeight(f.kg[1])}`),
           h('div', { style: { color: 'var(--dim)' } }, f.desc), h('div', {}, `Caught ${j.n} · record ${fmtWeight(j.maxKg)} · first on day ${j.firstDay} · earned `, h('span', { class: 'money' }, fmtMoney(j.earned ?? 0))));
-        else if (seen) detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, f.name), ` · ${RARITY[f.rarity].name} · ${conds}`), h('div', { style: { color: 'var(--dim)' } }, 'You have heard of this one, or seen it get away. Not yet landed.'));
-        else detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, '???'), ` · ${RARITY[f.rarity].name} · ${METHOD_ICON[f.method]} ${f.method}${hints && cond ? ' · your naturalist suspects: ' + conds : ''}`), h('div', { style: { color: 'var(--dim)' } }, 'Not yet discovered.'));
+        else if (seen) detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, f.name), ` · ${RARITY[f.rarity].name} · `, condBits(f)), h('div', { style: { color: 'var(--dim)' } }, 'You have heard of this one, or seen it get away. Not yet landed.'));
+        else detail.append(h('div', {}, h('b', { class: rarClass(f.rarity) }, '???'), ` · ${RARITY[f.rarity].name} · `, hints && picky ? ['your naturalist suspects: ', condBits(f)] : [icon(METHOD_IC[f.method]), ' ' + f.method]), h('div', { style: { color: 'var(--dim)' } }, 'Not yet discovered.'));
       });
       grid.append(cell);
     }
@@ -406,11 +414,11 @@ export class Panels {
   openCargo() {
     if (this.cargo || this.harbor) return;
     const st = boatStats(), groups = this._groups();
-    this.cargo = h('div', { id: 'haul', class: 'frame click', style: { width: '460px' }, onclick: () => this.closeCargo() },
-      h('h3', {}, `Fish hold — ${Math.ceil(holdUsed())} / ${st.holdCap}`),
-      groups.length ? h('div', { class: 'list', style: { maxHeight: '50vh' } }, groups.map((gr) => h('div', { class: 'li' }, h('img', { class: 'px', src: fishThumb(gr.sp.id) }), h('span', { class: rarClass(gr.sp.rarity) }, `${gr.items.length}× ${gr.sp.name}`), h('span', { style: { color: 'var(--dim)' } }, fmtWeight(gr.kg)), h('span', { class: 'money' }, fmtMoney(gr.val))))) : h('div', { class: 'note' }, 'Empty. Not even a sardine.'),
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', marginTop: '6px' } }, h('span', {}, 'Worth at market'), h('b', { class: 'money' }, fmtMoney(groups.reduce((a, gr) => a + gr.val, 0)))),
-      h('div', { style: { fontSize: '13px', color: 'var(--dim)', textAlign: 'center', marginTop: '6px' } }, 'TAB / click to close'));
+    this.cargo = h('div', { id: 'haul', class: 'frame click', style: { width: '480px' }, onclick: () => this.closeCargo() },
+      h('h3', {}, `Fish hold · ${Math.ceil(holdUsed())} / ${st.holdCap}`),
+      groups.length ? h('div', { class: 'list', style: { maxHeight: 'calc(var(--sh, 100vh) * 0.56)' } }, groups.map((gr) => h('div', { class: 'li' }, h('img', { class: 'px', src: fishThumb(gr.sp.id) }), h('span', { class: rarClass(gr.sp.rarity) }, `${gr.items.length}× ${gr.sp.name}`), h('span', { style: { color: 'var(--dim)' } }, fmtWeight(gr.kg)), h('span', { class: 'money' }, fmtMoney(gr.val))))) : h('div', { class: 'note' }, 'Empty. Not even a sardine.'),
+      h('div', { class: 'total' }, h('span', {}, 'Worth at market'), h('b', { class: 'money' }, fmtMoney(groups.reduce((a, gr) => a + gr.val, 0)))),
+      h('div', { class: 'cont', style: { textAlign: 'center' } }, 'TAB / click to close'));
     this.layer.append(this.cargo);
     audio.play('open');
   }
@@ -424,15 +432,15 @@ export class Panels {
     if (this.pause) return;
     const s = G.s, g = this.g, set = s.settings;
     const slider = (label, key) => h('div', { class: 'rowx' }, h('label', {}, label), h('input', { type: 'range', min: 0, max: 100, value: Math.round(set[key] * 100), class: 'click', oninput: (e) => { set[key] = e.target.value / 100; g.applySettings(); } }));
-    const scaleBtns = h('div', { style: { display: 'flex', gap: '4px', flex: 1 } });
+    const scaleBtns = h('div', { class: 'seg' });
     const drawScale = () => { scaleBtns.innerHTML = ''; for (const v of [0, 1.5, 2, 3, 4]) scaleBtns.append(this._btn(v ? v + '×' : 'Max', () => { set.scale = v; g.applySettings(); drawScale(); }, 'small' + ((set.scale > 0 ? set.scale : 0) === v ? ' gold' : ''))); };
     drawScale();
     const shakeBtn = this._btn(set.shake ? 'On' : 'Off', () => { set.shake = set.shake ? 0 : 1; shakeBtn.textContent = set.shake ? 'On' : 'Off'; }, 'small');
     const ta = h('textarea', { class: 'click', placeholder: 'Paste a save code here and press Import…', spellcheck: 'false' });
-    const msg = h('div', { style: { fontSize: '13px', color: 'var(--dim)', minHeight: '18px' } });
+    const msg = h('div', { class: 'msg' });
     this.shadeP = h('div', { id: 'shade', class: 'click' });
     this.pause = h('div', { id: 'pause', class: 'frame click' },
-      h('h2', { style: { marginBottom: '10px' } }, g.coop.active ? 'Menu' : 'Paused'),
+      h('h2', {}, g.coop.active ? 'Menu' : 'Paused'),
       slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
       h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
       h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
@@ -446,7 +454,7 @@ export class Panels {
         h('span', { style: { flex: 1 } }),
         this._btn('Erase save', (e) => { if (e.target.dataset.sure) { wipeSave(); location.reload(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Really erase everything?'; } }, 'small red')),
       msg,
-      h('div', { style: { fontSize: '13px', color: 'var(--dim)', lineHeight: 1.7, margin: '6px 0 10px' }, html: '<kbd>WASD</kbd> steer / walk · <kbd>SPACE</kbd> cast, hook, reel · <kbd>F</kbd> leave / take the helm · <kbd>E</kbd> dock<br><kbd>2</kbd> harpoon · <kbd>N</kbd> net · <kbd>J</kbd> journal · <kbd>TAB</kbd> hold · <kbd>A</kbd>/<kbd>D</kbd> when a fish jerks sideways' }),
+      keyGrid(),
       h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, this._btn('Resume', () => this.closePause(), 'gold')));
     this.layer.append(this.shadeP, this.pause);
     audio.play('open');

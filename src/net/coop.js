@@ -22,6 +22,7 @@ import { MAT } from '../render/materials.js';
 import { G } from '../game/state.js';
 import { bus } from '../game/bus.js';
 import { h, rarClass } from '../ui/hud.js';
+import { ico } from '../ui/icons.js';
 import { clamp, lerp, damp, angDiff, rand } from '../util.js';
 
 const PROTO = 1;
@@ -277,7 +278,7 @@ export class Coop {
     this.lastHostTime = null;
     t.onData = (id, m) => { try { this._data(id, m); } catch (e) { console.warn('coop message', e); } };
     t.onLeave = (id) => this._peerLeft(id);
-    t.onDown = (why) => { this.leave(); this.g.hud.toast(`⚓ ${esc(why)} You are sailing solo again.`, 6); };
+    t.onDown = (why) => { this.leave(); this.g.hud.toast(`${ico('crew')} ${esc(why)} You are sailing solo again.`, 6); };
     this._ids = new Map(); // host: transport id -> player id
     this._nextId = 1;
     this.onChange?.();
@@ -312,7 +313,7 @@ export class Coop {
     ghost.setName(name); ghost.setInfo(info);
     const p = { id, name, ghost, slot, last: performance.now() };
     this.players.set(id, p);
-    this.g.hud.toast(`⚓ <b style="color:${css(ghost.color)}">${esc(name)}</b> joined the crew`, 5);
+    this.g.hud.toast(`${ico('crew')} <b style="color:${css(ghost.color)}">${esc(name)}</b> joined the crew`, 5);
     this.onChange?.();
     return p;
   }
@@ -323,7 +324,7 @@ export class Coop {
     p.ghost.dispose();
     this.players.delete(id);
     for (const [key, m] of this.mons) if (m.owner === id) { this._dropMon(m); this.mons.delete(key); }
-    this.g.hud.toast(`⚓ <b>${esc(p.name)}</b> left the crew`, 4);
+    this.g.hud.toast(`${ico('crew')} <b>${esc(p.name)}</b> left the crew`, 4);
     this.onChange?.();
   }
 
@@ -397,12 +398,12 @@ export class Coop {
       if (!sp) return;
       const d = Math.hypot(p.ghost.x - g.ship.x, p.ghost.z - g.ship.z);
       if (sp.rarity >= 2 || e.isNew) g.hud.toast(`${nm} landed a <b class="${rarClass(sp.rarity)}">${esc(sp.name)}</b>${e.kg ? ` · ${e.kg} kg` : ''}`, 5);
-      if (d < 90 && p.ghost.group.visible) { p.ghost.group.localToWorld(_v.set(0, 3, 0)); const s = g.gfx.worldToScreen(_v); g.hud.floater(`🐟 ${sp.name}`, s.x, s.y, RARITY[sp.rarity]?.color ?? '#fff'); }
-    } else if (e.k === 'sunk') g.hud.toast(`💥 ${nm} was wrecked and towed home`, 6);
-    else if (e.k === 'mon') { const sp = FISH_BY_ID[e.sp]; if (sp) g.hud.toast(`⚠ Something is hunting ${nm}: <b class="${rarClass(sp.rarity)}">${esc(sp.name)}</b>`, 5); }
+      if (d < 90 && p.ghost.group.visible) { p.ghost.group.localToWorld(_v.set(0, 3, 0)); const s = g.gfx.worldToScreen(_v); g.hud.floater(sp.name, s.x, s.y, RARITY[sp.rarity]?.color ?? '#fff'); }
+    } else if (e.k === 'sunk') g.hud.toast(`${ico('warn')} ${nm} was wrecked and towed home`, 6);
+    else if (e.k === 'mon') { const sp = FISH_BY_ID[e.sp]; if (sp) g.hud.toast(`${ico('warn')} Something is hunting ${nm}: <b class="${rarClass(sp.rarity)}">${esc(sp.name)}</b>`, 5); }
     else if (e.k === 'pk') { // a rogue breaker someone else spotted
       if (Math.hypot(e.x - g.ship.x, e.z - g.ship.z) < 500) g.sea.spawnPacket(e.x, e.z, e.d, e.a, e.w, e.hl, e.sp, e.life);
-    } else if (e.k === 'rest') g.hud.toast(`🌙 ${e.by ? (e.by === this.name ? '<b>You</b>' : `<b>${esc(e.by)}</b>`) : nm} slept at the tavern — it is now ${String(Math.floor(e.hour)).padStart(2, '0')}:${e.hour % 1 ? '30' : '00'}`, 5);
+    } else if (e.k === 'rest') g.hud.toast(`${ico('moon')} ${e.by ? (e.by === this.name ? '<b>You</b>' : `<b>${esc(e.by)}</b>`) : nm} slept at the tavern — it is now ${String(Math.floor(e.hour)).padStart(2, '0')}:${e.hour % 1 ? '30' : '00'}`, 5);
   }
 
   _onCatch(c) {
@@ -450,7 +451,7 @@ export class Coop {
     g.weather.set(g.weather.pick(g.world.info.zone), true);
     this.t.send(null, this._env());
     this.t.send(null, { t: 'e', i: 0, k: 'rest', hour, by: who });
-    if (who) g.hud.toast(`🌙 <b>${esc(who)}</b> slept at the tavern — it is now ${String(Math.floor(hour)).padStart(2, '0')}:${hour % 1 ? '30' : '00'}`, 5);
+    if (who) g.hud.toast(`${ico('moon')} <b>${esc(who)}</b> slept at the tavern — it is now ${String(Math.floor(hour)).padStart(2, '0')}:${hour % 1 ? '30' : '00'}`, 5);
   }
 
   // ----------------------------------------------------------------- monsters
@@ -557,7 +558,7 @@ export class Coop {
         const dx = gh.x - ship.x, dz = gh.z - ship.z, d = Math.hypot(dx, dz);
         // arrow in screen space (the map is rotated 45 degrees)
         const ang = Math.atan2((dx + dz) * 0.7071, (dx - dz) * 0.7071);
-        where = gh.st.md === 1 ? 'in port' : d < 25 ? 'alongside' : `<span class="arr" style="transform:rotate(${Math.round(ang * 57.3)}deg)">➤</span> ${d < 1000 ? Math.round(d / 5) * 5 + ' m' : (d / 1000).toFixed(1) + ' km'}`;
+        where = gh.st.md === 1 ? 'in port' : d < 25 ? 'alongside' : `<span class="arr" style="transform:rotate(${Math.round(ang * 57.3)}deg)">${ico('arrow')}</span> ${d < 1000 ? Math.round(d / 5) * 5 + ' m' : (d / 1000).toFixed(1) + ' km'}`;
       }
       rows.push(`<div class="row"><b style="color:${css(gh.color)}">${esc(p.name)}</b><span>${where}</span></div>`);
     }
