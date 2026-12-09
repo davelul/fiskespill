@@ -125,8 +125,100 @@ vec3 sVoro(vec2 p) {
   return vec3(sqrt(d2) - sqrt(d1), id, c1.x + c1.y);
 }
 
+// Creature skins (ids 25+). Their coordinates are given per vertex in pattern
+// cells, sf.w is the strength, and detail fades out by its size on screen
+// (derivatives), so the same model reads at any scale.
+vec2 sFw;     // screen-space change of the pattern coordinates, set before surfColor runs
+float sGloss; // wet highlight for this fragment (0 = matt)
+float sGlint; // light of its own: the spark in an eye
+vec3 skinColor(vec3 c, vec4 sf, int id) {
+  vec2 uv = sf.xy;
+  float k = clamp(sf.w < 0.0 ? -1.0 - sf.w : sf.w, 0.0, 1.0);   // painted patches carry -(1 + strength)
+  vec2 fwv = sFw;
+  float fw = max(fwv.x, fwv.y);
+  float m = 1.0;
+  if (id == 25) { // FSCALE: overlapping scales, free edge toward the tail (+u)
+    vec2 q = uv * 0.5;
+    float aa = fw * 0.75;
+    float vis = clamp(1.5 - fw * 3.0, 0.0, 1.0) * k;
+    const float R = 0.6;
+    float k0 = floor(q.x * 2.0);
+    float e = -1.0, sh = 9.0, tint = 0.5, rise = 0.0;
+    for (int i = -1; i <= 2; i++) {            // columns from the head side: the first one covering q lies on top
+      float kk = k0 + float(i);
+      float off = 0.5 * mod(kk, 2.0);
+      vec2 cc = vec2(kk * 0.5, floor(q.y - off + 0.5) + off);
+      vec2 dd = (q - cc) * vec2(1.0, 1.25);
+      float d = length(dd);
+      if (d < R) { e = R - d; tint = sH(cc * 7.0 + 3.0); rise = dd.x / R; break; }
+      sh = min(sh, d - R);
+    }
+    float rim = 1.0 - smoothstep(0.03, 0.09 + aa, e);          // the free edge catches the light
+    float under = 1.0 - smoothstep(0.0, 0.16 + aa, sh);        // and shades the scale beneath it
+    m = 1.0 + vis * (0.15 * rim - 0.3 * under * (1.0 - rim) + 0.09 * rise + 0.1 * (tint - 0.5) + 0.16 * step(0.9, tint));
+    m *= 1.0 - 0.16 * k * (1.0 - smoothstep(0.1, 0.2 + fwv.y, abs(uv.y)));   // lateral line
+    sGloss = 0.6 + 0.4 * vis * rim;
+  } else if (id == 26) { // FSKIN: smooth skin, a faint mottle and scattered pores
+    float vis = clamp(1.4 - fw * 2.2, 0.0, 1.0) * k;
+    m = 1.0 + k * 0.1 * (sN(uv * 0.33) - 0.5) + vis * 0.09 * (sN(uv * 1.7 + 7.3) - 0.5);
+    vec2 cl = floor(uv * 0.9), f = fract(uv * 0.9) - 0.5;
+    float hh = sH(cl);
+    float d = length(f - (vec2(sH(cl + 3.1), sH(cl + 7.7)) - 0.5) * 0.6);
+    m *= 1.0 - 0.14 * vis * step(0.62, hh) * (1.0 - smoothstep(0.1, 0.16 + fw, d));
+    m *= 1.0 - 0.12 * k * (1.0 - smoothstep(0.08, 0.16 + fwv.y, abs(uv.y)));  // lateral line
+    sGloss = 1.0;
+  } else if (id == 27) { // FIN: rays fanning from the root, forking toward the edge
+    float fy = fwv.y;
+    float vis = clamp(1.5 - fy * 3.2, 0.0, 1.0) * k;
+    float d1 = abs(fract(uv.y + 0.5) - 0.5);                   // distance to the nearest ray
+    float d2 = abs(fract(uv.y) - 0.5);                         // ... and to the fork between two rays
+    float fork = smoothstep(0.5, 0.72, uv.x);
+    float w = 0.07 + 0.05 * (1.0 - uv.x);
+    float ray = max(1.0 - smoothstep(w, w + fy * 1.5 + 0.02, d1), fork * (1.0 - smoothstep(w * 0.8, w * 0.8 + fy * 1.5 + 0.02, d2)));
+    float joint = step(0.5, fract(uv.x * 9.0 + 0.5 * floor(uv.y + 0.5))) * smoothstep(0.3, 0.5, uv.x);
+    m = 1.0 + vis * (-0.2 * ray * (1.0 - 0.3 * joint) + 0.07 * (1.0 - ray) * uv.x);
+    m *= 1.0 + 0.05 * k * (sN(vec2(uv.y * 0.7, uv.x * 3.0)) - 0.5);
+    sGloss = 0.25;
+  } else if (id == 28) { // EYE: iris, pupil (radius sf.w), dark rim and two sparks
+    float r = length(uv);
+    float aa = fw * 0.9 + 0.002;
+    float pr = sf.w;
+    vec3 iris = c * mix(1.1, 0.7, smoothstep(pr, 0.9, r));
+    iris *= 0.9 + 0.2 * sN(uv / max(r, 0.001) * 3.5 + 11.0);
+    iris *= 1.0 - 0.3 * (1.0 - smoothstep(pr, pr + 0.1, r));       // shadow round the pupil
+    c = mix(vec3(0.02, 0.022, 0.035), iris, smoothstep(pr - aa, pr + aa, r));
+    c = mix(c, vec3(0.03, 0.03, 0.045), smoothstep(0.89 - aa, 0.89 + aa, r));
+    float g = 1.0 - smoothstep(0.2 - aa, 0.2 + aa, length(uv - vec2(0.3, 0.36)));
+    g = max(g, 0.55 * (1.0 - smoothstep(0.09 - aa, 0.09 + aa, length(uv - vec2(-0.26, -0.32)))));
+    c = mix(c, vec3(1.0), g);
+    sGlint = g;
+    sGloss = 0.0;
+    return c;
+  } else if (id == 29) { // SHELL: granulated carapace
+    float vis = clamp(1.4 - fw * 2.6, 0.0, 1.0) * k;
+    vec2 cl = floor(uv), f = fract(uv) - 0.5;
+    float hh = sH(cl);
+    vec2 o = (vec2(sH(cl + 3.1), sH(cl + 7.7)) - 0.5) * 0.5;
+    float rad = 0.13 + 0.15 * hh;
+    float bead = (1.0 - smoothstep(rad - fw, rad + fw, length(f - o))) * step(0.3, hh);
+    float shd = (1.0 - smoothstep(rad, rad + 0.14 + fw, length(f - o - vec2(0.07, -0.09)))) * step(0.3, hh);
+    m = 1.0 + vis * (0.16 * bead - 0.15 * shd * (1.0 - bead));
+    m *= 1.0 + k * 0.1 * (sN(uv * 0.3 + 4.0) - 0.5);
+    sGloss = 0.8;
+  } else if (id == 30) { // RIDGE: growth lines, one per unit of u
+    float vis = clamp(1.5 - fwv.x * 3.2, 0.0, 1.0) * k;
+    float f = fract(uv.x);
+    float groove = 1.0 - smoothstep(0.05, 0.1 + fwv.x * 1.5, min(f, 1.0 - f));
+    m = 1.0 + vis * (0.14 * (f - 0.5) - 0.2 * groove + 0.07 * (sH(vec2(floor(uv.x), 5.0)) - 0.5));
+    m *= 1.0 + k * 0.06 * (sN(uv * vec2(0.4, 0.9)) - 0.5);
+    sGloss = 0.7;
+  }
+  return c * m;
+}
+
 vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
   int id = int(sf.z + 0.5);
+  sGloss = 0.0; sGlint = 0.0;
   if (id == 0) return c;
   bool planar = id == 7 || id == 9 || id == 10 || id == 13 || id == 14 || id == 21;
   sTx = planar ? uTexel : uTexel / max(sf.w, 0.05);
@@ -321,6 +413,8 @@ vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
     float cr = sVoro(uv * vec2(0.5, 0.28)).x;
     m *= 1.0 - 0.16 * step(cr, 0.035) * vis;
     m *= 1.0 + 0.07 * step(0.93, sH(floor(uv / 0.08)));
+  } else if (id >= 25) {
+    return skinColor(c, sf, id);
   }
   return c * m;
 }
@@ -332,7 +426,9 @@ export function extendToon(mat) {
     Object.assign(sh.uniforms, WORLD_U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nvarying vec4 vSurf;\nvarying vec3 vWPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvSurf = surf;\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+      // (a negative surf.w marks a patch painted onto a creature's skin: it is pulled a
+      // little toward the camera, so it never sinks into the surface it lies on)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSurf = surf;\nif (surf.w < 0.0) { mvPosition.z += 0.007 * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mvPosition; }\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -346,6 +442,7 @@ export function extendToon(mat) {
             normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
           }
         }
+        sFw = fwidth(vSurf.xy);
         diffuseColor.rgb = surfColor(diffuseColor.rgb, vSurf, vWPos);
         float sWet = uWet * smoothstep(0.5, 0.9, wN.y);
         float sPud = 0.0;
@@ -368,12 +465,21 @@ export function extendToon(mat) {
         'getDirectionalLightInfo( directionalLight, directLight );\n\t\tif ( receiveShadow ) directLight.color *= step( 0.24, dot( geometryNormal, directLight.direction ) );'))
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
         reflectedLight.directDiffuse += lampLight(vWPos, wN, 0.0) * diffuseColor.rgb;
+        if (sGloss > 0.0) { // creature skins: one crisp wet highlight from the sun, a soft sheen at grazing angles
+          vec3 sV = normalize(vViewPosition);
+          #if NUM_DIR_LIGHTS > 0
+          float sSp = pow(max(dot(normal, normalize(directionalLights[0].direction + sV)), 0.0), 36.0);
+          reflectedLight.directDiffuse += directionalLights[0].color * (sGloss * 0.05 * smoothstep(0.3, 0.55, sSp));
+          #endif
+          reflectedLight.indirectDiffuse *= 1.0 + 0.35 * sGloss * pow(1.0 - abs(dot(normal, sV)), 3.0);
+        }
+        totalEmissiveRadiance += vec3(0.5 * sGlint);
         if (sWet > 0.01) {
           float gl = step(0.45, sN(vWPos.xz * 2.1)) * 0.5 + 0.5;
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-5';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-6';
   return mat;
 }
 

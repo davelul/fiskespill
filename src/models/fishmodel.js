@@ -1,4 +1,4 @@
-// Procedural low-poly models for every catchable species in data/fish.js.
+// Procedural models for every catchable species in data/fish.js.
 //
 // Local frame: nose toward +Z, up +Y, centred on the origin, the longest
 // horizontal dimension normalised to 1 (callers scale the group).
@@ -6,16 +6,20 @@
 // Every creature is put together from the same small kit:
 //   Body   - a loft of cross-section rings along a (possibly curved) path. Bodies,
 //            tentacles, legs and shells are all Bodies with different profiles.
-//   skin   - the species' pattern painted through per-face vertex colours.
-//   fins   - thin double-sided sheets; eyes, spines and teeth are tiny cones.
+//            Lofts are smooth-shaded: every ring point carries its own normal,
+//            colour and skin coordinates (scales, wet skin, shell: SURF.F* in builder.js).
+//   skin   - countershaded base colour per vertex; bars, bands, spots, mouth and
+//            gill lines are soft-edged patches laid on the loft (Body.V / paint / dot).
+//   fins   - thin double-sided sheets with fin rays; spines and horns are smooth
+//            cones, teeth stay flat. Eyes are little domes drawn by the EYE skin.
 // Shape variation inside an archetype comes from the species id hash, its
 // weight and rarity, plus a few hints read from its name (a "tuna" gets a
 // lunate tail and finlets, a "cod" three dorsal fins and a chin barbel...).
 
 import * as THREE from 'three';
-import { Builder } from '../render/builder.js';
+import { Builder, SURF } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
-import { hashStr, makeRng, hash2, shade, mixHex, lerp, clamp, TAU } from '../util.js';
+import { hashStr, makeRng, hash2, shade, mixHex, lerp, clamp, smoothstep, TAU } from '../util.js';
 
 const PI = Math.PI;
 const WHITE = 0xf4f2e8, PUPIL = 0x14141c, MOUTH = 0x2a1016, GUM = 0x7a2430, TOOTH = 0xf2eede;
@@ -34,6 +38,7 @@ const lum = (h) => (0.3 * ((h >> 16) & 255) + 0.59 * ((h >> 8) & 255) + 0.11 * (
 const linspace = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n));
 const hash1 = (i, seed) => hash2(i, 7, seed);
 
+// Flat-shaded faces (teeth, plates, caps): one colour, the builder's brightness jitter.
 function tri(b, p0, p1, p2, col) {
   if (vlen(cross(sub(p1, p0), sub(p2, p0))) < 1e-9) return;
   b.tri(p0, p1, p2, col);
@@ -44,6 +49,26 @@ function quad(b, p0, p1, p2, p3, col) {
   else if (!d1) b.tri(p0, p1, p2, col);
   else if (!d2) b.tri(p0, p2, p3, col);
 }
+
+// Smooth faces are made of vertices { p, c, n, s, sid }: position, colour (hex or
+// linear rgb), normal, skin coordinates [u, v, strength] and the SURF id they belong to.
+const _lc = new THREE.Color();
+const lin = (c) => (typeof c === 'number' ? (_lc.setHex(c), [_lc.r, _lc.g, _lc.b]) : c);
+const lmix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const VX = (p, c, n = null, s = null, sid = 0) => ({ p, c, n, s, sid });
+function vt(b, A, B, C) {
+  const fn = cross(sub(B.p, A.p), sub(C.p, A.p));
+  if (vlen(fn) < 1e-10) return;
+  // the material lights the side a face is wound toward, so wind it toward its normals
+  if (A.n && dot(fn, add(add(A.n, B.n), C.n)) < 0) { const q = B; B = C; C = q; }
+  const main = b.cur === b.layers.main, k = b.sid;
+  b.sid = A.sid || 0;
+  if (main) b.vtri(A.p, B.p, C.p, A.c, B.c, C.c, A.n, B.n, C.n, A.s, B.s, C.s);
+  else b.vtri(A.p, B.p, C.p, A.c, B.c, C.c);
+  b.sid = k;
+}
+function vq(b, A, B, C, D) { vt(b, A, B, C); vt(b, A, C, D); }
+
 // Two perpendicular unit vectors for a normal.
 function basis(n) {
   const ref = Math.abs(n[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
@@ -86,13 +111,22 @@ function polyline(pts) {
   };
 }
 
+// Cross-section angles (degrees from the top) for round bodies and for limbs.
+const ANG_BODY = [0, 26, 52, 78, 104, 130, 156, 180];
+const ANG_LIMB = [0, 60, 120, 180];
+
 // ---------------------------------------------------------------------------
 // Body: a loft of rings along a path.
 //   path(u) -> [x, y, z] for u in 0 (nose) .. 1 (tail)
 //   w/ht/hb(u): half width, height above and below the centreline
 //   angs: cross-section angles in degrees from the top (0) to the bottom (180),
-//         mirrored to the other side. Leaving out 0 or 180 gives a flat top/bottom.
+//         mirrored to the other side. Leaving out 0 or 180 gives a flat top/bottom;
+//         an angle listed twice makes a crease (a hard edge along the body).
 //   ref: fixed side vector for paths that leave the horizontal (default: rings stay upright).
+//   nose: length (in u) over which the front end is rounded off to a point.
+//   col(u, a, side): skin colour; a = 0 (top) .. 1 (bottom), as in pt().
+//   sid, rows, v0, str: skin type, how many pattern rows fit between the top and the
+//         bottom line, which of them is row 0 (the lateral line) and str(u, a) strength.
 class Body {
   constructor(o) {
     this.path = o.path ?? ((u) => [0, 0, -u]);
@@ -100,20 +134,27 @@ class Body {
     this.straight = !!o.straight;
     const r = o.r;
     this.w = o.w ?? r; this.ht = o.ht ?? r; this.hb = o.hb ?? this.ht;
-    this.angs = (o.angs ?? [0, 40, 80, 125, 180]).map((d) => (d * PI) / 180);
+    this.angs = (o.angs ?? ANG_BODY).map((d) => (d * PI) / 180);
     this.sqx = o.sqx ?? 1; this.sqy = o.sqy ?? 1;
     this.warp = o.warp ?? null;
+    this.nose = o.nose ?? 0;
+    this.col = o.col ?? null;
+    this.sid = o.sid ?? 0; this.rows = o.rows ?? 16; this.v0 = o.v0 ?? 0.44; this.str = o.str ?? null;
     const m = (this.m = this.angs.length);
     this.sharedTop = this.angs[0] < 1e-4; this.sharedBot = this.angs[m - 1] > PI - 1e-4;
     // ring point k -> [j, side]
     this.idx = [];
     for (let j = 0; j < m; j++) this.idx.push([j, 1]);
-    for (let j = this.sharedBot ? m - 2 : m - 1; j >= (this.sharedTop ? 1 : 0); j--) this.idx.push([j, -1]);
+    const jb = this.sharedBot ? m - 2 : m - 1;
+    for (let j = jb; j >= (this.sharedTop ? 1 : 0); j--) this.idx.push([j, -1]);
     this.n = this.idx.length;
+    // angle index -> ring point on the far side
+    this.kNeg = this.angs.map((_, j) => (j === 0 && this.sharedTop ? 0 : j === m - 1 && this.sharedBot ? m - 1 : m + jb - j));
     this.us = o.us;
     this.rings = this.us.map((u) => this.ring(u));
     this.len = 0;
     for (let i = 1; i < this.rings.length; i++) this.len += vlen(sub(this.rings[i].c, this.rings[i - 1].c));
+    this._g = null; this._vv = null; this._vf = null;
   }
 
   frame(u) {
@@ -128,7 +169,9 @@ class Body {
   }
 
   ring(u) {
-    const f = this.frame(u), w = this.w(u), ht = this.ht(u), hb = this.hb(u);
+    const f = this.frame(u);
+    let w = this.w(u), ht = this.ht(u), hb = this.hb(u);
+    if (u < this.nose) { const q = 1 - u / this.nose, k = Math.sqrt(Math.max(0, 1 - q * q)); w *= k; ht *= k; hb *= k; }
     const pts = this.idx.map(([j, side]) => {
       const a = this.angs[j];
       let sx = Math.sin(a), sy = Math.cos(a);
@@ -141,7 +184,61 @@ class Body {
     return { u, c: f.p, f, pts };
   }
 
-  // Emit ring segments i0..i1 into builder b. colFn(i, j, side, u, half) -> colour;
+  // Per ring: how far round each point lies (0 top .. 1 bottom, by arc length), the
+  // half girth, the running pattern coordinate along the body and smooth normals.
+  grid() {
+    if (this._g) return this._g;
+    const { rings, n, m } = this, nr = rings.length, AF = [], G = [];
+    for (const R of rings) {
+      let tot = this.sharedTop ? 0 : vlen(sub(R.pts[0], R.pts[n - 1])) / 2;
+      const cum = [tot];
+      for (let j = 1; j < m; j++) { tot += vlen(sub(R.pts[j], R.pts[j - 1])); cum.push(tot); }
+      if (!this.sharedBot) tot += vlen(sub(R.pts[m - 1], R.pts[m])) / 2;
+      G.push(tot);
+      AF.push(cum.map((c, j) => (tot > 1e-7 ? c / tot : this.angs[j] / PI)));
+    }
+    const gmin = Math.max(...G) * 0.3, U = [0];
+    for (let i = 1; i < nr; i++) {
+      let ds = 0;
+      for (let k = 0; k < n; k++) ds += vlen(sub(rings[i].pts[k], rings[i - 1].pts[k]));
+      U.push(U[i - 1] + ((ds / n) * this.rows) / Math.max((G[i] + G[i - 1]) / 2, gmin));
+    }
+    const N = rings.map((R, i) => {
+      const A = rings[Math.max(0, i - 1)], B = rings[Math.min(nr - 1, i + 1)];
+      return R.pts.map((p, k) => {
+        const pa = R.pts[(k + n - 1) % n], pb = R.pts[(k + 1) % n];
+        const da = sub(p, pa), db = sub(pb, p), la = vlen(da), lb = vlen(db);
+        const ta = la < 1e-7 ? db : lb < 1e-7 ? da : add(da, db);   // one-sided at a crease
+        let nn = cross(ta, sub(B.pts[k], A.pts[k]));
+        if (vlen(nn) < 1e-12) { nn = sub(p, R.c); if (vlen(nn) < 1e-9) nn = mul(R.f.F, i < nr / 2 ? 1 : -1); }
+        return norm(nn);
+      });
+    });
+    return (this._g = { AF, G, U, N });
+  }
+
+  // The ring points as vertices with colour from colFn(u, a, side).
+  verts(colFn = this.col) {
+    if (this._vv && this._vf === colFn) return this._vv;
+    const g = this.grid(), fn = colFn ?? (() => WHITE);
+    this._vf = colFn;
+    return (this._vv = this.rings.map((R, i) => R.pts.map((p, k) => {
+      const [j, side] = this.idx[k], af = g.AF[i][j];
+      return VX(p, lin(fn(R.u, this.angs[j] / PI, side)), g.N[i][k], this.sid ? [g.U[i], (af - this.v0) * this.rows, this.str ? this.str(R.u, af, side) : 1] : null, this.sid);
+    })));
+  }
+
+  // Smooth loft of ring segments i0..i1 into builder b.
+  emitS(b, i0, i1, colFn = this.col) {
+    const vv = this.verts(colFn), n = this.n;
+    for (let i = i0; i < i1; i++) {
+      const A = vv[i], B = vv[i + 1];
+      for (let k = 0; k < n; k++) { const k1 = (k + 1) % n; vq(b, A[k], A[k1], B[k1], B[k]); }
+    }
+    return this;
+  }
+
+  // Flat-shaded loft. colFn(i, j, side, u, half) -> colour per face;
   // returning different colours for half 0/1 splits the face along its diagonal.
   emit(b, i0, i1, colFn) {
     const { n, m } = this;
@@ -164,9 +261,9 @@ class Body {
     return this;
   }
 
-  cap(b, i, col) {
-    const R = this.rings[i];
-    for (let k = 0; k < this.n; k++) tri(b, R.c, R.pts[k], R.pts[(k + 1) % this.n], col);
+  cap(b, i, col, inset = 0.04) {
+    const R = this.rings[i], pts = R.pts.map((p) => mix3(p, R.c, inset)); // a little smaller than the ring, so its rim never shows
+    for (let k = 0; k < this.n; k++) tri(b, R.c, pts[k], pts[(k + 1) % this.n], col);
     return this;
   }
 
@@ -177,22 +274,34 @@ class Body {
     while (i < us.length - 2 && u > us[i + 1]) i++;
     return [i, (u - us[i]) / (us[i + 1] - us[i] || 1)];
   }
+  _ang(a) {
+    const { angs, m } = this, th = clamp(a * PI, angs[0], angs[m - 1]);
+    let j = 0;
+    while (j < m - 2 && th >= angs[j + 1]) j++;
+    return [j, clamp((th - angs[j]) / (angs[j + 1] - angs[j] || 1), 0, 1)];
+  }
   ctr(u) { const [i, t] = this._seg(u); return mix3(this.rings[i].c, this.rings[i + 1].c, t); }
 
   // Point on the lofted skin. a: 0 = top .. 1 = bottom, out: offset along the radial direction.
   pt(u, a, side = 1, out = 0) {
-    const [i, t] = this._seg(u), { angs, m, n } = this;
-    const th = clamp(a * PI, angs[0], angs[m - 1]);
-    let j = 0;
-    while (j < m - 2 && th > angs[j + 1]) j++;
-    const s = (th - angs[j]) / (angs[j + 1] - angs[j]);
-    const kOf = (jj) => (side > 0 ? jj : this.idx.findIndex(([q, sd]) => q === jj && (sd === -1 || (q === 0 && this.sharedTop) || (q === m - 1 && this.sharedBot))));
-    const k0 = kOf(j), k1 = kOf(j + 1);
+    const [i, t] = this._seg(u), [j, s] = this._ang(a);
+    const k0 = side > 0 ? j : this.kNeg[j], k1 = side > 0 ? j + 1 : this.kNeg[j + 1];
     const A = this.rings[i], B = this.rings[i + 1];
     const p = mix3(mix3(A.pts[k0], A.pts[k1], s), mix3(B.pts[k0], B.pts[k1], s), t);
     if (!out) return p;
     const d = sub(p, mix3(A.c, B.c, t)), l = vlen(d);
     return l > 1e-6 ? mad(p, d, out / l) : mad(p, A.f.U, out);
+  }
+  // Full vertex on the skin (position lifted `out` along the normal, the skin's own
+  // colour unless `col` is given), for patches that have to blend into the loft.
+  V(u, a, side = 1, out = 0, col = null) {
+    const vv = this.verts(), [i, t] = this._seg(u), [j, s] = this._ang(a);
+    const k0 = side > 0 ? j : this.kNeg[j], k1 = side > 0 ? j + 1 : this.kNeg[j + 1];
+    const q = [vv[i][k0], vv[i][k1], vv[i + 1][k0], vv[i + 1][k1]], w = [(1 - s) * (1 - t), s * (1 - t), (1 - s) * t, s * t];
+    const bl = (key, len) => { const r = new Array(len).fill(0); for (let e = 0; e < 4; e++) for (let d = 0; d < len; d++) r[d] += q[e][key][d] * w[e]; return r; };
+    const n = norm(bl('n', 3)), sf = this.sid ? bl('s', 3) : [0, 0, 0];
+    if (out > 0) sf[2] = -1 - sf[2]; // a patch on the skin: see SURF in builder.js
+    return VX(mad(bl('p', 3), n, out), col != null ? lin(col) : bl('c', 3), n, sf, this.sid);
   }
   nrm(u, a, side = 1) { return norm(sub(this.pt(u, a, side), this.ctr(u))); }
   top(u, out = 0) {
@@ -206,70 +315,124 @@ class Body {
   girth(u) { return (this.w(u) + (this.ht(u) + this.hb(u)) / 2) * 0.5 * PI; } // ~half perimeter
 
   // Colour patch hugging the surface (split at ring and angle boundaries).
-  paint(b, u0, u1, a0, a1, side, col, out = 0.004) {
+  // soft: width (in u) of a rim that fades into the skin.
+  paint(b, u0, u1, a0, a1, side, col, out = 0.004, soft = 0) {
+    if (b.cur === b.layers.main) out *= 0.4; // the material keeps patches on top; glow layers rely on the offset alone
     const uc = [u0, ...this.us.filter((u) => u > u0 + 1e-3 && u < u1 - 1e-3), u1];
     const ac = [a0, ...this.angs.map((x) => x / PI).filter((a) => a > a0 + 1e-3 && a < a1 - 1e-3), a1];
-    for (let i = 0; i < uc.length - 1; i++) for (let j = 0; j < ac.length - 1; j++) {
-      quad(b, this.pt(uc[i], ac[j], side, out), this.pt(uc[i + 1], ac[j], side, out), this.pt(uc[i + 1], ac[j + 1], side, out), this.pt(uc[i], ac[j + 1], side, out), col);
+    if (soft) {
+      const sa = Math.min(0.08, (soft * (this.len || 1)) / Math.max(this.girth((u0 + u1) / 2), 1e-3));
+      uc.unshift(u0 - soft); uc.push(u1 + soft); ac.unshift(a0 - sa); ac.push(a1 + sa);
     }
+    const nu = uc.length, na = ac.length;
+    const g = uc.map((u, i) => ac.map((a, j) => this.V(u, clamp(a, 0, 1), side, out, soft && (i === 0 || j === 0 || i === nu - 1 || j === na - 1) ? null : col)));
+    for (let i = 0; i < nu - 1; i++) for (let j = 0; j < na - 1; j++) vq(b, g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]);
   }
-  // Small diamond decal of world size `size` centred on (u, a).
-  dot(b, u, a, side, size, col, out = 0.005, len = 1) {
-    const L = this.len || 1;
+  // Round spot of world size `size` centred on (u, a). mode: 'hard' (a crisp disc, the centre in
+  // o.core), 'soft' (a disc with a rim fading into the skin) or 'blur' (all fade).
+  dot(b, u, a, side, size, col, out = 0.005, len = 1, o = {}) {
+    const L = this.len || 1, main = b.cur === b.layers.main, mode = o.mode ?? (main ? 'soft' : 'hard'), seg = o.seg ?? 6;
+    if (main) out *= 0.4;
     const du = (size * len) / L, da = Math.min(0.2, size / Math.max(this.girth(u), 1e-3));
-    quad(b, this.pt(u - du, a, side, out), this.pt(u, a + da, side, out), this.pt(u + du, a, side, out), this.pt(u, a - da, side, out), col);
+    const ring = (rho, c) => Array.from({ length: seg }, (_, i) => { const ph = (i / seg) * TAU + 0.5; return this.V(u + du * rho * Math.cos(ph), clamp(a + da * rho * Math.sin(ph), 0, 1), side, out, c); });
+    const C = this.V(u, a, side, out, o.core ?? col);
+    const r0 = ring(mode === 'soft' ? 0.66 : mode === 'blur' ? 1.25 : 1, mode === 'blur' ? null : col);
+    for (let i = 0; i < seg; i++) vt(b, C, r0[i], r0[(i + 1) % seg]);
+    if (mode === 'soft') { const r1 = ring(1.25, null); for (let i = 0; i < seg; i++) { const k = (i + 1) % seg; vq(b, r0[i], r1[i], r1[k], r0[k]); } }
   }
 }
 
 // --- small parts -----------------------------------------------------------
-// Cone from p0 (base radius r) to the point p1.
-function spike(b, p0, p1, r, col, seg = 3, col2 = col) {
-  const n = norm(sub(p1, p0)), [t1, t2] = basis(n);
+// Smooth cone from p0 (base radius r, colour col) to the point p1 (colour col2).
+function spike(b, p0, p1, r, col, seg = 5, col2 = col) {
+  seg = Math.max(5, seg + 1);
+  const ax = sub(p1, p0), H = vlen(ax), n = norm(ax), [t1, t2] = basis(n), ring = [];
   for (let i = 0; i < seg; i++) {
-    const a = (i / seg) * TAU, c = ((i + 1) / seg) * TAU;
-    tri(b, add(mad(p0, t1, Math.cos(a) * r), mul(t2, Math.sin(a) * r)), add(mad(p0, t1, Math.cos(c) * r), mul(t2, Math.sin(c) * r)), p1, i % 2 ? col2 : col);
+    const a = (i / seg) * TAU, d = add(mul(t1, Math.cos(a)), mul(t2, Math.sin(a)));
+    ring.push(VX(mad(p0, d, r), col, norm(add(mul(d, H), mul(n, r)))));
   }
+  for (let i = 0; i < seg; i++) { const A = ring[i], B = ring[(i + 1) % seg]; vt(b, A, B, VX(p1, col2, norm(add(A.n, B.n)))); }
 }
-// Frustum bump along normal n: side colour + cap colour (eyes, lumps, suckers).
+// Rounded bump along normal n: side colour + cap colour (lumps, suckers, glowing eyes).
 function bump(b, P, n, r, h, r2, colSide, colCap, seg = 6) {
-  const [t1, t2] = basis(n), top = mad(P, n, h), ring = [], ring2 = [];
+  seg = Math.max(8, seg);
+  n = norm(n);
+  const [t1, t2] = basis(n), top = mad(P, n, h), lo = [], hi = [], cap = [];
   for (let i = 0; i < seg; i++) {
     const a = (i / seg) * TAU + 0.4, d = add(mul(t1, Math.cos(a)), mul(t2, Math.sin(a)));
-    ring.push(mad(P, d, r)); ring2.push(mad(top, d, r2));
+    lo.push(VX(mad(P, d, r), colSide, norm(mad(d, n, 0.3))));
+    hi.push(VX(mad(top, d, r2), colSide, norm(mad(d, n, 0.9))));
+    cap.push(VX(mad(top, d, r2), colCap, norm(mad(n, d, 0.5))));
   }
+  const C = VX(mad(top, n, r2 * 0.18), colCap, n);
   for (let i = 0; i < seg; i++) {
     const k = (i + 1) % seg;
-    quad(b, ring[i], ring[k], ring2[k], ring2[i], colSide);
-    if (r2 > 0) tri(b, top, ring2[i], ring2[k], colCap);
+    vq(b, lo[i], lo[k], hi[k], hi[i]);
+    if (r2 > 0) vt(b, C, cap[i], cap[k]);
   }
 }
-// Fan of triangles from a root point, swinging from dirA to dirB.
-function fanFin(b, root, dirA, dirB, len, n, colFn, lenFn = () => 1, root2 = root) {
-  let prev = null;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, d = norm(mix3(dirA, dirB, t));
-    const p = mad(mix3(root, root2, t), d, len * lenFn(t));
-    if (prev) {
-      if (root2 === root) tri(b, root, prev, p, colFn(i - 1));
-      else quad(b, mix3(root, root2, (i - 1) / n), prev, p, mix3(root, root2, t), colFn(i - 1));
-    }
-    prev = p;
+// Smooth ellipsoid centred on c, shading from col (top) to o.bot.
+function ball(b, c, rx, col, o = {}) {
+  const ry = o.ry ?? rx, rz = o.rz ?? rx, seg = o.seg ?? 8, rings = o.rings ?? 5, bot = lin(o.bot ?? col), top = lin(col);
+  const P = (j, i) => {
+    const t = (j / rings) * PI, ph = (i / seg) * TAU, d = [Math.sin(t) * Math.cos(ph), Math.cos(t), Math.sin(t) * Math.sin(ph)];
+    return VX([c[0] + d[0] * rx, c[1] + d[1] * ry, c[2] + d[2] * rz], lmix(top, bot, smoothstep(0.35, 0.7, j / rings)), norm([d[0] / rx, d[1] / ry, d[2] / rz]));
+  };
+  for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) vq(b, P(j, i), P(j, i + 1), P(j + 1, i + 1), P(j + 1, i));
+}
+
+// Colours of a fin from its root to its edge: a darker root (melting into the body colour
+// when given), the fin colour, and a paler, thinner-looking trailing edge.
+function finCols(col, col2 = col, rootCol = null) {
+  const c = lin(col), root = lin(shade(col2, 0.86));
+  return { root: rootCol ? lmix(root, lin(rootCol), 0.5) : root, mid: c, tip: lin(mixHex(col, 0xffffff, 0.24)) };
+}
+// One strip of fin membrane between a root line and an edge line (arrays of points).
+// vs: ray coordinate per point. colAt(i) -> finCols for that point.
+function finStrip(b, roots, tips, vs, colAt, o = {}) {
+  const sid = o.sid ?? SURF.FIN, k = o.str ?? 1, mids = o.mids;
+  let pr = null;
+  for (let i = 0; i < roots.length; i++) {
+    const c = colAt(i), v = vs[i];
+    const row = [VX(roots[i], c.root, null, [0, v, k], sid)];
+    if (mids) row.push(VX(mids[i], lmix(c.root, c.mid, 0.8), null, [0.5, v, k], sid));
+    row.push(VX(tips[i], mids ? c.tip : lmix(c.mid, c.tip, 0.7), null, [1, v, k], sid));
+    if (pr) for (let q = 0; q < row.length - 1; q++) vq(b, pr[q], row[q], row[q + 1], pr[q + 1]);
+    pr = row;
   }
+}
+// Fan of fin rays from a root point (or a root line root -> root2), swinging from dirA to dirB.
+// colFn(i) gives the colour of the i-th of n panels.
+function fanFin(b, root, dirA, dirB, len, n, colFn, lenFn = () => 1, root2 = root, o = {}) {
+  const N = o.sub ?? Math.max(6, n * 4), roots = [], tips = [], vs = [], rays = o.rays ?? Math.max(5, N);
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, d = norm(mix3(dirA, dirB, t)), r = mix3(root, root2, t);
+    roots.push(r); tips.push(mad(r, d, len * lenFn(t))); vs.push(t * rays);
+  }
+  const cs = Array.from({ length: n }, (_, i) => finCols(colFn(i), colFn(i), o.rootCol));
+  finStrip(b, roots, tips, vs, (i) => cs[Math.min(n - 1, Math.floor((i / N) * n))], o);
 }
 // Flat ribbon along points with half-width function (antennae, tentacle ribbons).
 function ribbon(b, pts, side, wFn, colFn) {
-  for (let i = 0; i < pts.length - 1; i++) {
-    const w0 = wFn(i / (pts.length - 1)), w1 = wFn((i + 1) / (pts.length - 1));
-    quad(b, mad(pts[i], side, -w0), mad(pts[i], side, w0), mad(pts[i + 1], side, w1), mad(pts[i + 1], side, -w1), colFn(i));
+  const n = pts.length - 1;
+  let pr = null;
+  for (let i = 0; i <= n; i++) {
+    const w = wFn(i / n), c = lin(colFn(Math.min(i, n - 1)));
+    const row = [VX(mad(pts[i], side, -w), c), VX(mad(pts[i], side, w), c)];
+    if (pr) vq(b, pr[0], pr[1], row[1], row[0]);
+    pr = row;
   }
 }
-// Tube through points with radii (legs, arms, stalks).
-function tube(b, pts, rad, colFn, o = {}) {
+// Smooth tube through points with radii (legs, arms, stalks). col: colour or (u, a, side) => colour.
+function tube(b, pts, rad, col, o = {}) {
   const n = pts.length - 1;
   const rf = typeof rad === 'function' ? rad : curve(rad.map((r, i) => [i / (rad.length - 1), r]));
-  const body = new Body({ path: (o.smooth ? spline : polyline)(pts), us: linspace(0, 1, o.segs ?? n), r: rf, angs: o.angs ?? [0, 120], ref: o.ref });
-  body.emit(b, 0, body.us.length - 1, typeof colFn === 'function' ? colFn : () => colFn);
-  if (o.cap) body.cap(b, body.us.length - 1, typeof colFn === 'function' ? colFn(n, 0, 1, 1, 0) : colFn);
+  const body = new Body({
+    path: (o.smooth ? spline : polyline)(pts), us: linspace(0, 1, o.segs ?? n), r: rf, angs: o.angs ?? ANG_LIMB, ref: o.ref,
+    col: typeof col === 'function' ? col : () => col, sid: o.sid ?? 0, rows: o.rows ?? 6, v0: o.v0 ?? 0.5, str: o.str,
+  });
+  body.emitS(b, 0, body.us.length - 1);
+  if (o.cap) body.cap(b, body.us.length - 1, typeof col === 'function' ? col(1, 0.5, 1) : col);
   return body;
 }
 
@@ -282,64 +445,62 @@ const FIN = {
   sickle: (t) => Math.pow(1 - t, 1.5),
   tri: (t) => (t < 0.3 ? 0.35 + 0.65 * (t / 0.3) : 1 - ((t - 0.3) / 0.7)),
   marlin: (t) => (t < 0.12 ? 0.5 + t * 4.2 : Math.max(0.16, 1 - (t - 0.12) * 3.2)) * Math.min(1, (1 - t) * 6),
+  shark: (t) => (t < 0.55 ? Math.pow(t / 0.55, 0.85) : lerp(1, 0.14, Math.pow((t - 0.55) / 0.45, 0.7))),
 };
 
-// Fin along the dorsal (sign 1) or ventral (sign -1) midline of a body.
+// Fin along the dorsal (sign 1) or ventral (sign -1) midline of a body. n: number of
+// spines when the edge is jagged (jag > 0), otherwise how finely the outline is sampled.
 function ridgeFin(b, body, o) {
   const { u0, u1, h, n = 4, shape = FIN.lobe, sweep = 0.4, sign = 1, col, col2 = col, jag = 0, sink = 0.006 } = o;
-  const ts = o.ts ?? linspace(0, 1, n);
-  let pb = null, pt = null;
+  const sub4 = o.sub ?? 4;
+  let ts;
+  if (o.ts) { ts = [o.ts[0]]; for (let i = 1; i < o.ts.length; i++) for (let q = 1; q <= 3; q++) ts.push(lerp(o.ts[i - 1], o.ts[i], q / 3)); }
+  else ts = linspace(0, 1, jag ? n * sub4 : clamp(n * 3, 8, 16));
+  const rays = o.rays ?? (jag ? n : Math.max(5, Math.round((u1 - u0) * (body.len || 1) * 75)));
+  const roots = [], tips = [], vs = [], cs = [];
   ts.forEach((tt, i) => {
     const u = lerp(u0, u1, tt), f = body.frame(u);
     const base = sign > 0 ? body.top(u, -sink) : body.bot(u, -sink);
     let hh = h * shape(tt) * (o.hScale ? o.hScale(u) : 1);
-    if (jag && i % 2) hh *= 1 - jag;
-    const tip = add(mad(base, f.U, sign * hh), mul(f.F, -sweep * hh));
-    if (pb) quad(b, pb, base, tip, pt, i % 2 ? col : col2);
-    pb = base; pt = tip;
+    if (jag) hh *= 1 - jag * Math.pow(Math.abs(Math.sin((PI * i) / sub4)), 0.6);
+    roots.push(base); tips.push(add(mad(base, f.U, sign * hh), mul(f.F, -sweep * hh))); vs.push(tt * rays);
+    cs.push(finCols(col, col2, body.col ? body.V(u, sign > 0 ? 0 : 1).c : null));
   });
+  finStrip(b, roots, tips, vs, (i) => cs[i], o);
 }
 
 // Tail fin in the vertical plane, growing toward -Z from the peduncle end c (half height hp).
 function caudal(b, c, hp, o) {
   const { type = 'fork', len = 0.2, span = 0.14, col, col2 = col, fork = 0.5, low = 1 } = o;
-  const P = (dz, dy) => [c[0], c[1] + dy, c[2] - dz];
-  const T = P(-0.012, hp), B = P(-0.012, -hp);
+  const P = (q) => [c[0], c[1] + q[1], c[2] - q[0]];
+  const bez = (A, C, B, s) => [(1 - s) * (1 - s) * A[0] + 2 * s * (1 - s) * C[0] + s * s * B[0], (1 - s) * (1 - s) * A[1] + 2 * s * (1 - s) * C[1] + s * s * B[1]];
+  // the outline as [distance back, height] for t = 0 (top) .. 1 (bottom); bow: how far the leading edges bulge
+  let edge, N = 12, bow = 0.12;
   switch (type) {
-    case 'round': {
-      const pts = [T];
-      for (let i = 0; i <= 4; i++) { const a = lerp(-1.15, 1.15, i / 4); pts.push(P(len * Math.pow(Math.cos(a), 0.55), -span * Math.sin(a) / Math.sin(1.15))); }
-      pts.push(B);
-      const mid = P(len * 0.3, 0);
-      for (let i = 0; i < pts.length - 1; i++) tri(b, mid, pts[i], pts[i + 1], i % 2 ? col : col2);
-      tri(b, mid, B, T, col2);
+    case 'round': edge = (t) => { const a = lerp(1.15, -1.15, t); return [len * Math.pow(Math.cos(a), 0.55), (span * Math.sin(a)) / Math.sin(1.15)]; }; bow = 0.2; break;
+    case 'trunc': edge = (t) => [len * (1 - 0.1 * Math.sin(PI * t) - 0.05 * Math.pow(Math.abs(2 * t - 1), 6)), lerp(span, -span * low, t) * (1 - 0.06 * Math.pow(Math.abs(2 * t - 1), 8))]; bow = 0.08; break;
+    case 'point': edge = (t) => [len * (1 - Math.pow(Math.abs(2 * t - 1), 1.4)), lerp(hp, -hp, t) * 1.2]; bow = 0; N = 6; break;
+    case 'hetero': { // long upper lobe, short lower one (sharks, sturgeons)
+      const U = [len, span], Nn = [len * 0.3, 0], D = [len * 0.5 * low, -span * 0.62 * low];
+      edge = (t) => (t < 0.56 ? bez(U, [len * 0.84, span * 0.5], Nn, Math.pow(t / 0.56, 0.9)) : bez(Nn, [len * 0.46 * low + 0.01, -span * 0.22 * low], D, (t - 0.56) / 0.44));
+      bow = 0.1; N = 14;
       break;
     }
-    case 'trunc': {
-      const N = P(len * 0.9, 0), M = P(len * 0.25, 0);
-      quad(b, T, P(len, span), N, M, col); quad(b, B, M, N, P(len, -span * low), col2); tri(b, T, M, B, col2);
-      break;
-    }
-    case 'point': {
-      tri(b, T, P(len, 0), B, col);
-      break;
-    }
-    case 'hetero': {
-      const N = P(len * 0.3, 0);
-      quad(b, T, P(len * 0.62, span * 0.72), P(len, span), P(len * 0.9, span * 0.68), col);
-      tri(b, T, P(len * 0.9, span * 0.68), N, col);
-      tri(b, T, N, B, col2);
-      quad(b, B, N, P(len * 0.42 * low + 0.02, -span * 0.4 * low), P(len * 0.5 * low, -span * 0.62 * low), col2);
-      break;
-    }
-    default: { // fork / lunate: two lobes around a notch
-      const N = P(len * (1 - fork), 0);
-      const k = o.thin ?? 0.5;
-      quad(b, T, P(len * k, lerp(hp, span, 0.72)), P(len, span), N, col);
-      quad(b, B, N, P(len * (0.92 + 0.08 * low), -span * low), P(len * k, -lerp(hp, span, 0.72) * low), col2);
-      tri(b, T, N, B, col2);
+    default: { // fork / lunate: two lobes round a notch
+      const U = [len, span], D = [len * (0.92 + 0.08 * low), -span * low], Nn = [len * (1 - fork), 0], k = (o.thin ?? 0.5) - 0.5;
+      const cu = [lerp(Nn[0], U[0], 0.5) - len * (0.06 + k * 0.9), span * (0.42 - k)], cd = [lerp(Nn[0], D[0], 0.5) - len * (0.06 + k * 0.9), -span * low * (0.42 - k)];
+      edge = (t) => (t < 0.5 ? bez(U, cu, Nn, t * 2) : bez(Nn, cd, D, t * 2 - 1));
+      bow = 0.16 + k * 0.5;
     }
   }
+  const roots = [], mids = [], tips = [], vs = [], cs = finCols(col, col2, o.rootCol);
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, r = [-0.012, lerp(hp, -hp, t)], e = edge(t);
+    const d = [e[0] - r[0], e[1] - r[1]], out = Math.pow(Math.abs(2 * t - 1), 3) * bow * Math.sign(0.5 - t); // edge rays bow outward
+    roots.push(P(r)); tips.push(P(e)); mids.push(P([r[0] + d[0] * 0.5, r[1] + d[1] * 0.5 + Math.hypot(d[0], d[1]) * out]));
+    vs.push(t * (o.rays ?? 15));
+  }
+  finStrip(b, roots, tips, vs, () => cs, { ...o, mids });
 }
 
 // ---------------------------------------------------------------------------
@@ -350,11 +511,11 @@ function makeKit(sp) {
   b.jit = t.jit = 0.025;
   b._seed = (seed | 1) >>> 0; t._seed = ((seed >>> 3) | 1) >>> 0;
   const A = sp.colA, B = sp.colB, C = sp.colC, pat = sp.pattern, lumA = lum(A);
-  const light = mixHex(A, 0xffffff, 0.3);
+  const light = mixHex(A, 0xffffff, 0.36);
   const fin0 = lumA > 0.5 ? shade(A, 0.74) : mixHex(A, 0xffffff, 0.26);
   const P = {
     A, B, C, pat, light,
-    back: shade(A, 0.9),
+    back: shade(A, 0.76),
     belly: pat === 'belly' ? B : pat === 'plain' && lum(B) > lumA ? mixHex(A, B, 0.75) : light,
     fin: pat === 'tips' ? B : C ?? (pat === 'plain' ? mixHex(A, B, 0.65) : fin0),
     fin2: pat === 'tips' ? C ?? B : C ?? (pat === 'plain' ? mixHex(A, B, 0.65) : fin0),
@@ -371,6 +532,8 @@ function makeKit(sp) {
     glowEyes: pat === 'glow' && (sp.hostile || sp.zone >= 8),
     pivot: [0, 0, 0], mouth: [0, 0, 0], tailU: 0.75, anim: {},
   };
+  // iris: silver to pale gold, amber for the dangerous ones
+  K.iris = K.menace ? 0xf2c04a : mixHex(0xf4f2e8, 0xecd27c, 0.15 + 0.55 * hash1(3, seed));
   K.is = (re) => re.test(K.nm);
   K.base = new THREE.Matrix4();
   K.tilt = (ax) => { K.base.makeRotationX(ax); b.m.copy(K.base); t.m.copy(K.base); };
@@ -383,28 +546,24 @@ function makeKit(sp) {
   return K;
 }
 
-// Pattern as a per-face colour function for a lofted body.
-function skinFn(K, body, o = {}) {
-  const { A, B, back, belly, pat } = K.P, { angs, m } = body;
-  const mid = (j) => (j < 0 ? 0 : j >= m - 1 ? PI : (angs[j] + angs[j + 1]) / 2);
-  const u0 = o.u0 ?? 0.19, u1 = o.u1 ?? 0.97;
-  let jBand = 0;
-  for (let j = 1; j < m - 1; j++) if (Math.abs(mid(j) - 1.13) < Math.abs(mid(jBand) - 1.13)) jBand = j;
-  const off = K.seed % 3, bellyB = mixHex(B, 0xffffff, 0.25);
-  const stripes = o.stripes, halfU = o.halfU ?? 0.5;
-  return (i, j, side, u, half) => {
-    const am = mid(j), low = am > 2.4, top = am < 0.6;
-    let c = low ? belly : top ? back : A;
-    switch (pat) {
-      case 'belly': if (am > 1.6) c = B; break;
-      case 'bands': if (j === jBand && u > u0 && u < u1) c = B; break;
-      case 'stripes': if (stripes && stripes.some(([a, z]) => u > a && u < z)) c = low && !o.wrap ? mixHex(B, belly, 0.4) : B; break;
-      case 'half': if (u > halfU) c = low ? bellyB : top ? shade(B, 0.92) : B; break;
-      case 'tiger': if (am < (o.tigerA ?? 2.0) && u > u0 && u < u1) { const s = i + j + half; if ((s + off) % 3 === 0 && hash1(s, K.seed) > 0.1) c = B; } break;
-    }
-    return o.tint ? o.tint(c, i, j, side, u) : c;
+// Base skin colour for a lofted body: darker back, paler belly, blended round the body.
+// a: 0 (top) .. 1 (bottom). The two-tone patterns that need crisp shapes (bars, bands,
+// tiger stripes, spots) are laid on top by skinMarks().
+function skinFn(K, o = {}) {
+  const { A, B, back, belly, pat } = K.P;
+  const halfU = o.halfU ?? 0.5, bellyB = mixHex(B, 0xffffff, 0.3), backB = shade(B, 0.8), ba = o.bellyA ?? 0.44, bk = o.bellyK ?? 0.85;
+  return (u, a, side) => {
+    const tb = 1 - smoothstep(0.02, 0.42, a), tl = smoothstep(0.56, 0.92, a);
+    let c = mixHex(A, back, tb);
+    if (pat === 'belly') c = mixHex(c, B, smoothstep(ba, ba + 0.15, a));
+    else c = mixHex(c, belly, tl * bk);
+    if (pat === 'half') c = mixHex(c, mixHex(mixHex(B, backB, tb), bellyB, tl * bk), smoothstep(halfU - 0.045, halfU + 0.045, u));
+    return o.tint ? o.tint(c, u, a, side) : c;
   };
 }
+
+// Where the rear edge of the gill cover runs: u for a given a (it bows back at mid height).
+const gillArc = (gu, bulge = 0.045) => (a) => gu + (a > 0.14 && a < 0.8 ? bulge * Math.pow(Math.sin((PI * (a - 0.14)) / 0.66), 0.8) : 0);
 
 const mergeUs = (base, extra, eps) => [...extra, ...base.filter((u) => extra.every((e) => Math.abs(e - u) > eps))].sort((x, y) => x - y);
 function stripeBands(n, s0, s1, duty = 0.42) {
@@ -412,57 +571,131 @@ function stripeBands(n, s0, s1, duty = 0.42) {
   return Array.from({ length: n }, (_, k) => [s0 + (k + 0.5 - duty / 2) * per, s0 + (k + 0.5 + duty / 2) * per]);
 }
 
-// Lofts the main body of a fish-like creature: pattern-aware ring layout, split
-// between the body and tail builders, capped at both ends.
+// Rows of soft-edged quads between cross-sections (arrays of vertices) of a mark on a body.
+function markStrip(b, rows) {
+  for (let i = 1; i < rows.length; i++) for (let q = 0; q < rows[i].length - 1; q++) vq(b, rows[i - 1][q], rows[i - 1][q + 1], rows[i][q + 1], rows[i][q]);
+}
+// Vertical bars (pattern 'stripes'): list of [u0, u1]. They narrow and fade toward the belly unless o.wrap.
+function bars(K, body, list, o = {}) {
+  const col = lin(o.col ?? K.P.B), aMax = o.wrap ? 1 : 0.9, f = o.feather ?? 0.011;
+  const as = [0, ...body.angs.map((x) => x / PI).filter((a) => a > 0.02 && a < aMax - 0.02), aMax];
+  for (const [u0, u1] of list) for (const s of [1, -1]) {
+    const mid = (u0 + u1) / 2;
+    markStrip(K.at(mid), as.map((a) => {
+      const hw = ((u1 - u0) / 2) * (o.wrap ? 1 : 1 - 0.3 * a), fade = o.wrap ? 0 : smoothstep(0.52, 0.9, a);
+      return [mid - hw - f, mid - hw + f * 0.3, mid + hw - f * 0.3, mid + hw + f].map((u, q) => { const v = body.V(u, a, s, 0.001); if (q === 1 || q === 2) v.c = lmix(col, v.c, fade); return v; });
+    }));
+  }
+}
+// Band along the flank (pattern 'bands').
+function flankBand(K, body, o = {}) {
+  const col = lin(o.col ?? K.P.B), u0 = o.u0 ?? 0.19, u1 = o.u1 ?? 0.97, ac = o.a ?? 0.36, h = o.h ?? 0.05, f = 0.022;
+  const us = [u0, ...body.us.filter((u) => u > u0 + 0.01 && u < u1 - 0.01), u1];
+  for (const s of [1, -1]) {
+    const rows = us.map((u) => {
+      const e = clamp(Math.min((u - u0) / 0.05, (u1 - u) / 0.07), 0, 1), k = 0.55 + 0.45 * e;
+      return [ac - h * k - f, ac - h * k, ac + h * k, ac + h * k + f].map((a, q) => { const v = body.V(u, a, s, 0.001); if (q === 1 || q === 2) v.c = lmix(v.c, col, e); return v; });
+    });
+    for (let i = 1; i < rows.length; i++) markStrip(K.at((us[i] + us[i - 1]) / 2), [rows[i - 1], rows[i]]);
+  }
+}
+// Tiger stripes: tapering, leaning bars that start on the back and end in a point on the flank.
+function tigerStripes(K, body, o = {}) {
+  const col = lin(o.col ?? K.P.B), u0 = o.u0 ?? 0.19, u1 = o.u1 ?? 0.97, aMax = (o.tigerA ?? 2.0) / PI, n = o.tigerN ?? 9;
+  const per = (u1 - u0) / n, f = Math.min(0.012, per * 0.16), lean = o.lean ?? -0.55;
+  const angs = body.angs.map((x) => x / PI);
+  for (let k = 0; k < n; k++) {
+    const h = hash1(k, K.seed), h2 = hash1(k + 40, K.seed);
+    const uc = u0 + (k + 0.5 + (h - 0.5) * 0.3) * per, a1 = aMax * (h2 < 0.28 ? 0.55 : 0.82 + 0.18 * h), w0 = per * (0.2 + 0.1 * h2);
+    const as = [0, ...angs.filter((a) => a > 0.02 && a < a1 - 0.03), a1];
+    for (const s of [1, -1]) {
+      markStrip(K.at(uc), as.map((a) => {
+        const q = a / a1, w = w0 * (1 - Math.pow(q, 1.6)), c = uc + lean * per * q + per * 0.12 * Math.sin(q * 5 + k * 1.7);
+        return [c - w - f, c - w, c + w, c + w + f].map((u, e) => body.V(u, a, s, 0.001, e === 1 || e === 2 ? col : null));
+      }));
+    }
+  }
+}
+// The species' two-tone pattern on a body lofted with skinFn.
+function skinMarks(K, body, o = {}) {
+  const pat = K.P.pat;
+  if (pat === 'stripes' && o.stripes) bars(K, body, o.stripes, o);
+  else if (pat === 'bands') flankBand(K, body, o);
+  else if (pat === 'tiger') tigerStripes(K, body, o);
+}
+
+// Lofts the main body of a fish-like creature: rounded snout, skin and pattern, split
+// between the body and tail builders.
+const US_FISH = [0, 0.085, 0.13, 0.18, 0.225, 0.26, 0.31, 0.37, 0.44, 0.51, 0.58, 0.64, 0.7, 0.75, 0.81, 0.87, 0.93, 0.97, 1];
 function stdBody(K, o) {
   const { b, t, P } = K;
   const Lb = o.Lb ?? 0.78;
-  let us = (o.us ?? [0, 0.045, 0.12, 0.23, 0.36, 0.5, 0.63, 0.75, 0.86, 0.94, 1]).slice();
+  let us = (o.us ?? US_FISH).slice();
+  // a snout rounded over about its own height
+  const h0 = (o.ht ?? o.r)(0), w0 = (o.w ?? o.r)(0);
+  const nose = o.open ? 0 : o.nose ?? clamp((1.15 * Math.max(h0, Math.min(w0, h0 * 2))) / Lb, 0.012, 0.075);
+  if (nose) us = [0, nose * 0.1, nose * 0.36, nose * 0.7, nose, ...us.filter((u) => u > nose + 0.014)];
   let stripes = null, halfU = null;
-  if (P.pat === 'stripes') {
-    stripes = stripeBands(o.stripeN ?? 3 + ((K.seed >>> 4) % 3), o.s0 ?? 0.2, o.s1 ?? 0.95, o.duty);
-    us = mergeUs(us, [...new Set(stripes.flat())], 0.03);
-  } else if (P.pat === 'half') {
-    halfU = o.halfU ?? 0.4 + ((K.seed >>> 5) % 10) * 0.012;
-    us = mergeUs(us, [halfU], 0.04);
-  } else if (P.pat === 'tiger') us = mergeUs(us.filter((u) => u < 0.15), linspace(0.19, 1, o.tigerN ?? 11), 0.01);
+  if (P.pat === 'stripes') stripes = stripeBands(o.stripeN ?? 3 + ((K.seed >>> 4) % 3), o.s0 ?? 0.2, o.s1 ?? 0.95, o.duty);
+  else if (P.pat === 'half') halfU = o.halfU ?? 0.4 + ((K.seed >>> 5) % 10) * 0.012;
   const path = o.path ?? ((u) => [0, o.cy ? o.cy(u) : 0, -u * Lb]);
-  const body = new Body({ ...o, us, path, straight: !o.path });
+  const gillU = o.gillU ?? 0.225, sid = o.sid ?? SURF.FSCALE, ga = gillArc(gillU);
+  // scales start behind the gill cover (the head is bare) and thin out on the belly
+  const str = o.str ?? (sid === SURF.FSCALE
+    ? (u, a) => smoothstep(ga(a) - 0.005, ga(a) + 0.03, u) * (1 - 0.55 * smoothstep(0.6, 0.95, a)) * (1 - 0.4 * smoothstep(0.9, 1, u))
+    : (u, a) => 1 - 0.4 * smoothstep(0.6, 0.95, a));
+  const col = (K.skin = skinFn(K, { halfU, ...o.skin }));
+  const body = new Body({ ...o, us, path, straight: !o.path, nose, col, sid, str, rows: o.rows ?? 16 });
   body.Lb = Lb;
   const want = o.tailU ?? 0.75;
   let iS = 1;
   for (let i = 1; i < us.length - 1; i++) if (Math.abs(us[i] - want) < Math.abs(us[iS] - want)) iS = i;
   K.tailU = us[iS]; K.tailI = iS;
-  const col = (K.skin = skinFn(K, body, { stripes, halfU, ...o.skin }));
-  body.emit(b, 0, iS, col);
+  body.emitS(b, 0, iS);
   K.setPivot(body.rings[iS].c);
-  body.emit(t, iS, us.length - 1, col);
-  if (!o.open) body.cap(b, 0, o.noseCol ?? shade(P.A, 0.8));
+  body.emitS(t, iS, us.length - 1);
   body.cap(b, iS, P.dark); body.cap(t, iS, P.dark);
   body.cap(t, us.length - 1, P.fin);
   K.mouth = mad(body.rings[0].c, [0, 0, 1], 0.01);
+  skinMarks(K, body, { stripes, ...o.skin, wrap: o.skin?.wrap });
   return body;
 }
 
-// Eyes on both sides: white ring + dark pupil on a little raised cone (glowing for deep horrors).
+// Eyes on both sides of a body.
 function eyes(K, body, u, a, r, o = {}) {
   const b = o.b ?? K.b;
   for (const s of o.sides ?? [1, -1]) {
-    const P = body.pt(u, a, s, -r * 0.15);
+    const P = body.pt(u, a, s, -r * 0.12);
     const n = norm(add(mul(body.nrm(u, a, s), 1 - (o.side ?? 0.5)), mul(add(mul(body.frame(u).R, s), [0, o.up ?? 0.15, o.fwd ?? 0.1]), o.side ?? 0.5)));
     eyeAt(K, b, P, n, r, o);
   }
 }
+// One eye: a low dome carrying the EYE skin (iris ring, pupil, a white spark), or a
+// glowing bead for the deep horrors. o.white: iris colour, o.pupil: pupil size 0..1.
 function eyeAt(K, b, P, n, r, o = {}) {
   const glow = o.glow ?? K.glowEyes;
+  n = norm(n);
   if (glow) {
     b.layer('glow');
-    bump(b, P, n, r, r * 0.4, r * 0.55, o.glowCol ?? K.P.B, K.sp.hostile ? PUPIL : mixHex(o.glowCol ?? K.P.B, 0xffffff, 0.7), o.seg ?? 6);
+    bump(b, P, n, r, r * 0.4, r * 0.55, o.glowCol ?? K.P.B, K.sp.hostile ? PUPIL : mixHex(o.glowCol ?? K.P.B, 0xffffff, 0.7), 10);
     b.layer('main');
-  } else bump(b, P, n, r, r * (o.bulge ?? 0.42), r * (o.pupil ?? 0.58), o.white ?? WHITE, o.pupilCol ?? PUPIL, o.seg ?? 6);
+    return;
+  }
+  let up = mad([0, 1, 0], n, -n[1]);
+  if (vlen(up) < 0.4) up = mad([0, 0, 1], n, -n[2]);
+  up = norm(up);
+  let fw = cross(up, n);
+  if (fw[2] < 0 || (Math.abs(fw[2]) < 1e-6 && fw[0] < 0)) fw = mul(fw, -1); // the spark sits up and forward on either side
+  const seg = o.seg ?? 10, h = r * (o.bulge ?? 0.42), iris = lin(o.white ?? K.iris), pupil = (o.pupil ?? 0.58) * 0.92;
+  const ring = (rho, z, nz) => Array.from({ length: seg }, (_, i) => {
+    const ph = (i / seg) * TAU, cx = Math.cos(ph), cy = Math.sin(ph), d = add(mul(fw, cx), mul(up, cy));
+    return VX(add(mad(P, d, r * rho), mul(n, z)), iris, norm(mad(mul(d, 1 - nz), n, nz)), [cx * rho, cy * rho, pupil], SURF.EYE);
+  });
+  const C = VX(mad(P, n, h), iris, n, [0, 0, pupil], SURF.EYE), r0 = ring(0.62, h * 0.8, 0.75), r1 = ring(1, 0, 0.35);
+  for (let i = 0; i < seg; i++) { const k = (i + 1) % seg; vt(b, C, r0[i], r0[k]); vq(b, r0[i], r1[i], r1[k], r0[k]); }
 }
 
-// Scattered raised dots (pattern 'spots'), or photophores on the glow layer.
+// Scattered round spots (pattern 'spots'), or photophores on the glow layer.
 // The species hash picks a style: fine speckles, round dots, big blotches or saddles over the back.
 function spots(K, body, o = {}) {
   const { b, t, rng } = K;
@@ -475,12 +708,10 @@ function spots(K, body, o = {}) {
     for (const sd of [1, -1]) {
       const bb = u >= K.tailU ? t : b;
       if (o.layer) bb.layer(o.layer);
-      if (o.eye) { // eye-spot: pale dot with a dark centre
-        body.dot(bb, u, a, sd, s * 1.3, WHITE, 0.006); body.dot(bb, u, a, sd, s * 0.6, PUPIL, 0.009);
-      } else {
-        body.dot(bb, u, a, sd, s, col, o.out ?? 0.006, style === 3 ? 0.7 : o.len ?? 1);
-        if (style === 2) body.dot(bb, u + 0.01, a + 0.02, sd, s * 0.5, mixHex(col, K.P.A, 0.5), (o.out ?? 0.006) + 0.003);
-      }
+      if (o.eye) { // eye-spot: pale ring round a dark centre
+        body.dot(bb, u, a, sd, s * 1.3, WHITE, 0.006, 1, { mode: 'hard', seg: 8 }); body.dot(bb, u, a, sd, s * 0.62, PUPIL, 0.009, 1, { mode: 'hard', seg: 8 });
+      } else if (o.layer) body.dot(bb, u, a, sd, s, col, o.out ?? 0.006, o.len ?? 1, { core: mixHex(col, 0xffffff, 0.55) });
+      else body.dot(bb, u, a, sd, s * (style === 0 ? 1.15 : 1), col, o.out ?? 0.005, style === 3 ? 0.7 : o.len ?? 1, { mode: style === 0 ? 'blur' : 'soft', core: style === 2 ? mixHex(col, K.P.A, 0.35) : col, seg: style >= 2 ? 8 : 7 });
       if (o.layer) bb.layer('main');
     }
   }
@@ -492,9 +723,9 @@ function dotRow(K, body, o) {
   for (let i = 0; i < n; i++) {
     const u = lerp(o.u0 ?? 0.2, o.u1 ?? 0.9, n === 1 ? 0.5 : i / (n - 1));
     for (const sd of o.sides ?? [1, -1]) {
-      const bb = u >= K.tailU ? t : b;
+      const bb = u >= K.tailU ? t : b, c = typeof o.col === 'function' ? o.col(i) : o.col;
       bb.layer(o.layer ?? 'main');
-      body.dot(bb, u, typeof o.a === 'function' ? o.a(u) : o.a, sd, o.size ?? 0.02, typeof o.col === 'function' ? o.col(i) : o.col, o.out ?? 0.006, o.len ?? 1);
+      body.dot(bb, u, typeof o.a === 'function' ? o.a(u) : o.a, sd, o.size ?? 0.02, c, o.out ?? 0.006, o.len ?? 1, o.layer === 'glow' ? { core: mixHex(c, 0xffffff, 0.6) } : { mode: o.mode ?? 'soft' });
       bb.layer('main');
     }
   }
@@ -509,19 +740,31 @@ function sideFins(K, body, o) {
     const dir = (out, down, back) => norm(add(add(mul(f.R, s * out), mul(f.U, -down)), mul(f.F, -back)));
     const dA = dir(...(o.dirA ?? [0.75, 0.1, 0.6])), dB = dir(...(o.dirB ?? [0.3, 0.75, 0.75]));
     if (o.layer) b.layer(o.layer);
-    fanFin(b, r0, dA, dB, o.len, o.n ?? 2, (i) => (o.cols ? o.cols[i % o.cols.length] : i % 2 ? K.P.finD : K.P.fin2), o.lenFn ?? ((t) => 0.78 + 0.22 * Math.sin(PI * t)), r1);
+    fanFin(b, r0, dA, dB, o.len, o.n ?? 2, (i) => (o.cols ? o.cols[i % o.cols.length] : K.P.fin2), o.lenFn ?? ((t) => 0.78 + 0.22 * Math.sin(PI * t)), r1,
+      { rootCol: body.col ? body.V(o.u, o.a, s).c : null, sid: o.sid, str: o.str, rays: o.rays, sub: o.sub });
     if (o.layer) b.layer('main');
   }
 }
 
-// Dark mouth slit along the snout (+ teeth for the menacing ones) and a gill-cover arc.
+// The face: a mouth line with a paler lip running back from the snout (+ teeth for the
+// menacing ones), a nostril, and the rear edge of the gill cover with its shadow.
 function face(K, body, o = {}) {
   const { b, P } = K;
-  const mu = o.mouthU ?? 0.085, ma = o.mouthA ?? 0.6;
+  const mu = o.mouthU ?? 0.085, ma = o.mouthA ?? 0.6, dark = lin(o.mouthCol ?? shade(P.A, 0.3)), gu = o.gillU ?? 0.225;
   for (const s of [1, -1]) {
-    if (!o.noMouth) body.paint(b, 0.002, mu, ma, ma + (o.mouthW ?? 0.09), s, o.mouthCol ?? shade(P.A, 0.45), 0.004);
+    if (!o.noMouth) {
+      const n = 6, w = o.mouthW ?? 0.09, rows = [];
+      for (let i = 0; i <= n; i++) {
+        const q = i / n, u = lerp(0.0015, mu, q), a = ma + (o.smile ?? 0.02) * Math.sin(PI * q) + 0.035 * q * q, k = w * (0.26 + 0.26 * Math.sin(PI * Math.min(1, q * 1.25)));
+        const row = [body.V(u, a - k * 2.2, s, 0.002), body.V(u, a - k * 0.9, s, 0.002), body.V(u, a, s, 0.002, dark), body.V(u, a + k * 0.5, s, 0.002, dark), body.V(u, a + k * 1.7, s, 0.002)];
+        row[1].c = lmix(row[1].c, [1, 1, 1], 0.16 * Math.sin(PI * q));
+        rows.push(row);
+      }
+      markStrip(b, rows);
+      body.dot(b, mu * 0.5 + 0.012, ma - 0.26, s, 0.0042, shade(P.A, 0.4), 0.004, 1.5, { mode: 'hard', seg: 8 }); // nostril
+    }
     if (o.teeth) {
-      const n = o.teeth;
+      const n = o.teeth * 2;
       for (let i = 0; i < n; i++) {
         const ua = lerp(0.006, mu, i / n), ub = lerp(0.006, mu, (i + 1) / n);
         const p0 = body.pt(ua, ma, s, 0.006), p1 = body.pt(ub, ma, s, 0.006);
@@ -529,7 +772,16 @@ function face(K, body, o = {}) {
         tri(b, p0, p1, tip, TOOTH);
       }
     }
-    if (o.gill !== false) body.paint(b, o.gillU ?? 0.225, (o.gillU ?? 0.225) + 0.016, 0.24, 0.72, s, o.gillCol ?? shade(P.A, 0.68), 0.004);
+    if (o.gill !== false) { // a pale rim, a dark crease behind it and its shadow on the flank
+      const a0 = 0.14, a1 = 0.8, n = 7, rows = [], gc = lin(o.gillCol ?? shade(P.A, 0.42)), ga = gillArc(gu, o.gillBulge), out = 0.0045;
+      for (let i = 0; i <= n; i++) {
+        const q = i / n, a = lerp(a0, a1, q), u = ga(a), e = Math.pow(Math.sin(PI * q), 0.4);
+        const row = [body.V(u - 0.02, a, s, out), body.V(u - 0.005, a, s, out), body.V(u - 0.001, a, s, out), body.V(u + 0.006, a, s, out), body.V(u + 0.04, a, s, out)];
+        row[1].c = lmix(row[1].c, [1, 1, 1], 0.2 * e); row[2].c = lmix(row[2].c, gc, e); row[3].c = lmix(row[3].c, gc, 0.8 * e);
+        rows.push(row);
+      }
+      markStrip(b, rows);
+    }
   }
 }
 
@@ -575,19 +827,24 @@ function buildFinfish(K) {
   const er = mola ? 0.5 : kind === 'deep' ? 1.1 : tuna ? 1.7 : 1.35;
   const ht = tear(hm, nose, peak, ped, 0.75, er), hb = tear(hm * hbK, nose * 1.15, peak * (hatchet ? 0.9 : 1.08), ped, 0.75, hatchet ? 2.6 : er);
   const w = tear(wm, nose * 1.3, peak * 0.85, mola ? 0.4 : 0.14, 0.75, 1.1);
+  // scales: big plates on wrasses and snappers, fine on cod, next to none on tunas and deep-sea oddities
+  const smoothSkin = tuna || mola || rattail || is(/remora|wolffish|blenny|goby|shanny|clown|sculpin|stargazer|lump|viper|fang|barreleye|hatchet|gapejaw|mawling/);
+  const rows = robust || idol ? 15 : cod ? 26 : salmon ? 22 : kind === 'slim' ? 22 : 19;
   const body = stdBody(K, {
     Lb, ht, hb, w, tailU: mola ? 0.88 : 0.75,
-    angs: kind === 'deep' ? [0, 28, 75, 122, 180] : undefined,
+    angs: kind === 'deep' ? [0, 20, 42, 66, 90, 114, 138, 160, 180] : undefined,
     sqy: kind === 'deep' ? 0.85 : 1,
     stripeN: kind === 'deep' ? 2 + ((K.seed >>> 4) % 3) : undefined,
+    sid: smoothSkin ? SURF.FSKIN : SURF.FSCALE, rows: smoothSkin ? 22 : rows + Math.round(big * 8),
   });
   const end = body.rings[body.rings.length - 1].c, hp = ht(1);
+  const pedCol = body.V(1, 0.5).c;
 
   // --- tail ------------------------------------------------------------------
   const finGlow = K.glow && is(/fin|wish|aurora|opal|cathedral/);
   if (finGlow) t.layer('glow');
   const fc = finGlow ? P.B : P.fin, fcD = finGlow ? shade(P.B, 0.85) : P.finD;
-  caudal(t, end, hp * 0.95, { type: tail, len: tailLen, span: tailSpan, fork, col: fc, col2: fcD, thin: tuna ? 0.62 : 0.5 });
+  caudal(t, end, hp * 0.95, { type: tail, len: tailLen, span: tailSpan, fork, col: fc, col2: fcD, thin: tuna ? 0.62 : 0.5, rootCol: pedCol });
   if (is(/coelacanth/)) tri(t, [end[0], end[1] + 0.03, end[2] - tailLen * 0.8], [end[0], end[1], end[2] - tailLen * 1.35], [end[0], end[1] - 0.03, end[2] - tailLen * 0.8], P.A);
   t.layer('main');
 

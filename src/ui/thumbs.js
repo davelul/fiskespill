@@ -65,7 +65,7 @@ export function shipThumb(id, up = {}) {
   if (cache.has(key)) return cache.get(key);
   const ship = SHIP_BY_ID[id];
   const b = buildBoat(ship, up);
-  const url = shoot(b.group, 800, 520, ship.L * 0.82 + 2.5, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
+  const url = shoot(b.group, 800, 520, ship.L * 0.7 + 2.1, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
   cache.set(key, url);
   return url;
 }

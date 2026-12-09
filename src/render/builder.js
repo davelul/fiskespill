@@ -41,6 +41,17 @@ export const SURF = {
   SCALE: 22,    // fish scales
   PLATE: 23,    // clean riveted plates (no rust)
   ICE: 24,      // banded ice with cracks
+  // Creature skins (fish models). These are only meant for faces emitted with
+  // vtri/vquad: their pattern coordinates are given per vertex, and the fourth
+  // surf component is the pattern strength (0..1) and not a scale. A strength
+  // sent as -(1 + strength) marks a patch painted on top of the skin (a stripe,
+  // a spot): the material draws it slightly nearer the camera.
+  FSCALE: 25,   // overlapping fish scales; u along the body, v round it, both in scale rows
+  FSKIN: 26,    // smooth wet skin with a faint mottle (sharks, eels, squid)
+  FIN: 27,      // fin membrane: u root (0) .. edge (1), v counts the rays
+  EYE: 28,      // an eye drawn on a disc: uv -1..1, strength = pupil size
+  SHELL: 29,    // granulated carapace
+  RIDGE: 30,    // fine growth lines, one per unit of u
 };
 // Ground types are mapped straight from world X/Z so they tile across faces.
 const PLANAR = new Set([SURF.COBBLE, SURF.GRASS, SURF.SAND, SURF.DIRT, SURF.FLAG, SURF.SNOW]);
@@ -48,7 +59,7 @@ const LONG = new Set([SURF.WOOD]);
 
 export class Builder {
   constructor() {
-    this.layers = { main: { p: [], c: [], s: [] } };
+    this.layers = { main: { p: [], c: [], s: [], n: null } }; // n: explicit normals, only once vtri has used them
     this.cur = this.layers.main;
     this.m = new THREE.Matrix4();
     this.stack = [];
@@ -59,7 +70,7 @@ export class Builder {
   }
 
   layer(name) {
-    if (!this.layers[name]) this.layers[name] = { p: [], c: [], s: [] };
+    if (!this.layers[name]) this.layers[name] = { p: [], c: [], s: [], n: null };
     this.cur = this.layers[name];
     return this;
   }
@@ -128,7 +139,36 @@ export class Builder {
       L.p.push(p.x, p.y, p.z);
       L.c.push(r, g, bl);
       L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id, this.sscale);
+      if (L.n) L.n.push(NaN, NaN, NaN);
     }
+  }
+
+  // One vertex with its own colour (hex, or linear [r, g, b]), optional normal
+  // and optional pattern coordinates [u, v, strength].
+  _vert(p, c, n, s) {
+    const L = this.cur;
+    _v.set(p[0], p[1], p[2]).applyMatrix4(this.m);
+    L.p.push(_v.x, _v.y, _v.z);
+    if (typeof c === 'number') { _c.setHex(c); L.c.push(_c.r, _c.g, _c.b); } else L.c.push(c[0], c[1], c[2]);
+    if (s) L.s.push(s[0], s[1], this.sid, s[2] ?? this.sscale); else L.s.push(0, 0, 0, 1);
+    if (n) {
+      if (!L.n) L.n = new Array(L.p.length - 3).fill(NaN);
+      _n.set(n[0], n[1], n[2]).transformDirection(this.m);
+      L.n.push(_n.x, _n.y, _n.z);
+    } else if (L.n) L.n.push(NaN, NaN, NaN);
+  }
+
+  // Triangle / quad with per-vertex colours c*, and optionally normals n* (smooth
+  // shading across faces that share them) and pattern coordinates s*. For organic
+  // models; no brightness jitter. Faces without normals stay flat-shaded.
+  vtri(p0, p1, p2, c0, c1, c2, n0, n1, n2, s0, s1, s2) {
+    this._vert(p0, c0, n0, s0); this._vert(p1, c1, n1, s1); this._vert(p2, c2, n2, s2);
+    return this;
+  }
+  vquad(p0, p1, p2, p3, c0, c1, c2, c3, n0, n1, n2, n3, s0, s1, s2, s3) {
+    this._vert(p0, c0, n0, s0); this._vert(p1, c1, n1, s1); this._vert(p2, c2, n2, s2);
+    this._vert(p0, c0, n0, s0); this._vert(p2, c2, n2, s2); this._vert(p3, c3, n3, s3);
+    return this;
   }
 
   tri(a, b, c, color) {
@@ -276,6 +316,10 @@ export class Builder {
     g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3));
     if (name === 'main' || L.s.some((v, i) => i % 4 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 4)); // u, v, type, scale
     g.computeVertexNormals(); // non-indexed => flat normals
+    if (L.n) { // explicit normals from vtri / vquad
+      const na = g.attributes.normal.array, n = L.n;
+      for (let i = 0; i < n.length; i++) if (n[i] === n[i]) na[i] = n[i];
+    }
     g.computeBoundingSphere();
     return g;
   }
