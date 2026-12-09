@@ -171,10 +171,27 @@ kbd { font-family: 'Silk', monospace; font-size: 12px; background: var(--paper);
 #title .menu { margin-top: auto; margin-bottom: 9vh; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 #title .btn { font-size: 22px; min-width: 260px; padding: 10px 20px 13px; }
 #title .keys { margin-top: 12px; font-size: 15px; color: #cfe0f5; text-align: center; line-height: 1.9; text-shadow: 0 2px 0 #000; }
-#pause { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 480px; padding: 18px; }
-#pause .rowx { display: flex; align-items: center; gap: 10px; margin: 8px 0; } #pause .rowx label { width: 120px; } #pause input[type=range] { flex: 1; }
-#pause textarea { width: 100%; height: 60px; background: #0a1220; color: var(--text); border: 2px solid var(--ink); font-family: monospace; font-size: 11px; }
+#pause { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 480px; padding: 14px 18px; max-height: 96%; overflow-y: auto; }
+#pause .rowx { display: flex; align-items: center; gap: 10px; margin: 5px 0; } #pause .rowx label { width: 120px; } #pause input[type=range] { flex: 1; }
+#pause textarea { width: 100%; height: 40px; background: #0a1220; color: var(--text); border: 2px solid var(--ink); font-family: monospace; font-size: 11px; }
 #fade { position: absolute; inset: 0; background: #060d18; opacity: 0; transition: opacity 0.6s; display: flex; align-items: center; justify-content: center; text-align: center; }
 #fade.on { opacity: 1; }
 #fade .msg { max-width: 560px; font-size: 20px; line-height: 1.5; }
 #fade h2 { font-size: 34px; margin-bottom: 12px; color: var(--bad); }
+
+/* ---- co-op ---- */
+#nametags { position: absolute; inset: 0; pointer-events: none; }
+.nametag { position: absolute; transform: translate(-50%, -100%); font-family: 'Silk'; font-size: 12px; text-align: center; white-space: nowrap; text-shadow: 0 2px 0 #000, 0 0 6px rgba(0, 0, 0, 0.8); display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; }
+.nametag .say { font-family: inherit; font-size: 13px; color: #fff; background: rgba(13, 22, 38, 0.9); border: 2px solid var(--ink); border-radius: 4px; padding: 2px 8px 4px; text-shadow: none; max-width: 260px; white-space: normal; }
+#crew { position: absolute; left: 14px; top: 42%; min-width: 150px; padding: 6px 10px 8px; background: rgba(13, 22, 38, 0.82); border: 3px solid var(--ink); border-radius: 4px; font-size: 14px; }
+#crew .hd { font-family: 'Silk'; font-size: 11px; color: var(--dim); margin-bottom: 3px; letter-spacing: 1px; }
+#crew .hd b { color: var(--gold); }
+#crew .row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.5; }
+#crew .row.dim { color: var(--dim); font-size: 12px; }
+#crew .arr { display: inline-block; color: var(--gold); }
+#chatbox { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); padding: 6px; pointer-events: auto; }
+#chatbox input { width: 420px; font: inherit; font-size: 17px; padding: 5px 9px; background: #0d1626; color: #fff; border: 2px solid var(--ink); border-radius: 3px; outline: none; }
+#coopbox input { font: inherit; font-size: 16px; padding: 4px 8px; background: #0d1626; color: #fff; border: 2px solid var(--ink); border-radius: 3px; outline: none; flex: 1; min-width: 0; }
+#coopbox input.code, #coopbox b.code { font-family: 'Silk'; letter-spacing: 3px; text-align: center; max-width: 110px; color: var(--gold); }
+#coopbox b.code { flex: 1; font-size: 20px; text-align: left; max-width: none; }
+#coopbox .note { font-size: 13px; color: var(--dim); min-height: 18px; margin: 4px 0 2px; }

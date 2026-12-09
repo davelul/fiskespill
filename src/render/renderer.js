@@ -142,7 +142,7 @@ void main() {
     float bank = vnoise(w + vec2(uTime * 0.03, 0.0)) * 0.6 + vnoise(w * 2.3 - vec2(uTime * 0.02, uTime * 0.015)) * 0.4;
     float f = uFog * (0.3 + 0.7 * smoothstep(0.12, 0.62 - uFog * 0.25, r)) + uFog * (bank - 0.45) * 0.7;
     f = clamp(f, 0.0, 0.97);
-    f = floor(f * 12.0 + bayer4(gl_FragCoord.xy)) / 12.0;
+    f = floor(f * 24.0 + bayer4(gl_FragCoord.xy)) / 24.0;
     col = mix(col, uFogCol, f);
   }
 
@@ -216,7 +216,7 @@ export class Gfx {
         uFlash: { value: 0 }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color(0xfff0c0) },
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
-        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 40 },
+        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 72 },
       },
       vertexShader: FS_VERT,
       fragmentShader: POST_FRAG,

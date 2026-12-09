@@ -333,6 +333,15 @@ export class Hud {
     const hd = Math.hypot(ship.x, ship.z);
     if (hd > range * 0.9) { const a = Math.atan2(oy - S / 2, ox - S / 2); c.fillStyle = '#ffc94a'; const ex = S / 2 + Math.cos(a) * (S / 2 - 5), ey = S / 2 + Math.sin(a) * (S / 2 - 5); c.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 5, 5); c.fillStyle = '#0d1626'; c.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 3, 3); c.fillStyle = '#ffc94a'; c.fillRect(Math.round(ex), Math.round(ey), 1, 1); }
     else { c.fillStyle = '#ffc94a'; c.fillRect(Math.round(ox) - 2, Math.round(oy) - 2, 5, 5); }
+    // friends: a dot on the map, or an arrow on the rim when they are far off
+    if (g.coop?.active) for (const pl of g.coop.players.values()) {
+      const gh = pl.ghost; if (!gh.st) continue;
+      let [x, y] = P(gh.x, gh.z);
+      const ddx = x - S / 2, ddy = y - S / 2, dd = Math.hypot(ddx, ddy);
+      if (dd > S / 2 - 4) { x = S / 2 + (ddx / dd) * (S / 2 - 4); y = S / 2 + (ddy / dd) * (S / 2 - 4); }
+      c.fillStyle = '#0a1a2e'; c.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+      c.fillStyle = '#' + gh.color.toString(16).padStart(6, '0'); c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+    }
     // boat
     const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
     const dx = (fx - fz) * 0.7071, dy = (fx + fz) * 0.7071;

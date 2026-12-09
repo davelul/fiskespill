@@ -48,6 +48,7 @@ export class Weather {
     this.sunInt = 2.2; this.hemiInt = 1.1;
     this.sunDir = new THREE.Vector3(-0.45, 0.8, 0.35).normalize();
     this.forced = null;
+    this.remote = null; // co-op: weather type dictated by the host
     this.wet = 0; // how soaked the world is: rises in rain, dries slowly
   }
 
@@ -68,7 +69,12 @@ export class Weather {
     this.timer -= dt;
     // Leaving a zone whose weather cannot exist where we are now (e.g. snow) forces a change.
     const impossible = zone.weather[WEATHER_TYPES.indexOf(this.type)] === 0;
-    if (!this.forced && (this.timer <= 0 || (impossible && this.timer < 9999))) {
+    if (this.remote) {
+      // co-op: the host decides the weather; fall back when it cannot exist in these waters
+      const ok = zone.weather[WEATHER_TYPES.indexOf(this.remote)] > 0;
+      this.type = ok ? this.remote : this.remote === 'storm' ? 'rain' : 'cloudy';
+      this.timer = 60;
+    } else if (!this.forced && (this.timer <= 0 || (impossible && this.timer < 9999))) {
       this.set(this.pick(zone));
       if (impossible) this.timer = rand(60, 140);
     }

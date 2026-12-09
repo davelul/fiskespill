@@ -429,10 +429,12 @@ export class Panels {
     const msg = h('div', { style: { fontSize: '13px', color: 'var(--dim)', minHeight: '18px' } });
     this.shadeP = h('div', { id: 'shade', class: 'click' });
     this.pause = h('div', { id: 'pause', class: 'frame click' },
-      h('h2', { style: { marginBottom: '10px' } }, 'Paused'),
+      h('h2', { style: { marginBottom: '10px' } }, g.coop.active ? 'Menu' : 'Paused'),
       slider('Master volume', 'master'), slider('Sound effects', 'sfx'), slider('Music', 'music'), slider('Ambience', 'ambience'),
       h('div', { class: 'rowx' }, h('label', {}, 'Pixel size'), scaleBtns),
       h('div', { class: 'rowx' }, h('label', {}, 'Screen shake'), shakeBtn),
+      h('div', { class: 'sec' }, 'SAIL WITH FRIENDS'),
+      this._coopBox(),
       h('div', { class: 'sec' }, 'SAVE GAME'),
       ta,
       h('div', { style: { display: 'flex', gap: '6px', margin: '6px 0' } },
@@ -446,5 +448,39 @@ export class Panels {
     this.layer.append(this.shadeP, this.pause);
     audio.play('open');
   }
+  // Co-op controls inside the pause menu: host a crew, or join one with a code.
+  _coopBox() {
+    const g = this.g, coop = g.coop, set = G.s.settings;
+    const box = h('div', { id: 'coopbox' });
+    const draw = (note = '', busy = false) => {
+      box.innerHTML = '';
+      const name = h('input', { type: 'text', maxlength: 16, value: set.name || '', placeholder: 'Skipper', class: 'click', spellcheck: 'false', oninput: (e) => { set.name = e.target.value.trim().slice(0, 16); } });
+      if (coop.active) {
+        const link = location.origin + location.pathname + '?join=' + coop.code;
+        const names = ['You', ...[...coop.players.values()].map((p) => p.name)].join(', ');
+        box.append(
+          h('div', { class: 'rowx' }, h('label', {}, 'Crew code'), h('b', { class: 'code' }, coop.code),
+            this._btn('Copy invite link', (e) => { try { navigator.clipboard?.writeText(link); e.target.textContent = 'Copied!'; } catch (err) { e.target.textContent = link; } }, 'small')),
+          h('div', { class: 'rowx' }, h('label', {}, coop.isHost ? 'Aboard (you host)' : 'Aboard'), h('span', { style: { flex: 1 } }, names),
+            this._btn('Leave crew', () => { coop.leave(); draw(); }, 'small red')));
+      } else {
+        const code = h('input', { type: 'text', maxlength: 5, placeholder: 'CODE', class: 'click code', spellcheck: 'false', value: g.joinCode || '', oninput: (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); } });
+        const go = (fn) => { draw('Connecting…', true); fn().then(() => draw()).catch((e) => draw(e.message)); };
+        box.append(
+          h('div', { class: 'rowx' }, h('label', {}, 'Your name'), name),
+          h('div', { class: 'rowx' },
+            this._btn('Host a crew', () => go(() => g.hostCrew()), 'small gold', busy),
+            h('span', { style: { flex: 1, textAlign: 'center', color: 'var(--dim)' } }, 'or'),
+            code, this._btn('Join', () => go(() => g.joinCrew(code.value)), 'small', busy)));
+      }
+      box.append(h('div', { class: 'note' }, note || (coop.active
+        ? 'Friends see your boat, your catches and the same weather. Everyone keeps their own hold and money.'
+        : 'Up to 4 boats on the same sea. One of you hosts and shares the five-letter code.')));
+    };
+    coop.onChange = () => { if (box.isConnected) draw(); };
+    draw();
+    return box;
+  }
+
   closePause() { this.pause?.remove(); this.shadeP?.remove(); this.pause = null; saveGame(); audio.play('close'); }
 }

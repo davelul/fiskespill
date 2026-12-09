@@ -102,6 +102,7 @@ uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
 uniform vec4 uQuay[${NQ}];  // straight walls / piers: centre x, z, half x, half z
+uniform vec4 uCalm;         // x0, z0, x1, z1: sheltered box with no shore breakers (the harbour basin)
 varying vec3 vWorld;
 varying vec3 vN;
 varying float vH;
@@ -117,6 +118,20 @@ float lace(vec2 p, float t) {
   float a = sN(p * 1.9 + vec2(t * 0.21, -t * 0.13));
   float b = sN(p * 4.3 - vec2(t * 0.17, t * 0.1) + 5.0);
   return step(0.44, a * 0.65 + b * 0.35);
+}
+
+// Distance to the nearest edge of a web of drifting cells (0 on the lines).
+float caust(vec2 q, float t) {
+  vec2 ip = floor(q), fp = fract(q);
+  float d1 = 9.0, d2 = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = vec2(float(i), float(j));
+    vec2 hh = vec2(sH(ip + o), sH(ip + o + 31.7));
+    vec2 c = o + 0.5 + 0.36 * sin(t + 6.2831 * hh) - fp;
+    float d = dot(c, c);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return sqrt(d2) - sqrt(d1);
 }
 
 void main() {
@@ -138,6 +153,9 @@ void main() {
   float band = floor(clamp(tone, 0.0, 0.999) * 7.0 + dth * 0.9) / 7.0;
   vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.55, band));
   col = mix(col, uLight, smoothstep(0.55, 1.0, band));
+  // relief that reads in every palette: sunward faces lift, lee faces sink
+  float relief = clamp(dot(N.xz, normalize(uSunDir.xz)) * 3.2, -1.0, 1.0);
+  col *= 1.0 + 0.13 * floor(relief * 2.5 + dth + 0.25) / 2.5;
 
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
@@ -150,13 +168,18 @@ void main() {
     d += (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
     float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
     shallow = max(shallow, sh * isl.w);
-    float ring = d - 1.6 - sin(uTime * 0.9 + isl.x) * 1.0;
-    float ring2 = d - 5.5 - sin(uTime * 0.7 + isl.z + 2.0) * 1.3;
-    float f = (1.0 - smoothstep(0.0, 1.1, abs(ring))) + 0.6 * (1.0 - smoothstep(0.0, 0.7, abs(ring2)));
-    float inside = step(-2.0, d);
-    shoreRim = max(shoreRim, (1.0 - smoothstep(0.0, 2.0, abs(ring))) * inside);
+    // breakers: a broad lacy band that washes in and out, and a thinner broken line farther off
+    float dn = d + (sN(p * 0.33 + isl.yx) - 0.5) * 3.2;
+    float wash = sin(uTime * 0.8 + isl.x + sN(p * 0.07) * 5.0);
+    float ring = dn - 1.4 - wash * 1.1;
+    float ring2 = dn - 6.0 - sin(uTime * 0.6 + isl.z + 2.0) * 1.5;
+    float f = (1.0 - smoothstep(0.5, 1.5, abs(ring))) + 0.75 * (1.0 - smoothstep(0.15, 0.6, abs(ring2))) * step(0.42, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
+    float inside = step(-2.5, d);
+    shoreRim = max(shoreRim, (1.0 - smoothstep(0.8, 2.6, abs(ring))) * inside);
     shore = max(shore, f * inside);
   }
+  float open = 1.0 - step(uCalm.x, p.x) * step(uCalm.y, p.y) * step(p.x, uCalm.z) * step(p.y, uCalm.w);
+  shore *= open; shoreRim *= open;
   // dithered edge between open water and the pale shallows
   float shBand = floor(clamp(shallow, 0.0, 0.999) * 5.0 + dth) / 5.0;
   col = mix(col, uShallow, shBand * 0.85);
@@ -166,19 +189,17 @@ void main() {
     col = mix(col, uMid * 0.9, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
   }
 
-  // --- caustic / ripple net: bright curved lines, strongest over sand ---
+  // --- caustic net: a wobbling web of light, strong over sand, a whisper over deep water ---
   {
-    vec2 q = p * 0.27;
-    float n1 = sN(q + vec2(uTime * 0.1, uTime * 0.065));
-    float n2 = sN(q * 1.7 - vec2(uTime * 0.085, -uTime * 0.05) + 11.0);
-    float w = 0.035 + uPix * 0.12;
-    float line = 1.0 - step(w, abs(n1 - n2));
     float calm = 1.0 - smoothstep(0.5, 1.6, uAmp);
-    col = mix(col, uLight * 1.22, line * (0.14 * calm + 0.42 * shallow) * (1.0 - uIce * 0.6));
-    // a second, darker set for depth
-    float n3 = sN(q * 0.8 + vec2(-uTime * 0.05, uTime * 0.04) + 23.0);
-    float line2 = 1.0 - step(w * 0.9, abs(n2 - n3));
-    col = mix(col, uDeep, line2 * 0.16 * calm * (1.0 - shallow));
+    float k = (0.045 * calm + 0.5 * shallow) * (1.0 - uIce * 0.6);
+    if (k > 0.01) {
+      vec2 wq = p + (vec2(sN(p * 0.35 + uTime * 0.05), sN(p * 0.35 + 19.0 - uTime * 0.04)) - 0.5) * 2.4;
+      float c1 = caust(wq / 2.6, uTime * 0.55);
+      float line = step(c1, max(0.045, uPix * 0.32));
+      if (shallow > 0.15) line = max(line, step(caust(wq / 1.55 + 7.0, uTime * 0.7), max(0.05, uPix * 0.5)) * smoothstep(0.15, 0.5, shallow));
+      col = mix(col, uLight * 1.25, line * k);
+    }
   }
 
   // --- pixel-art wavelets: short screen-horizontal dashes that blink and drift ---
@@ -202,10 +223,14 @@ void main() {
   float cap = smoothstep(capThresh - 0.08, capThresh + 0.2, crestN * 0.62 + fn * 0.55);
   float rim = step(0.12, cap);
   float foam = step(0.48, cap) * max(lace(p, uTime), step(0.8, cap));
+  // spindrift: thin torn streaks of foam lying along the wind in a gale
   vec2 wr = vec2(dot(p, vec2(uWind.y, -uWind.x)), dot(p, uWind));
-  float streak = step(0.7, sN(vec2(wr.x * 0.85, wr.y * 0.09 - uTime * 0.25))) * step(0.4, sN(wr * 0.6 + uTime * 0.1));
-  float gale = smoothstep(1.0, 2.4, uAmp);
-  foam = max(foam, streak * gale * step(0.35, hN));
+  float gale = smoothstep(0.9, 2.4, uAmp);
+  float sline = sN(vec2(wr.x * 2.3, wr.y * 0.11 - uTime * 0.3));
+  float patchy = step(0.52, sN(wr * vec2(0.16, 0.07) + uTime * 0.03));
+  float streak = step(0.72 - 0.06 * gale, sline) * patchy * step(0.38, sN(wr * vec2(1.2, 0.9) - uTime * 0.2));
+  rim = max(rim, streak * gale * 0.9);
+  foam = max(foam, step(0.8 - 0.05 * gale, sline) * patchy * gale * lace(p * 1.7, uTime) * step(0.4, hN));
   rim = max(rim, shoreRim * 0.8);
   foam = max(foam, step(0.5, shore) * lace(p * 1.3, uTime * 1.4));
 
@@ -222,13 +247,15 @@ void main() {
     // pointed-oval footprint, distance in metres (approximate)
     float nz = lz / hb.x;
     float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
-    float d = max(abs(lx) - wid, abs(lz) - hb.x);
+    float d = (length(vec2(lx / max(wid, 0.05), nz)) - 1.0) * min(hb.y, hb.x) * 1.15;
     float wob = (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5;
     float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
-    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 1.3, d)) * hb.w);
-    float ringW = 0.22 + 0.35 * sp + uAmp * 0.12;
+    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 0.5 + hb.y * 0.5, d)) * hb.w);
+    float hs = clamp(hb.y * 0.55, 0.22, 1.0);                       // small boats make a small fuss
+    wob *= hs;
+    float ringW = hs * (0.2 + 0.45 * sp) + uAmp * 0.1;
     float fr = step(d + wob, ringW) * step(-0.35, d);
-    rim = max(rim, step(d + wob, ringW + 0.45) * step(-0.35, d) * hb.w);
+    rim = max(rim, step(d + wob, ringW + 0.4 * hs) * step(-0.35, d) * hb.w * 0.7);
     foam = max(foam, fr * lace(p * 1.6, uTime * 1.7) * hb.w);
     // bow wave: two lines peeling back from the stem
     if (sp > 0.08) {
@@ -255,17 +282,19 @@ void main() {
   col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
   col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.5 * (1.0 - foam));
 
-  // --- rain rings ---
+  // --- rain: small rings that open and fade, and pin-prick splashes ---
   if (uRain > 0.01) {
-    vec2 rc = floor(p / 2.1);
-    vec2 rf = fract(p / 2.1) - 0.5;
+    vec2 rc = floor(p / 1.5);
+    vec2 rf = fract(p / 1.5) - 0.5;
     float rh = sH(rc);
-    float t = fract(uTime * 1.3 + rh * 7.0);
-    vec2 off = (vec2(sH(rc + 3.1), sH(rc + 9.7)) - 0.5) * 0.5;
-    float d = length((rf - off) * vec2(1.0, 1.0));
-    float rad = t * (0.2 + 0.2 * sH(rc + 1.7));
-    float rr = 1.0 - step(max(0.035, uPix * 0.3), abs(d - rad));
-    foam = max(foam, rr * step(t, 0.75) * step(1.0 - uRain, rh) * 0.6);
+    float t = fract(uTime * 1.5 + rh * 7.0);
+    vec2 off = (vec2(sH(rc + 3.1), sH(rc + 9.7)) - 0.5) * 0.55;
+    float d = length(rf - off) * 1.5;
+    float rad = t * (0.22 + 0.3 * sH(rc + 1.7));
+    float rr = (1.0 - step(max(0.04, uPix * 0.55), abs(d - rad))) * step(t, 0.6) * step(1.0 - uRain * 0.55, rh);
+    float sp = step(d, max(0.05, uPix * 0.6)) * step(t, 0.18) * step(1.0 - uRain * 0.9, sH(rc + 5.5));
+    col = mix(col, uLight * 1.2, rr * (1.0 - t / 0.6) * 0.75);
+    foam = max(foam, sp * 0.8);
   }
 
   // --- sun glitter ---
@@ -291,11 +320,16 @@ void main() {
   col *= lit;
   col = mix(col, uFoam * (uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp), clamp(foam, 0.0, 1.0));
 
-  // --- lantern reflections: long broken streaks running toward the camera ---
+  // --- lantern reflections: a stack of short bright bars running toward the camera ---
   {
-    float wob = (sN(vec2(r.x * 0.9, r.y * 2.6 + uTime * 0.8)) - 0.5) * (0.5 + uAmp);
-    float broken = step(0.38, sN(vec2(r.x * 0.5, r.y * 3.2 - uTime * 0.6)));
-    col += lampStreak(wpos, 0.5 + uAmp * 0.4, wob) * broken * 0.55 * (1.0 - foam);
+    float rowH = uPix * 2.0;
+    float rowId = floor(r.y / rowH);
+    float tick = floor(uTime * 3.0);
+    float wob = (sH(vec2(rowId, tick)) - 0.5) * (0.7 + uAmp * 0.8);
+    float broken = step(0.3, sH(vec2(rowId * 1.7 + 3.0, floor(uTime * 2.0 + rowId * 0.37))));
+    vec2 rs = vec2(r.x, (rowId + 0.5) * rowH);
+    vec3 rp = vec3((rs.x + rs.y) * 0.7071, 0.0, (rs.y - rs.x) * 0.7071);
+    col += lampStreak(rp, 0.34 + uAmp * 0.25, wob) * broken * 0.5 * (1.0 - foam);
   }
 
   gl_FragColor = vec4(col, 1.0);
@@ -336,6 +370,7 @@ export class Sea {
         uHull: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uHullB: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
+        uCalm: { value: new THREE.Vector4(0, 0, -1, -1) },
         uDeep: { value: new THREE.Color(0x14507a) },
         uMid: { value: new THREE.Color(0x1f7fa8) },
         uLight: { value: new THREE.Color(0x4fb8d0) },

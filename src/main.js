@@ -17,6 +17,8 @@ import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { audio } from './audio/audio.js';
 import { bus } from './game/bus.js';
+import { Coop } from './net/coop.js';
+import { root } from './ui/hud.js';
 import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, fmtMoney } from './util.js';
@@ -34,6 +36,10 @@ class Game {
     this.weather = new Weather();
     this.harbor = buildHarbor();
     this.scene.add(this.harbor.group);
+    // the water laps the quays, parts around moored hulls and stays calm in the basin
+    this.sea.quays = this.harbor.quays || [];
+    for (const h of this.harbor.hulls || []) this.sea.hulls.push(h);
+    this.sea.uniforms.uCalm.value.set(13, 13, 80, 80);
     this.world = new World(this.scene, this.sea, this.fx, this.harbor);
     loadGame(); // so the title screen shows your own boat at the quay
     this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
@@ -42,6 +48,11 @@ class Game {
     this.nets = new Nets(this);
     this.hud = new Hud(this);
     this.panels = new Panels(this);
+    this.coop = new Coop(this);
+    this.coop.mount(root());
+    const q = new URLSearchParams(location.search);
+    this.netKind = q.get('net') === 'local' ? 'local' : 'peer';
+    this.joinCode = q.get('join') || '';
 
     this.mode = 'title';
     this.time = 0; this.last = performance.now();
@@ -167,6 +178,18 @@ class Game {
       this.panels.openHarbor(s.hold.length ? 'market' : 'shipyard');
     }
     saveGame();
+    if (this.joinCode) { const code = this.joinCode; this.joinCode = ''; this._later(0.6, () => this.joinCrew(code)); }
+  }
+
+  // Co-op entry points (also used by the pause menu).
+  async hostCrew() {
+    const code = await this.coop.host(this.netKind);
+    this.hud.toast(`⚓ Crew code <b>${code}</b> — share it with your friends`, 8);
+    return code;
+  }
+  async joinCrew(code) {
+    try { await this.coop.join(code, this.netKind); this.hud.toast('⚓ You joined the crew. Press <kbd>ENTER</kbd> to chat.', 6); return true; }
+    catch (e) { this.hud.toast(`⚓ ${e.message}`, 7); throw e; }
   }
 
   _dock(silent = false) {
@@ -209,6 +232,7 @@ class Game {
     this.fishing.state = this.fishing.state === 'reel' || this.fishing.state === 'landing' ? 'ready' : this.fishing.state; this.fishing.stop(true);
     this.hunt.clear(); this.hunt.unequip();
     audio.play('sink'); audio.play('crunch');
+    this.coop.sunk();
     this.fx.splash(ship.x, 0.5, ship.z, 60, 7);
     if (s.settings.shake) this.gfx.addShake(1.5);
     const why = { wave: 'The sea came over the side.', rogue: 'A rogue wave rolled you over.', strain: 'The hull could not take the pounding.', rock: 'You ran her onto the rocks.', bite: 'Something tore the hull open.', ram: 'Something tore the hull open.' }[kind] ?? 'The hull gave out.';
@@ -218,10 +242,10 @@ class Game {
       lost = loseCatch(0.5);
       paid = repair(0.35); // the tug crew never takes more than a third of your purse
       s.stats.sunk++;
-      s.time = (s.time + 3) % 24; if (s.time < 3) s.day++;
+      if (!this.coop.active) { s.time = (s.time + 3) % 24; if (s.time < 3) s.day++; }
       this._dock(true);
       this.mode = 'harbor';
-      this.weather.set('cloudy', true);
+      if (!this.coop.active) this.weather.set('cloudy', true);
       const lostVal = lost.reduce((a, it) => a + it.val, 0);
       this.panels.fadeEl.firstChild.innerHTML = `<h2>Wrecked!</h2>${why}<br><br>The harbour tug hauled you home.<br>${lost.length ? `<b>${lost.length}</b> fish went over the side (${fmtMoney(lostVal)}).<br>` : ''}Repairs cost you <span class="money">${fmtMoney(paid)}</span>.<br><span style="color:var(--dim);font-size:16px">Stronger plating, stabilisers and a bigger ship let you go further.</span>`;
       saveGame();
@@ -236,9 +260,11 @@ class Game {
   rest(hour) {
     const s = G.s;
     this.panels.fade('<h2 style="color:#cfe6ff">Zzz…</h2>The Rusty Anchor creaks you to sleep.', 1.3, () => {
-      if (hour <= s.time) this._newDay();
-      s.time = hour;
-      this.weather.set(this.weather.pick(ZONES[1]), true);
+      if (!this.coop.rest(hour)) { // with a crew, sleeping moves the clock for everyone, through the host
+        if (hour <= s.time) this._newDay();
+        s.time = hour;
+        this.weather.set(this.weather.pick(ZONES[1]), true);
+      }
       saveGame();
     }, () => this.panels.renderHarbor());
   }
@@ -272,6 +298,7 @@ class Game {
         continue;
       }
       if (panels.titleEl || panels.fading) continue;
+      if (code === 'Enter' && this.coop.active && !panels.open) { this.coop.openChat(); continue; }
       if (code === 'KeyP') { panels.togglePause(); continue; }
       if (panels.pause) continue;
       if (code === 'KeyJ') { if (panels.journal) panels.closeJournal(); else panels.openJournal(); continue; }
@@ -321,7 +348,8 @@ class Game {
     const panels = this.panels;
     this._pollInput();
     this._keys();
-    const paused = !!panels.pause || !!panels.journal || !!panels.cargo;
+    const coop = this.coop;
+    const paused = !coop.active && (!!panels.pause || !!panels.journal || !!panels.cargo); // a shared sea never stops
     const dt = paused ? 0 : dtReal;
     this.time += dt;
     if (this._timers) for (let i = this._timers.length - 1; i >= 0; i--) { const tm = this._timers[i]; tm.t -= dt; if (tm.t <= 0) { this._timers.splice(i, 1); tm.fn(); } }
@@ -333,10 +361,11 @@ class Game {
     if (input.locked) { input.action = false; input.actionDown = false; }
 
     // ---- time of day ----
-    if (sailing && dt > 0) {
+    // (in co-op the clock runs even in port; a guest's days are counted from the host's clock)
+    if (dt > 0 && (sailing || coop.active)) {
       s.time += (dt * 24) / DAY_LENGTH;
-      if (s.time >= 24) { s.time -= 24; this._newDay(); }
-      s.stats.playTime += dt;
+      if (s.time >= 24) { s.time -= 24; if (!coop.active || coop.isHost) this._newDay(); }
+      if (sailing) s.stats.playTime += dt;
     }
 
     // ---- world, weather, sea state ----
@@ -359,7 +388,9 @@ class Game {
         this.rogueT = rand(22, 55);
         const dir = weather.windDir + rand(-0.5, 0.5), dist = rand(85, 120), side = rand(-25, 25);
         const big = sea.amp * rand(0.55, 1.05) * (weather.type === 'storm' ? 1.25 : 1);
-        if (sea.spawnPacket(ship.x - Math.sin(dir) * dist + Math.cos(dir) * side, ship.z - Math.cos(dir) * dist - Math.sin(dir) * side, dir, big, 6 + big * 2, rand(40, 75), 8 + big * 2, 34)) {
+        const pkx = ship.x - Math.sin(dir) * dist + Math.cos(dir) * side, pkz = ship.z - Math.cos(dir) * dist - Math.sin(dir) * side, pkl = Math.round(rand(40, 75));
+        if (sea.spawnPacket(pkx, pkz, dir, big, 6 + big * 2, pkl, 8 + big * 2, 34)) {
+          coop.packet(pkx, pkz, dir, big, 6 + big * 2, pkl, 8 + big * 2, 34);
           if (ship.stats.sonar >= 250) { audio.play('warning', { volume: 0.5 }); this.hud.showHint('📡 Radar: a big breaker is coming in!', 3); }
         }
       }
@@ -381,6 +412,7 @@ class Game {
       }
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind });
     }
+    coop.update(dtReal);
     this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather);
 
     // ---- camera, lighting, render ----

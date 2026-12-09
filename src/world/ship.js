@@ -285,6 +285,7 @@ export class PlayerShip {
     if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.28; audio.play('step', { volume: 0.25 }); } }
     ch.group.position.set(pl.x, deck.y, pl.z);
     ch.group.rotation.y = pl.face;
+    pl.curPose = pose;
     ch.animate(dt, pose, 1 + sp * 0.06);
     for (const c of this.crew) c.ch.animate(dt, c.pose);
   }
