@@ -141,6 +141,8 @@ src/audio/                sound engine: sample playback, synthesised effects, am
 src/net/                  co-op: transports (WebRTC, local test) and crew sync
 tools/viewer.html         model viewer used during development
 tools/walkcheck.js        checks that every person, door, item and lamp in town can be walked to
+tools/testkit.js          Playwright helpers for testing in the page (window.T)
+HANDOFF.md                where the project stands and what comes next
 vendor/                   three.js (MIT), PeerJS (MIT)
 assets/fonts/             Nunito and Bree Serif (SIL Open Font License)
 assets/ui/                the start menu painting

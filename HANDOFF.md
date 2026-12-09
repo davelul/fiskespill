@@ -1,0 +1,151 @@
+# Saltwhistle: hand-off for the next session
+
+Read this first, then `README.md` (features and code map) and `docs/gameplay-plan.md` (the approved plan, in
+Norwegian). This file says what the game is, what is done, what comes next, and how the owner likes to work.
+Last updated 9 December 2026, at commit `28d03aa`.
+
+## 1. What this is
+
+Saltwhistle is an original deep-sea fishing game for the browser, made by the repository owner (with one
+friend as fellow player). It is a no-build static site: ES modules, an import map, three.js in `vendor/`.
+It is live at https://davelul.github.io/fiskespill/.
+
+You start in a hungry harbour town without a boat, fish from the pier, get a leaky dinghy, and rebuild the
+town quest by quest. Each chapter sends you one zone further out to sea, gives the shipyard a new ship to
+build, and makes the town visibly bigger. Under it all, something huge woke in the deep and drove the fish
+away. The story ends with a choice: kill it or let it sleep.
+
+## 2. Rules from the owner (binding)
+
+- **Language.** The owner writes Norwegian: answer in Norwegian. **All in-game text is English.**
+  Character names are exclusively English.
+- **Look.** Real 3D (three.js), 45° isometric orthographic camera, everything modelled in code. The one
+  exception is the start-menu painting `assets/ui/title.jpg`, which is the owner's own picture. PC first
+  (keyboard and mouse), mobile later.
+- **Tone.** Cosy near the harbour, darker and more dangerous further out. Wrecks are mild: towed home, lose
+  half the catch on board, pay repairs; progress is never lost.
+- **Keep it original.** Never recreate an existing game's name, characters, art, music or levels.
+- **The water look is settled.** Do not change it. That means a Gerstner wave mesh, one calm colour, shading
+  only from the true wave normal, and white only on the sharpest sunlit crests. Five other looks were
+  rejected: dashes, banded per-pixel shading, flat facets, smooth gradients and noise patches.
+- **Saves may be wiped** whenever a change needs it (only the owner and a friend play).
+- **Sound** is recorded audio made with the owner's Higgsfield subscription (`assets/sfx`, `assets/amb`,
+  `assets/music`; the synthesised set stays as "Synth" and fallback). **Never generate anything with
+  Higgsfield without first giving the price in credits (from `estimate_audio_cost`) and getting a yes.**
+  Voice-over for the dialogue is planned near the end, once the text is final.
+- **Testing.** Test what a change touches. Use `node tools/walkcheck.js` for town layout and walking, and
+  short Playwright checks for one quest or one feature. Do **not** rerun the whole of Act 1 after every
+  change: the owner asked for this. Keep full playthroughs for milestone deliveries.
+- **Show, don't tell.** You cannot watch motion or hear audio, so the owner's eye and ear are the real test.
+  Send stills and short clips (`SendUserFile`) of visual changes. When the owner reports a bug, reproduce it
+  first and say honestly if it was your mistake.
+- **Git.** No pull requests unless asked. Commit messages end with the attribution lines the session gives
+  you.
+
+## 3. Deploying
+
+- The live site is built by `.github/workflows/pages.yml`. **Only the repository's default branch can
+  deploy**, and today that is `claude/sharp-gauss-dx6ws3`, not `main`. Check with
+  `gh api repos/davelul/fiskespill --jq .default_branch`.
+- So far every change was pushed to `claude/sharp-gauss-dx6ws3` (which deploys) and also to `main`
+  (`git push origin HEAD:refs/heads/main`). Runs on `main` always fail with an environment-protection
+  error; that is expected. If the new session is told to develop on another branch, the change only goes
+  live once it reaches the default branch. Tell the owner rather than guessing. The owner can make `main` the
+  default branch in the repository settings.
+- The live host cannot be fetched from the cloud container (the proxy answers 403). The evidence that a
+  deploy worked is the Actions run: `gh api "repos/davelul/fiskespill/actions/runs?branch=<branch>&per_page=1"`.
+
+## 4. Where things stand
+
+**Milestone 1, "Arrival" (quests 1–7), is done and live**, with these fixes from the owner's play-testing:
+
+- Start menu on the owner's painting (Continue, New Game, Settings, Controls).
+- Walking ashore over the whole island, talking with portraits, quest tracker, minimap markers.
+- Quests 1–7: Welcome to Saltwhistle, Supper First, The Soup Kitchen, A Leaky Inheritance, First Light on
+  the Water, Stock the Stalls, Lamps Before Dark. Town stage 0 → 1 at the end.
+- Quest items have big gold markers that show through walls, gold minimap dots, and "Still missing: …"
+  hints for the last one or two.
+- The way to Meg and the shipyard door is open (the timber stack used to block it).
+- The gangway and the floating landing stage at the berth can be walked. You board from the float and step
+  off onto it.
+- **Docking:** press E within about 32 m of the berth and the boat brings herself in alongside, bow out, round
+  the pier if needed (`src/game/autodock.js`, `ship.startAuto` in `src/world/ship.js`).
+- **Harbour fish vs sea fish:** inside 100 m of home (`HARBOUR_R` in `src/data/zones.js`) only the small
+  `HARBOUR_FISH` bite (`src/data/fish.js`). They bite more slowly and fetch half price. Everything else in
+  zone 1 is out past the pier head. Nell (quest 5) and Amos (quest 7) want fish from open water
+  (`sea: true` on a deliver step).
+- Lamps Before Dark: light **every** street lamp in town (30). The lamp panes glow warm from dusk.
+- The catch is visible on board: buckets (two in the dinghy), baskets, crates, and the open hatch on the
+  bigger ships (`src/models/catchpile.js`).
+
+The owner has not yet confirmed the last round of fixes in play (docking, harbour fish, 30 lamps, lamp
+glow, buckets). Ask how they feel before building on them.
+
+**Known limitations (told to the owner):**
+
+- Quest progress lives in each player's own save; the host-driven story comes with milestone 3.
+- Friends on foot are not shown to each other ashore, only the ships.
+- The basket carries as much as the hold.
+- Town stages change lamps, people and door boards, not the houses yet.
+- The catch heap is small at default zoom on big ships, and the ice chest and freezers stay closed.
+- The menu painting is a little soft on large screens and cropped top and bottom on ultrawide.
+- The gangway is narrow. Walking back up, you have to aim for its foot; holding one diagonal from the
+  middle of the float stops at the edge.
+- An old save that is in the middle of quest 7 may show the wrong lamps as lit (lamps are now numbered over
+  all 30). Starting a new game fixes it.
+
+## 5. What comes next
+
+1. **Ask the owner how milestone 1 plays now**, and fix what they report.
+2. **Milestone 2, "A boat worth the name" (quests 8–14):**
+   - **Features:** pick up flotsam at sea, the hull on the slip becomes the Puffin Skiff, buoys, wildlife
+     observation, the first relic.
+   - **Quests:**
+     - 8 Ribs on the Slip (6 logs)
+     - 9 Puffin's Wings (4 more logs and 300 coins)
+     - 10 Hands Wanted (first crew)
+     - 11 Pip's Bottles (side quest)
+     - 12 Mind the Rocks (4 marker buoys)
+     - 13 The Seal Count (side quest)
+     - 14 Feast of Small Things (8 species)
+   - **Ends with** town stage 2.
+
+   The full table is in `docs/gameplay-plan.md`, section 4, chapter 2.
+3. **Later milestones:**
+   - **Milestone 3:** cargo, Coral Quay, surveying, towing, quay crane, both players on one boat, town stage 3.
+   - **Milestone 4:** Ironholm, predators as quests, salvage, trophy wall, world map with fog, town stage 4.
+   - **Milestone 5:** Frostfang Station, ice-breaking, the lightship, the final fight, town stage 5.
+   - **After quest 50:** the maelstrom and an underwater map.
+4. **Owner decisions already made (plan section 9):**
+   - Existing saves are wiped.
+   - You walk to the shops, and the catch is carried ashore.
+   - The host owns the story in co-op, and both players earn into their own saves.
+   - The ending is a choice.
+   - Three ports plus a lightship.
+   - No regatta: quest 31 is the trophy wall.
+   - Ship two is the hull already on the slip.
+   - Rowing must look real: back to the bow, hands on the oars.
+
+## 6. Working in the code
+
+- **Code map:** see `README.md`.
+- **Quests and people** are data in `src/data/story.js`. The quest engine is `src/game/quests.js`. Step
+  types: `talk`, `deliver` (optionally `sea: true`), `catch`, `fetch`, `kinds`, `reach`, `lamps`.
+- **Town walking:** `src/world/town.js`. It uses a 0.4 m walk grid cut from the merged town mesh,
+  `canStand`, interaction spots in `_spots()`, and the landing stage from `harbor.stage`.
+- **Harbour geometry:** `src/models/harbor.js`.
+  - `groundY` is the walkable height.
+  - `ctx.lamps` lists the street lamps.
+  - `places` holds the shop doors.
+  - `DOCK` is the berth.
+  - When you move a prop, run `node tools/walkcheck.js`. It fails on anything that cannot be walked to, or
+    only by a long way round.
+- **The camera** sits toward +x/+z looking toward −x/−z. Things with a larger x+z hide what is behind them.
+- **Running locally:** serve the repo root (`python3 -m http.server 8765`) and open `index.html`.
+- **Headless tests:** Playwright with SwiftShader:
+  `chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })`.
+  - `tools/testkit.js` installs `window.T` helpers in the page. See its header.
+  - After `game.dialogue.skip()` on the intro, `await T.talk()` before setting state. Otherwise the
+    mayor's conversation overwrites the quest.
+  - `game.camLock = { vh, x, z }` holds the camera for stills.
+- **Model viewer:** `tools/viewer.html` with `tools/dev.js`.
