@@ -11,7 +11,7 @@ export const SHIPS = [
   },
   {
     id: 'skiff', name: 'Puffin Skiff', tier: 2, price: 450,
-    desc: 'A proper little workboat with room for a motor.',
+    desc: 'A proper little workboat with a putter outboard built in. No more rowing.',
     L: 6.0, B: 2.3, draft: 0.4, free: 0.7, bowRise: 0.5, sternRise: 0.0, rake: 0.7, sternW: 0.86, bowPow: 2.1, bulwark: 0.42, planks: 0,
     hp: 75, wave: 0.64, speed: 6.4, accel: 3.0, turn: 1.45, hold: 16, crew: 1,
     col: { hull: 0xf2efe4, bottom: 0x2e4d6b, stripe: 0xe07b39, deck: 0xcdb896, cabin: 0xf2efe4, roof: 0xe07b39, trim: 0x33485c },

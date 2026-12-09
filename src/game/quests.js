@@ -1,7 +1,7 @@
 // The quest log: runs the story in data/story.js. One quest at a time, each a
 // short list of steps; the people in town start and finish them.
 
-import { G, saveGame, CARGO, addCargo } from './state.js';
+import { G, saveGame, CARGO, addCargo, fitEngine } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
 import { PLACES, BUOY_SPOTS, SURVEY_SPOTS } from '../world/landmarks.js';
@@ -198,7 +198,7 @@ export class Quests {
     if (r.money) { s.money += r.money; s.stats.earned += r.money; got.push(`<span class="money">${fmtMoney(r.money)}</span>`); }
     if (r.rod) s.rod = true;
     if (r.boat) s.boat = true;
-    if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; }
+    if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; fitEngine(s); }
     if (r.hull != null) s.hull = r.hull;
     if (r.relic && !s.relics.includes(r.relic)) s.relics.push(r.relic);
     for (const [id, n] of Object.entries(r.cargo ?? {})) addCargo(id, n);

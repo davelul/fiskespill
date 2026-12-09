@@ -377,7 +377,7 @@ export class Town {
     pl.curPose = pose;
     me.animate(dt, pose, 1.15);
     if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.3; audio.play('step', { volume: 0.22 }); } }
-    this.basket.visible = G.s.hold.length > 0 && !this.handRod.visible;
+    this.basket.visible = G.s.hold.some((h) => h.bk) && !this.handRod.visible;
 
     // ---- what is within reach ----
     this.near = null;

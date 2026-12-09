@@ -674,7 +674,7 @@ export class Life {
     const anchored = Math.random() < 0.4;
     const id = z <= 2 ? pick(['dinghy', 'skiff', 'skiff']) : z <= 4 ? pick(['skiff', 'cutter', 'cutter']) : pick(['cutter', 'trawler']);
     const def = SHIP_BY_ID[id];
-    const up = { engine: id === 'dinghy' ? (anchored ? 1 : 0) : 2 + Math.floor(rand(0, 2)), lights: 1, hold: Math.floor(rand(0, 3)), net: id !== 'dinghy' && Math.random() < 0.5 ? 1 : 0 };
+    const up = { engine: id === 'dinghy' ? 0 : 2 + Math.floor(rand(0, 2)), lights: 1, hold: Math.floor(rand(0, 3)), net: id !== 'dinghy' && Math.random() < 0.5 ? 1 : 0 };
     const a = anchored ? ship.heading + rand(-0.9, 0.9) : rand(TAU), d = anchored ? rand(70, 95) : 95;
     const x = ship.x + Math.sin(a) * d, zz = ship.z + Math.cos(a) * d;
     if (Math.hypot(x, zz) < 130 || this.g.world.collide(x, zz, def.L)) return;

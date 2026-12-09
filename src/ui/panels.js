@@ -3,7 +3,7 @@
 // fade-to-black story cards.
 
 import {
-  G, boatStats, holdUsed, holdValue, salePrice, sellItems, demandMult, upgradeOffer, buyUpgrade, shipOffer, buyShip, tradeIn,
+  G, boatStats, holdUsed, basketUsed, BASKET_CAP, holdValue, salePrice, sellItems, demandMult, upgradeOffer, buyUpgrade, shipOffer, buyShip, tradeIn,
   repairCost, repair, hireOffer, hireOrTrain, dismissCrew, refreshContracts, deliverContract, journalProgress, zoneReward,
   saveGame, hasSave, wipeSave, exportSave, importSave, FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES,
   CARGO, addCargo, holdFree, tradeToday,
@@ -201,7 +201,7 @@ export class Panels {
     const st = boatStats();
     el.append(h('div', { class: 'foot' },
       this._btn([icon('book'), 'Journal'], () => this.openJournal()),
-      h('span', { class: 'info' }, `Day ${s.day} · ${s.boat ? 'Hold' : 'Basket'} ${Math.ceil(holdUsed())}/${st.holdCap}${s.boat ? ` · Hull ${pct(s.hp)}` : ''}`),
+      h('span', { class: 'info' }, `Day ${s.day} · ${s.boat ? `Hold ${Math.ceil(holdUsed())}/${st.holdCap} · ` : ''}Basket ${Math.ceil(basketUsed())}/${BASKET_CAP}${s.boat ? ` · Hull ${pct(s.hp)}` : ''}`),
       h('span', { class: 'sp' }),
       port ? this._btn([icon('sail'), 'Cast off'], () => this.closeHarbor(), 'gold') : this._btn([icon('walk'), 'Leave'], () => { this.closeHarbor(); audio.play('close'); }, 'gold')));
     body.scrollTop = scroll;
@@ -550,7 +550,7 @@ export class Panels {
     if (this.cargo || this.harbor) return;
     const st = boatStats(), groups = this._groups();
     this.cargo = h('div', { id: 'haul', class: 'frame click', style: { width: '480px' }, onclick: () => this.closeCargo() },
-      h('h3', {}, `Hold · ${Math.ceil(holdUsed())} / ${st.holdCap}`),
+      h('h3', {}, `${G.s.boat ? `Hold · ${Math.ceil(holdUsed())} / ${st.holdCap}` : ''}${G.s.boat && basketUsed() ? '  ·  ' : ''}${!G.s.boat || basketUsed() ? `Basket · ${Math.ceil(basketUsed())} / ${BASKET_CAP}` : ''}`),
       Object.keys(G.s.cargo).length ? h('div', { class: 'list' }, Object.entries(G.s.cargo).map(([id, n]) => h('div', { class: 'li' }, icon(CARGO[id].icon), h('span', {}, `${n}× ${CARGO[id].name}`), h('span', { style: { color: 'var(--dim)' } }, 'cargo'), h('span', {})))) : null,
       groups.length ? h('div', { class: 'list', style: { maxHeight: 'calc(var(--sh, 100vh) * 0.56)' } }, groups.map((gr) => h('div', { class: 'li' }, h('img', { class: 'px', src: fishThumb(gr.sp.id) }), h('span', { class: rarClass(gr.sp.rarity) }, `${gr.items.length}× ${gr.sp.name}`), h('span', { style: { color: 'var(--dim)' } }, fmtWeight(gr.kg)), h('span', { class: 'money' }, fmtMoney(gr.val))))) : h('div', { class: 'note' }, 'Empty. Not even a sardine.'),
       h('div', { class: 'total' }, h('span', {}, 'Worth at market'), h('b', { class: 'money' }, fmtMoney(groups.reduce((a, gr) => a + gr.val, 0)))),

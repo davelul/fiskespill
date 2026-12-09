@@ -62,6 +62,7 @@ export function loadGame() {
     G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps }, cargo: { ...data.cargo } };
     G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
     if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
+    fitEngine();
     return true;
   } catch (e) {
     console.warn('load failed', e);
@@ -192,7 +193,11 @@ export const CARGO = {
   stone: { name: 'Stone', one: 'stone', icon: 'stone', price: 20 },
 };
 export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n) => a + n, 0);
-export const holdUsed = () => G.s.hold.reduce((a, h) => a + h.units, 0) + cargoUsed();
+// Fish caught from the shore go in the basket you carry (h.bk). It is small and has nothing to do
+// with the boat's hold, which stays aboard when you step ashore.
+export const BASKET_CAP = 6;
+export const basketUsed = () => G.s.hold.reduce((a, h) => a + (h.bk ? h.units : 0), 0);
+export const holdUsed = () => G.s.hold.reduce((a, h) => a + (h.bk ? 0 : h.units), 0) + cargoUsed();
 export const holdFree = () => boatStats().holdCap - holdUsed();
 // What a port has done with you today (it resets with the day): trade('coral').timber
 export function tradeToday(port) {
@@ -209,10 +214,11 @@ export function addCargo(id, n) {
 export const holdValue = () => G.s.hold.reduce((a, h) => a + h.val, 0);
 
 // Returns { ok, record, isNew, item, dropped }
-export function addCatch(sp, kg) {
-  const s = G.s;
+export function addCatch(sp, kg, o = {}) {
+  const s = G.s, bk = !!o.basket;
   const item = { id: sp.id, kg, val: fishValue(sp, kg), units: fishUnits(sp, kg) };
-  const cap = boatStats().holdCap;
+  if (bk) item.bk = true;
+  const cap = bk ? BASKET_CAP : boatStats().holdCap;
   const j = s.journal[sp.id];
   const isNew = !j;
   const record = !j || kg > j.maxKg;
@@ -222,10 +228,10 @@ export function addCatch(sp, kg) {
   s.stats.caught++;
   if (!s.stats.bestCatch || item.val > s.stats.bestCatch.val) s.stats.bestCatch = { id: sp.id, kg, val: item.val };
   let dropped = null;
-  let used = holdUsed();
+  let used = bk ? basketUsed() : holdUsed();
   if (used + item.units > cap) {
     // Make room by throwing back the least valuable fish, if that is worth it.
-    const sorted = s.hold.slice().sort((a, b) => a.val / a.units - b.val / b.units);
+    const sorted = s.hold.filter((h) => !!h.bk === bk).sort((a, b) => a.val / a.units - b.val / b.units);
     const out = [];
     let freed = 0, lost = 0;
     for (const h of sorted) {
@@ -316,8 +322,16 @@ export function buyShip(id) {
   G.s.money -= o.cost;
   G.s.ship = id;
   G.s.hp = 1;
+  fitEngine();
   G.dirty = true;
   return true;
+}
+// The dinghy is rowed and never takes a motor; every boat from the Puffin Skiff up has one built in.
+// An old save with a motor on the dinghy gets the motor's price back.
+export function fitEngine(s = G.s) {
+  const tier = SHIP_BY_ID[s.ship]?.tier ?? 1, tiers = UPGRADE_BY_ID.engine.tiers;
+  if (tier <= 1 && s.up.engine > 0) { for (let i = 1; i <= s.up.engine; i++) s.money += tiers[i].price; s.up.engine = 0; }
+  else if (tier >= 2 && s.up.engine < 1) s.up.engine = 1;
 }
 export function repairCost() {
   const st = boatStats();

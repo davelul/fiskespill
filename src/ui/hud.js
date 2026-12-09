@@ -1,7 +1,7 @@
 // In-game HUD: stats, clock, minimap, toolbar, hints, catch cards and the
 // minigame overlays. Pure DOM + small 2D canvases on top of the WebGL view.
 
-import { G, boatStats, holdUsed, holdValue, sizeClass, salePrice } from '../game/state.js';
+import { G, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice } from '../game/state.js';
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb } from './thumbs.js';
@@ -219,10 +219,11 @@ export class Hud {
     this.slow -= dt;
     if (this.slow <= 0) {
       this.slow = 0.2;
-      const used = holdUsed(), cap = st.holdCap;
+      const bk = g.ashore, used = bk ? basketUsed() : holdUsed(), cap = bk ? BASKET_CAP : st.holdCap;
       this.holdBar.firstChild.style.width = clamp((used / cap) * 100, 0, 100) + '%';
       this.holdBar.firstChild.style.background = used >= cap - 0.5 ? 'var(--bad)' : used > cap * 0.8 ? 'var(--warn)' : '#4fb4ff';
-      this.holdBar.lastChild.textContent = `${Math.ceil(used)}/${cap} · ${fmtMoney(holdValue())}`;
+      this.holdBar.lastChild.textContent = `${bk ? 'Basket ' : ''}${Math.ceil(used)}/${cap} · ${fmtMoney(bk ? G.s.hold.reduce((a, h) => a + (h.bk ? h.val : 0), 0) : holdValue())}`;
+      if (this._bk !== bk) { this._bk = bk; this.holdBar.parentElement.title = bk ? 'Your basket (the boat\'s hold stays aboard)' : 'Fish hold'; }
       this.hullBar.firstChild.style.width = s.hp * 100 + '%';
       this.hullBar.firstChild.style.background = s.hp < 0.3 ? 'var(--bad)' : s.hp < 0.6 ? 'var(--warn)' : 'var(--good)';
       this.hullBar.lastChild.textContent = `${Math.ceil(s.hp * st.hpMax)}/${st.hpMax}`;

@@ -169,7 +169,7 @@ export class Nets {
             const who = G.s.crew.find((c) => c.role === 'angler');
             if (res.ok) { bus.emit('crewCatch', { sp, kg, ...res, who: who?.name ?? 'Your angler' }); audio.play('catch0', { volume: 0.5 }); }
             const c = ship.crew.find((m) => m.role === 'angler');
-            if (c) { c.pose = 'cheer'; setTimeout(() => { c.pose = 'fish'; }, 1200); }
+            if (c) ship.anglerBite?.(sp, kg);
           }
         }
       }

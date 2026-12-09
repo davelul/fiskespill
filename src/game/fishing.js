@@ -226,7 +226,7 @@ export class Fishing {
         if (k >= 1) {
           disposeObject(f.model); this.landed = null;
           this.bobber.visible = false; this.line.visible = false;
-          const res = addCatch(this.hook.sp, this.hook.kg);
+          const res = addCatch(this.hook.sp, this.hook.kg, { basket: this.g.ashore });
           if (this.spot) g.world.useHotspot(this.spot);
           bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod' });
           if (this.harbour && G.s.boat && !G.s.flags.tHarbourFish) { G.s.flags.tHarbourFish = true; bus.emit('hint', 'Harbour fish run small and fetch half price. The real fish are out past the pier head.'); }

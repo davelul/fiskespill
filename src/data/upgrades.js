@@ -97,7 +97,7 @@ export const UPGRADES = [
   ]),
   track('engine', 'Propulsion', 'gear', 'Top speed and acceleration.', 1.4, [
     { name: 'Oars', desc: 'Powered by breakfast.', speed: 1, type: 0 },
-    { name: 'Putter Outboard', desc: 'Two strokes, one cylinder, zero shame.', ship: 1, speed: 1.1, type: 1 },
+    { name: 'Putter Outboard', desc: 'Two strokes, one cylinder, zero shame. Comes fitted to the Puffin Skiff.', ship: 2, econ: 1, speed: 1.1, type: 1 },
     { name: 'Twin Outboards', desc: 'Twice the putter.', ship: 2, speed: 1.18, type: 1 },
     { name: 'Inboard Diesel', desc: 'Slow-revving and unstoppable.', ship: 3, speed: 1.25, type: 2 },
     { name: 'Turbo Diesel', desc: 'Whistles while it works.', ship: 4, speed: 1.31, type: 2 },

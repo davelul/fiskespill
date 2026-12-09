@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
 import { CatchPile } from '../models/catchpile.js';
+import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel } from '../game/state.js';
 import { SHIP_BY_ID } from '../data/ships.js';
@@ -14,7 +15,7 @@ import { WATER } from '../render/water.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
 
-const _v = new THREE.Vector3(), _s = {}, _d = {};
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _s = {}, _d = {};
 const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
 
 export class PlayerShip {
@@ -71,7 +72,7 @@ export class PlayerShip {
       ch.group.rotation.y = spot.face;
       this.group.add(ch.group);
       const c = { ch, role: m.role, spot, pose: 'idle' };
-      if (m.role === 'angler') { c.rod = buildRod(Math.max(0, G.s.up.rod - 1)); c.rod.rotation.x = Math.PI / 2 - 0.5; ch.hand.add(c.rod); c.pose = 'fish'; }
+      if (m.role === 'angler') { c.rod = buildRod(Math.max(0, G.s.up.rod - 1)); c.rod.rotation.x = Math.PI / 2 - 0.15; ch.hand.add(c.rod); c.pose = 'fish'; this._anglerLine(); }
       return c;
     });
   }
@@ -279,7 +280,7 @@ export class PlayerShip {
       }
     }
     const parts = this.model.parts;
-    this.catch.update(G.s.hold, this.stats.holdCap);
+    this.catch.update(G.s.hold.filter((h) => !h.bk), this.stats.holdCap);
     this.smokeT -= dt * (0.4 + Math.abs(this.throttle) * 2.5);
     if (this.smokeT <= 0 && parts.smoke.length && !this.frozen) {
       this.smokeT = 0.32;
@@ -303,7 +304,7 @@ export class PlayerShip {
     this.creakT -= dt * (0.3 + this.rough);
     if (this.creakT <= 0 && !this.frozen) { this.creakT = rand(4, 9); if (this.rough > 0.45) audio.play('creak', { volume: clamp(this.rough * 0.5, 0.15, 0.6), pitch: rand(0.8, 1.2) }); }
 
-    this._people(dt, input, sp);
+    this._people(dt, input, sp, t);
   }
 
   _apply() {
@@ -312,7 +313,7 @@ export class PlayerShip {
     this.group.updateMatrixWorld(true);
   }
 
-  _people(dt, input, sp) {
+  _people(dt, input, sp, t) {
     const pl = this.pl, deck = this.deck, ch = this.player;
     let pose = pl.pose, moving = false;
     if (pl.mode === 'walk' && !input.locked) {
@@ -345,7 +346,117 @@ export class PlayerShip {
     ch.group.rotation.y = pl.face;
     pl.curPose = pose;
     ch.animate(dt, pose, 1 + sp * 0.06);
+    this._anglerFish(dt, t);
     for (const c of this.crew) c.ch.animate(dt, c.pose);
+  }
+
+  // The crew's angler fishes over the rail on his own: cast, wait, nibble, strike, reel in, and
+  // either swing a fish aboard and cheer or recast. A line runs from his rod tip to a float.
+  _anglerLine() {
+    if (this.aLine) return;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    this.aLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf4f4f4, toneMapped: false }));
+    this.aLine.frustumCulled = false;
+    this.aFloat = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), new THREE.MeshBasicMaterial({ color: 0xff5040, toneMapped: false }));
+    this.scene.add(this.aLine, this.aFloat);
+  }
+  // nets.js has rolled a catch for the angler: he gets a bite at the next chance and lands this fish
+  anglerBite(sp, kg) { (this.af ??= { st: 'cast', t: 0 }).catch = { sp, kg }; }
+  _anglerFish(dt, t) {
+    if (!this.aLine) return;
+    const c = this.crew.find((m) => m.role === 'angler');
+    const on = !!c && this.group.visible && !this.frozen && Math.abs(this.speed) < 3.2;
+    this.aLine.visible = this.aFloat.visible = on;
+    const a = this.af ??= { st: 'cast', t: 0 };
+    if (!on) {
+      if (a.fish) { disposeObject(a.fish); a.fish = null; }
+      if (a.st !== 'cast' || a.t > 0) { a.st = 'cast'; a.t = 0; a.catch = null; }
+      if (c) c.pose = 'idle';
+      return;
+    }
+    a.t += dt;
+    c.ch.group.updateWorldMatrix(true, true);
+    const tip = _v.copy(c.rod.userData.tip).applyMatrix4(c.rod.matrixWorld);
+    const side = c.spot.x < 0 ? -1 : 1, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const toW = (lx, lz) => [this.x + fz * lx + fx * lz, this.z - fx * lx + fz * lz];
+    const [wx, wz] = toW(side * (this.B * 0.5 + 2.6) + Math.sin(t * 0.4) * 0.3, c.spot.z - 0.8 + Math.cos(t * 0.33) * 0.4);
+    const wy = this.sea.height(wx, wz) + 0.04;
+    const [rx, rz] = toW(side * (this.B * 0.5 + 0.4), c.spot.z - 0.3);
+    let px = wx, py = wy, pz = wz, pose = 'fish', sag = 0.35;
+    const go = (st) => { a.st = st; a.t = 0; };
+    switch (a.st) {
+      case 'cast': {                       // swing the rod back over the shoulder, then flick the float out in an arc
+        const k = clamp((a.t - 0.5) / 0.7, 0, 1);
+        pose = a.t < 0.5 ? 'castback' : 'flick';
+        px = lerp(tip.x, wx, k); pz = lerp(tip.z, wz, k);
+        py = a.t < 0.5 ? tip.y - 0.35 : lerp(tip.y, wy, k) + Math.sin(k * Math.PI) * 1.4;
+        sag = 0.04;
+        if (a.t > 1.25) { go('wait'); a.dur = rand(7, 15); audio.play('splash', { volume: 0.15 }); }
+        break;
+      }
+      case 'wait':                         // watching the float; now and then a little jig of the rod
+        pose = Math.sin(t * 0.9) > 0.93 ? 'jig' : 'fish';
+        py = wy + Math.sin(t * 2.1) * 0.02;
+        if (a.catch && a.t > 1.5) go('nibble');
+        else if (a.t > a.dur) Math.random() < 0.45 ? go('nibble') : go('reel');
+        break;
+      case 'nibble': {                     // the float twitches; he leans in and waits for it to go under
+        pose = 'alert';
+        const tw = Math.sin(a.t * 17) > 0.55 ? 0.12 : 0;
+        py = wy - tw - (a.t > 1.2 ? 0.25 : 0);
+        if (a.t > 1.5) { go('strike'); a.hooked = !!a.catch; }
+        break;
+      }
+      case 'strike':                       // snaps the rod up
+        pose = 'strike'; py = wy - (a.hooked ? 0.3 : 0); sag = 0.02;
+        if (a.t > 0.35) go('reel');
+        break;
+      case 'reel': {                       // winds in: the float (or the fighting fish) comes to the rail
+        const dur = a.hooked ? 2.2 : 1.3, k = Math.min(1, a.t / dur);
+        pose = 'reel';
+        px = lerp(wx, rx, k); pz = lerp(wz, rz, k);
+        py = this.sea.height(px, pz) + 0.04 - (a.hooked ? 0.2 + Math.sin(t * 20) * 0.06 : 0);
+        if (a.hooked) { px += Math.sin(t * 7) * 0.25 * (1 - k); sag = 0.01; } else sag = 0.15;
+        if (a.t > dur) {
+          if (a.hooked && a.catch) {
+            const f = a.fish = buildFish(a.catch.sp);
+            f.scale.setScalar(clamp(fishLength(a.catch.sp, a.catch.kg), 0.55, 1.1));
+            f.rotation.order = 'YXZ'; f.rotation.x = -Math.PI / 2;
+            this.scene.add(f);
+            audio.play('splash', { volume: 0.3 });
+            go('land');
+          } else { a.catch = null; go('empty'); }
+        }
+        break;
+      }
+      case 'land': {                       // lifts it clear of the water, swings it aboard onto the deck, then shows it off
+        const f = a.fish, k = Math.min(1, a.t / 0.6), k2 = clamp((a.t - 0.6) / 0.6, 0, 1);
+        const dk = this.toWorld(c.spot.x - side * 0.5, this.deck.y + 0.1, c.spot.z + 0.5, _w), dx = dk.x, dy = dk.y, dz = dk.z;
+        pose = a.t < 1.2 ? 'strike' : 'proud';
+        const hx = lerp(rx, tip.x, 0.6), hz = lerp(rz, tip.z, 0.6), hy = tip.y - 0.9;
+        px = lerp(lerp(rx, hx, k), dx, k2); pz = lerp(lerp(rz, hz, k), dz, k2);
+        py = lerp(lerp(this.sea.height(rx, rz), hy, k), dy + 0.15, k2) + Math.sin(k2 * Math.PI) * 0.5;
+        sag = 0;
+        if (f) {
+          const hang = 0.5 * f.scale.x * (1 - k2);
+          f.position.set(px, py - hang, pz);
+          f.rotation.x = -Math.PI / 2 * (1 - k2); f.rotation.y = k2 < 1 ? t * 1.3 : this.heading + 1; f.rotation.z = Math.sin(t * (k2 < 1 ? 9 : 14)) * (k2 < 1 ? 0.3 : 0.15);
+          animateFish(f, t * 3, 1.6);
+        }
+        if (a.t > 2.6) { if (f) disposeObject(f); a.fish = null; a.catch = null; a.hooked = false; go('empty'); }
+        break;
+      }
+      case 'empty':                        // float dangling from the tip for a moment, then cast again
+        pose = 'idle'; px = tip.x; pz = tip.z; py = tip.y - 0.45; sag = 0;
+        if (a.t > 0.8) go('cast');
+        break;
+    }
+    c.pose = pose;
+    this.aFloat.position.set(px, py, pz);
+    this.aFloat.visible = !a.fish;
+    const pos = this.aLine.geometry.attributes.position;
+    for (let i = 0; i < 12; i++) { const k = i / 11, s2 = Math.sin(k * Math.PI) * sag; pos.setXYZ(i, tip.x + (px - tip.x) * k, tip.y + (py - tip.y) * k - s2, tip.z + (pz - tip.z) * k); }
+    pos.needsUpdate = true;
   }
 
   // Which station is the player standing next to?

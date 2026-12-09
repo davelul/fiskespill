@@ -256,7 +256,7 @@ class Game {
     this._critWarned = false;
     audio.play('dock'); audio.play('bell', { delay: 0.5, volume: 0.5 });
     this._ashore();
-    if (G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('You carry the catch ashore in your basket. Nell buys it at the fish market on the quay.', 8); }
+    if (G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('The catch stays in the hold while you are ashore. Nell buys it at the fish market on the quay.', 8); }
     saveGame();
   }
 
