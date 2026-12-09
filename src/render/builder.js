@@ -8,20 +8,68 @@ import { MAT } from './materials.js';
 const _c = new THREE.Color();
 const _v = new THREE.Vector3();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
+const _P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const TRI = [0, 1, 2], QUAD = [0, 1, 2, 0, 2, 3];
+const _n = new THREE.Vector3(), _t = new THREE.Vector3(), _bt = new THREE.Vector3(), _e = new THREE.Vector3();
+
+// Surface types. Every face can carry one; the toon material paints a crisp
+// procedural pattern for it (see SURF_GLSL in materials.js). Pattern
+// coordinates are baked per face, in metres, so nothing ever swims.
+export const SURF = {
+  NONE: 0,
+  WOOD: 1,      // one timber: grain runs along the longest edge of the face
+  PLANK_H: 2,   // boards running along the wall / along local X on flat faces
+  PLANK_V: 3,   // boards running up the wall / along local Z on flat faces
+  TILE: 4,      // clay roof tiles
+  BRICK: 5,
+  STONE: 6,     // coursed ashlar blocks
+  COBBLE: 7,    // rounded setts (ground)
+  PLASTER: 8,
+  GRASS: 9,     // (ground)
+  SAND: 10,     // (ground)
+  ROCK: 11,
+  METAL: 12,    // riveted plates
+  DIRT: 13,     // (ground)
+  FLAG: 14,     // flagstones (ground)
+  CLOTH: 15,
+  LEAF: 16,     // foliage dabs
+  SLATE: 17,    // slate / shingle roof
+  MASON: 18,    // a single dressed stone: speckle and chips only
+  HULL: 19,     // painted strakes
+  THATCH: 20,
+  SNOW: 21,     // (ground)
+  SCALE: 22,    // fish scales
+};
+// Ground types are mapped straight from world X/Z so they tile across faces.
+const PLANAR = new Set([SURF.COBBLE, SURF.GRASS, SURF.SAND, SURF.DIRT, SURF.FLAG, SURF.SNOW]);
+const LONG = new Set([SURF.WOOD]);
 
 export class Builder {
   constructor() {
-    this.layers = { main: { p: [], c: [] } };
+    this.layers = { main: { p: [], c: [], s: [] } };
     this.cur = this.layers.main;
     this.m = new THREE.Matrix4();
     this.stack = [];
     this.jit = 0.035; // per-face brightness jitter for a painted feel
     this._seed = 1;
+    this.sid = 0;      // current surface type (SURF.*)
+    this.sscale = 1;   // pattern scale: 2 = pattern twice as large
   }
 
   layer(name) {
-    if (!this.layers[name]) this.layers[name] = { p: [], c: [] };
+    if (!this.layers[name]) this.layers[name] = { p: [], c: [], s: [] };
     this.cur = this.layers[name];
+    return this;
+  }
+
+  // Set the surface type for the faces that follow. b.surf(SURF.TILE) ... b.surf(0)
+  surf(id = 0, scale = 1) { this.sid = id; this.sscale = scale; return this; }
+  // Run fn with a surface type, then restore whatever was set before.
+  with(id, fn, scale = 1) {
+    const a = this.sid, b = this.sscale;
+    this.sid = id; this.sscale = scale;
+    fn(this);
+    this.sid = a; this.sscale = b;
     return this;
   }
 
@@ -41,27 +89,60 @@ export class Builder {
   }
 
   // --- primitives --------------------------------------------------------
-  tri(a, b, c, color) {
+  // Emit n (3 or 4) already-transformed points in _P as one flat face.
+  _face(n, color) {
     const L = this.cur;
     _c.setHex(color);
     const j = 1 + (this._rand() - 0.5) * 2 * this.jit;
-    for (const p of [a, b, c]) {
-      _v.set(p[0], p[1], p[2]).applyMatrix4(this.m);
-      L.p.push(_v.x, _v.y, _v.z);
-      L.c.push(_c.r * j, _c.g * j, _c.b * j);
+    const r = _c.r * j, g = _c.g * j, bl = _c.b * j;
+    const id = this.sid;
+    let tx = 1, ty = 0, tz = 0, bx = 0, by = 0, bz = 1;
+    if (id && !PLANAR.has(id)) {
+      _n.subVectors(_P[1], _P[0]); _e.subVectors(_P[2], _P[0]); _n.cross(_e);
+      const nl = _n.length();
+      if (nl > 1e-9) {
+        _n.multiplyScalar(1 / nl);
+        if (LONG.has(id)) {
+          // along the longest edge
+          _t.subVectors(_P[1], _P[0]); _e.subVectors(_P[2], _P[1]);
+          if (_e.lengthSq() > _t.lengthSq()) _t.copy(_e);
+          if (n === 3) { _e.subVectors(_P[0], _P[2]); if (_e.lengthSq() > _t.lengthSq()) _t.copy(_e); }
+        } else if (Math.abs(_n.y) > 0.985) {
+          const m = this.m.elements; _t.set(m[0], m[1], m[2]);
+        } else _t.set(_n.z, 0, -_n.x);
+        _t.addScaledVector(_n, -_t.dot(_n));
+        if (_t.lengthSq() < 1e-8) { const m = this.m.elements; _t.set(m[8], m[9], m[10]).addScaledVector(_n, -(m[8] * _n.x + m[9] * _n.y + m[10] * _n.z)); }
+        _t.normalize();
+        _bt.crossVectors(_n, _t);
+        // keep "up the wall / up the slope" positive whichever way the face is wound
+        if (_bt.y < -1e-4) _bt.negate();
+        tx = _t.x; ty = _t.y; tz = _t.z; bx = _bt.x; by = _bt.y; bz = _bt.z;
+      }
     }
+    const k = 1 / this.sscale;
+    const order = n === 3 ? TRI : QUAD;
+    for (let i = 0; i < order.length; i++) {
+      const p = _P[order[i]];
+      L.p.push(p.x, p.y, p.z);
+      L.c.push(r, g, bl);
+      L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id);
+    }
+  }
+
+  tri(a, b, c, color) {
+    _P[0].set(a[0], a[1], a[2]).applyMatrix4(this.m);
+    _P[1].set(b[0], b[1], b[2]).applyMatrix4(this.m);
+    _P[2].set(c[0], c[1], c[2]).applyMatrix4(this.m);
+    this._face(3, color);
     return this;
   }
 
   quad(a, b, c, d, color) {
-    const L = this.cur;
-    _c.setHex(color);
-    const j = 1 + (this._rand() - 0.5) * 2 * this.jit;
-    for (const p of [a, b, c, a, c, d]) {
-      _v.set(p[0], p[1], p[2]).applyMatrix4(this.m);
-      L.p.push(_v.x, _v.y, _v.z);
-      L.c.push(_c.r * j, _c.g * j, _c.b * j);
-    }
+    _P[0].set(a[0], a[1], a[2]).applyMatrix4(this.m);
+    _P[1].set(b[0], b[1], b[2]).applyMatrix4(this.m);
+    _P[2].set(c[0], c[1], c[2]).applyMatrix4(this.m);
+    _P[3].set(d[0], d[1], d[2]).applyMatrix4(this.m);
+    this._face(4, color);
     return this;
   }
 
@@ -191,6 +272,7 @@ export class Builder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(L.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3));
+    if (name === 'main' || L.s.some((v, i) => i % 3 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 3));
     g.computeVertexNormals(); // non-indexed => flat normals
     g.computeBoundingSphere();
     return g;

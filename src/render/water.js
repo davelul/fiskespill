@@ -4,10 +4,13 @@
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff } from '../util.js';
+import { WORLD_U, NOISE_GLSL, LAMP_GLSL } from './materials.js';
 
 const NW = 6; // sine components
 const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
+const NH = 6; // hulls that part the water
+const NQ = 8; // straight quay walls / piers the water laps against
 
 const WAVE_DEFS = [
   // wavelength, amplitude share, direction offset, crest sharpness
@@ -96,25 +99,24 @@ uniform float uSparkle;
 uniform float uIce;
 uniform float uPix;
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
-uniform vec4 uLamps[4];  // x, z, range, intensity
-uniform vec3 uLampCol[4];
+uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
+uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
+uniform vec4 uQuay[${NQ}];  // straight walls / piers: centre x, z, half x, half z
 varying vec3 vWorld;
 varying vec3 vN;
 varying float vH;
 varying float vCrest;
+${NOISE_GLSL}
+${LAMP_GLSL}
 
-float hash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
 float fbm(vec2 p) {
-  return vnoise(p) * 0.6 + vnoise(p * 2.1 + 7.3) * 0.3 + vnoise(p * 4.3 + 1.7) * 0.1;
+  return sN(p) * 0.6 + sN(p * 2.1 + 7.3) * 0.3 + sN(p * 4.3 + 1.7) * 0.1;
+}
+// Lacy foam: 1 where there is froth, with holes that drift.
+float lace(vec2 p, float t) {
+  float a = sN(p * 1.9 + vec2(t * 0.21, -t * 0.13));
+  float b = sN(p * 4.3 - vec2(t * 0.17, t * 0.1) + 5.0);
+  return step(0.44, a * 0.65 + b * 0.35);
 }
 
 void main() {
@@ -123,106 +125,178 @@ void main() {
   vec2 p = floor(vWorld.xz / uPix) * uPix;
   vec3 N = normalize(vN);
   float amp = max(uAmp, 0.05);
+  float dth = bayer4(gl_FragCoord.xy);
+  // screen-aligned coordinates: r.x runs right, r.y runs toward the camera
+  vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
 
-  // --- base colour bands by wave height + facing ---
+  // --- base colour: dithered bands by wave height + facing ---
   float hN = clamp(vH / (amp * 1.6) * 0.5 + 0.5, 0.0, 1.0);
   float ndl = clamp(dot(N, normalize(uSunDir)), 0.0, 1.0);
   float facing = clamp(dot(N.xz, normalize(uSunDir.xz)) * 5.0, -0.45, 0.45);
-  float tone = hN * 0.62 + facing * 0.55 + 0.16;
-  tone += (fbm(p * 0.07 + uWind * uTime * 0.02) - 0.5) * 0.16;
-  float band = floor(clamp(tone, 0.0, 0.999) * 6.0) / 5.0;
+  float tone = hN * 0.6 + facing * 0.55 + 0.17;
+  tone += (fbm(p * 0.05 + uWind * uTime * 0.02) - 0.5) * 0.12;
+  float band = floor(clamp(tone, 0.0, 0.999) * 7.0 + dth * 0.9) / 7.0;
   vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.55, band));
   col = mix(col, uLight, smoothstep(0.55, 1.0, band));
-
-  // --- pixel-art wavelets: short screen-horizontal dashes that blink and drift ---
-  vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
-  vec2 cs = vec2(3.6, uPix * 5.0);
-  float row = floor(r.y / cs.y);
-  float rx = r.x + hash(vec2(row, 3.0)) * 17.0 + uTime * (0.25 + hash(vec2(row, 9.0)) * 0.35);
-  vec2 cell = vec2(floor(rx / cs.x), row);
-  vec2 cf = vec2(fract(rx / cs.x), fract(r.y / cs.y));
-  float hh = hash(cell);
-  float blink = sin(uTime * (0.6 + hh * 0.9) + hh * 40.0) * 0.5 + 0.5;
-  float len = 0.25 + hash(cell + 5.0) * 0.45;
-  float dash = step(cf.x, len) * step(cf.y, 0.22) * step(0.62, hh) * step(0.35, blink);
-  float dashDark = step(cf.x, len) * step(cf.y, 0.22) * step(hh, 0.16) * step(0.3, blink);
-  col = mix(col, uLight * 1.15, dash * (0.25 + 0.5 * hN) * (1.0 - uIce * 0.6));
-  col = mix(col, uDeep * 0.85, dashDark * 0.35 * (1.0 - hN));
 
   // --- shallows + shore foam around land ---
   float shallow = 0.0;
   float shore = 0.0;
+  float shoreRim = 0.0;
   for (int i = 0; i < ${NI}; i++) {
     vec4 isl = uIsles[i];
     if (isl.z <= 0.0) continue;
     float d = length(p - isl.xy) - isl.z;
-    d += (vnoise(p * 0.11 + isl.xy) - 0.5) * 9.0;
+    d += (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
     float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
     shallow = max(shallow, sh * isl.w);
     float ring = d - 1.6 - sin(uTime * 0.9 + isl.x) * 1.0;
     float ring2 = d - 5.5 - sin(uTime * 0.7 + isl.z + 2.0) * 1.3;
     float f = (1.0 - smoothstep(0.0, 1.1, abs(ring))) + 0.6 * (1.0 - smoothstep(0.0, 0.7, abs(ring2)));
-    f *= step(0.35, vnoise(p * 0.55 + vec2(uTime * 0.25, 0.0)));
-    shore = max(shore, f * step(-2.0, d));
+    float inside = step(-2.0, d);
+    shoreRim = max(shoreRim, (1.0 - smoothstep(0.0, 2.0, abs(ring))) * inside);
+    shore = max(shore, f * inside);
   }
-  col = mix(col, uShallow, shallow * 0.85);
-
-  // --- toon caustic net over sandy shallows ---
-  if (shallow > 0.02) {
-    vec2 q = p * 0.3;
-    float n1 = vnoise(q + vec2(uTime * 0.11, uTime * 0.07));
-    float n2 = vnoise(q * 1.7 - vec2(uTime * 0.09, -uTime * 0.05) + 11.0);
-    float line = 1.0 - smoothstep(0.0, 0.05, abs(n1 - n2));
-    col = mix(col, uLight * 1.25, line * 0.5 * shallow);
+  // dithered edge between open water and the pale shallows
+  float shBand = floor(clamp(shallow, 0.0, 0.999) * 5.0 + dth) / 5.0;
+  col = mix(col, uShallow, shBand * 0.85);
+  // the sea bed showing through: weed and stones as soft darker shapes
+  if (shallow > 0.3) {
+    float bed = step(0.62, sN(p * 0.23 + 3.0) * 0.7 + sN(p * 0.9) * 0.3);
+    col = mix(col, uMid * 0.9, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
   }
 
-  // --- whitecaps ---
+  // --- caustic / ripple net: bright curved lines, strongest over sand ---
+  {
+    vec2 q = p * 0.27;
+    float n1 = sN(q + vec2(uTime * 0.1, uTime * 0.065));
+    float n2 = sN(q * 1.7 - vec2(uTime * 0.085, -uTime * 0.05) + 11.0);
+    float w = 0.035 + uPix * 0.12;
+    float line = 1.0 - step(w, abs(n1 - n2));
+    float calm = 1.0 - smoothstep(0.5, 1.6, uAmp);
+    col = mix(col, uLight * 1.22, line * (0.14 * calm + 0.42 * shallow) * (1.0 - uIce * 0.6));
+    // a second, darker set for depth
+    float n3 = sN(q * 0.8 + vec2(-uTime * 0.05, uTime * 0.04) + 23.0);
+    float line2 = 1.0 - step(w * 0.9, abs(n2 - n3));
+    col = mix(col, uDeep, line2 * 0.16 * calm * (1.0 - shallow));
+  }
+
+  // --- pixel-art wavelets: short screen-horizontal dashes that blink and drift ---
+  vec2 cs = vec2(3.6, uPix * 5.0);
+  float row = floor(r.y / cs.y);
+  float rx = r.x + sH(vec2(row, 3.0)) * 17.0 + uTime * (0.25 + sH(vec2(row, 9.0)) * 0.35);
+  vec2 cell = vec2(floor(rx / cs.x), row);
+  vec2 cf = vec2(fract(rx / cs.x), fract(r.y / cs.y));
+  float hh = sH(cell);
+  float blink = sin(uTime * (0.6 + hh * 0.9) + hh * 40.0) * 0.5 + 0.5;
+  float len = 0.25 + sH(cell + 5.0) * 0.45;
+  float dash = step(cf.x, len) * step(cf.y, 0.22) * step(0.7, hh) * step(0.35, blink);
+  float dashDark = step(cf.x, len) * step(cf.y, 0.22) * step(hh, 0.14) * step(0.3, blink);
+  col = mix(col, uLight * 1.15, dash * (0.22 + 0.45 * hN) * (1.0 - uIce * 0.6));
+  col = mix(col, uDeep * 0.85, dashDark * 0.3 * (1.0 - hN));
+
+  // --- whitecaps: a pale rim, then lacy froth, then wind streaks in a gale ---
   float crestN = vCrest / amp;
   float fn = fbm(p * 0.33 + uWind * uTime * 0.15);
   float capThresh = mix(1.02, 0.6, clamp((uAmp - 0.25) / 2.6, 0.0, 1.0));
-  float cap = smoothstep(capThresh, capThresh + 0.18, crestN * 0.62 + fn * 0.55);
-  float capBand = step(0.5, cap) + step(0.15, cap) * 0.45;
-  float foam = clamp(capBand, 0.0, 1.0);
-  foam = max(foam, clamp(shore, 0.0, 1.0));
+  float cap = smoothstep(capThresh - 0.08, capThresh + 0.2, crestN * 0.62 + fn * 0.55);
+  float rim = step(0.12, cap);
+  float foam = step(0.48, cap) * max(lace(p, uTime), step(0.8, cap));
+  vec2 wr = vec2(dot(p, vec2(uWind.y, -uWind.x)), dot(p, uWind));
+  float streak = step(0.7, sN(vec2(wr.x * 0.85, wr.y * 0.09 - uTime * 0.25))) * step(0.4, sN(wr * 0.6 + uTime * 0.1));
+  float gale = smoothstep(1.0, 2.4, uAmp);
+  foam = max(foam, streak * gale * step(0.35, hN));
+  rim = max(rim, shoreRim * 0.8);
+  foam = max(foam, step(0.5, shore) * lace(p * 1.3, uTime * 1.4));
+
+  // --- hulls: a dark contact shadow, a froth line along the planking, a bow wave ---
+  float hullShade = 0.0;
+  for (int i = 0; i < ${NH}; i++) {
+    vec4 hb = uHullB[i];
+    if (hb.w <= 0.0) continue;
+    vec4 ha = uHull[i];
+    vec2 q = p - ha.xy;
+    float lz = dot(q, ha.zw);
+    float lx = dot(q, vec2(ha.w, -ha.z));
+    if (abs(lz) > hb.x * 2.6 + 6.0 || abs(lx) > hb.y * 3.0 + 6.0) continue;
+    // pointed-oval footprint, distance in metres (approximate)
+    float nz = lz / hb.x;
+    float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
+    float d = max(abs(lx) - wid, abs(lz) - hb.x);
+    float wob = (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5;
+    float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
+    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 1.3, d)) * hb.w);
+    float ringW = 0.22 + 0.35 * sp + uAmp * 0.12;
+    float fr = step(d + wob, ringW) * step(-0.35, d);
+    rim = max(rim, step(d + wob, ringW + 0.45) * step(-0.35, d) * hb.w);
+    foam = max(foam, fr * lace(p * 1.6, uTime * 1.7) * hb.w);
+    // bow wave: two lines peeling back from the stem
+    if (sp > 0.08) {
+      float back = hb.x * 0.9 - lz;
+      float arm = abs(abs(lx) - (wid * 0.2 + back * 0.42));
+      float vw = step(arm + wob * 0.6, 0.16 + 0.28 * sp) * step(0.0, back) * step(back, hb.x * (0.8 + 1.6 * sp)) * step(0.0, d);
+      foam = max(foam, vw * sp * lace(p * 1.5, uTime * 2.0));
+      rim = max(rim, step(arm + wob * 0.6, 0.5 + 0.3 * sp) * step(0.0, back) * step(back, hb.x * (0.8 + 1.6 * sp)) * step(0.0, d) * sp);
+    }
+  }
+  // --- quay walls and piers: water darkens and laps along the stone ---
+  for (int i = 0; i < ${NQ}; i++) {
+    vec4 qb = uQuay[i];
+    if (qb.z <= 0.0) continue;
+    vec2 dq = abs(p - qb.xy) - qb.zw;
+    float d = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0);
+    if (d > 4.0) continue;
+    float wob = (sN(p * 1.1 + uTime * 0.4) - 0.5) * 0.7;
+    float lap = 0.35 + 0.25 * sin(uTime * 1.1 + p.x * 0.4 + p.y * 0.3) + uAmp * 0.25;
+    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.2, d)) * 0.8);
+    rim = max(rim, step(d + wob, lap + 0.5) * step(0.0, d));
+    foam = max(foam, step(d + wob, lap) * step(0.0, d) * lace(p * 1.4, uTime * 1.2));
+  }
+  col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
+  col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.5 * (1.0 - foam));
 
   // --- rain rings ---
   if (uRain > 0.01) {
-    vec2 cell = floor(p / 2.4);
-    vec2 cf = fract(p / 2.4) - 0.5;
-    float rh = hash(cell);
+    vec2 rc = floor(p / 2.1);
+    vec2 rf = fract(p / 2.1) - 0.5;
+    float rh = sH(rc);
     float t = fract(uTime * 1.3 + rh * 7.0);
-    vec2 off = (vec2(hash(cell + 3.1), hash(cell + 9.7)) - 0.5) * 0.5;
-    float d = length(cf - off);
-    float rr = 1.0 - smoothstep(0.0, 0.06, abs(d - t * 0.42));
-    foam = max(foam, rr * (1.0 - t) * step(1.0 - uRain, rh) * 0.75);
+    vec2 off = (vec2(sH(rc + 3.1), sH(rc + 9.7)) - 0.5) * 0.5;
+    float d = length((rf - off) * vec2(1.0, 1.0));
+    float rad = t * (0.2 + 0.2 * sH(rc + 1.7));
+    float rr = 1.0 - step(max(0.035, uPix * 0.3), abs(d - rad));
+    foam = max(foam, rr * step(t, 0.75) * step(1.0 - uRain, rh) * 0.6);
   }
 
   // --- sun glitter ---
   vec3 V = normalize(vec3(1.0, 1.1, 1.0));
   vec3 Hh = normalize(normalize(uSunDir) + V);
   float spec = pow(clamp(dot(N, Hh), 0.0, 1.0), 90.0);
-  float glint = step(0.5, spec + (hash(floor(p / (uPix * 2.0)) + floor(uTime * 6.0)) - 0.5) * 0.9) * step(0.12, spec);
-  col += uSunCol * glint * uSparkle * 0.55;
+  float glint = step(0.5, spec + (sH(floor(p / (uPix * 2.0)) + floor(uTime * 6.0)) - 0.5) * 0.9) * step(0.12, spec);
+  col += uSunCol * glint * uSparkle * 0.7;
 
   // --- bioluminescence (deep zones at night) ---
   if (uGlow > 0.01) {
-    float g = step(0.86, vnoise(p * 0.5 + uTime * 0.2)) * step(0.5, crestN * 0.6 + fn * 0.5);
-    float g2 = step(0.93, vnoise(p * 0.21 - uTime * 0.05));
+    float g = step(0.86, sN(p * 0.5 + uTime * 0.2)) * step(0.5, crestN * 0.6 + fn * 0.5);
+    float g2 = step(0.93, sN(p * 0.21 - uTime * 0.05));
     col += vec3(0.1, 0.9, 0.85) * (g * 0.8 + g2 * 0.35) * uGlow;
   }
 
   // --- lighting ---
   float shadow = getShadowMask();
   float cloud = smoothstep(0.42, 0.62, fbm(p * 0.011 + uWind * uTime * 0.012 + 40.0)) * uCloud;
-  vec3 lamp = vec3(0.0);
-  for (int i = 0; i < 4; i++) {
-    float a = clamp(1.0 - length(vWorld.xz - uLamps[i].xy) / max(uLamps[i].z, 0.01), 0.0, 1.0);
-    a = floor(a * a * 6.0 + 0.5) / 6.0;
-    lamp += uLampCol[i] * a * uLamps[i].w;
-  }
+  vec3 wpos = vec3(vWorld.x, 0.0, vWorld.z);
+  vec3 lamp = lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8;
   vec3 lit = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
   col *= lit;
-  col = mix(col, uFoam * (uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp), foam);
+  col = mix(col, uFoam * (uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp), clamp(foam, 0.0, 1.0));
+
+  // --- lantern reflections: long broken streaks running toward the camera ---
+  {
+    float wob = (sN(vec2(r.x * 0.9, r.y * 2.6 + uTime * 0.8)) - 0.5) * (0.5 + uAmp);
+    float broken = step(0.38, sN(vec2(r.x * 0.5, r.y * 3.2 - uTime * 0.6)));
+    col += lampStreak(wpos, 0.5 + uAmp * 0.4, wob) * broken * 0.55 * (1.0 - foam);
+  }
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -259,8 +333,9 @@ export class Sea {
         uPk: { value: Array.from({ length: NP }, () => new THREE.Vector4()) },
         uPkB: { value: Array.from({ length: NP }, () => new THREE.Vector4(0, 1, 1, 0)) },
         uIsles: { value: Array.from({ length: NI }, () => new THREE.Vector4()) },
-        uLamps: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, 0)) },
-        uLampCol: { value: Array.from({ length: 4 }, () => new THREE.Color(0xffd9a0)) },
+        uHull: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
+        uHullB: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
+        uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
         uDeep: { value: new THREE.Color(0x14507a) },
         uMid: { value: new THREE.Color(0x1f7fa8) },
         uLight: { value: new THREE.Color(0x4fb8d0) },
@@ -274,6 +349,11 @@ export class Sea {
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
       },
     ]);
+    // lantern uniforms are shared with every lit material
+    this.uniforms.uLampPos = WORLD_U.uLampPos;
+    this.uniforms.uLampCol = WORLD_U.uLampCol;
+    this.hulls = [];  // {x, z, heading, L, B, speed} — filled by the game each frame
+    this.quays = [];  // {x, z, hx, hz}
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, lights: true,
     });
@@ -345,6 +425,22 @@ export class Sea {
   // Keep the mesh under the camera, snapped to its own grid so vertices never swim.
   follow(x, z) {
     this.mesh.position.set(Math.round(x / this.cell) * this.cell, 0, Math.round(z / this.cell) * this.cell);
+    // nearest hulls and quay boxes to the view
+    const ha = this.uniforms.uHull.value, hb = this.uniforms.uHullB.value;
+    const near = (a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2);
+    if (this.hulls.length > NH) this.hulls.sort(near);
+    for (let i = 0; i < NH; i++) {
+      const h = this.hulls[i];
+      if (h) { ha[i].set(h.x, h.z, Math.sin(h.heading), Math.cos(h.heading)); hb[i].set(h.L / 2, h.B / 2, h.speed || 0, h.on ?? 1); }
+      else hb[i].set(1, 1, 0, 0);
+    }
+    const qa = this.uniforms.uQuay.value;
+    if (this.quays.length > NQ) this.quays.sort(near);
+    for (let i = 0; i < NQ; i++) {
+      const q = this.quays[i];
+      if (q && Math.abs(q.x - x) - q.hx < 160 && Math.abs(q.z - z) - q.hz < 160) qa[i].set(q.x, q.z, q.hx, q.hz);
+      else qa[i].set(0, 0, 0, 0);
+    }
   }
 
   setIsles(list) {

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Gfx } from './render/renderer.js';
 import { Sea } from './render/water.js';
+import { WORLD_U, NLAMP } from './render/materials.js';
 import { Fx } from './render/fx.js';
 import { Weather } from './world/weather.js';
 import { World } from './world/world.js';
@@ -48,8 +49,6 @@ class Game {
     this.rogueT = 40; this.saveT = 20; this.zoneId = 1; this.hintCd = 0;
     this.sinking = false;
 
-    // night lights: a small pool of point lights handed to the nearest lamps
-    this.lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffd9a0, 0, 20, 1.6); this.scene.add(l); return l; });
     this._cands = [];
 
     // the HTML UI is authored for ~720p; scale it up on bigger screens
@@ -386,6 +385,10 @@ class Game {
 
     // ---- camera, lighting, render ----
     this._camera(dtReal);
+    const ph = this._hull ??= { on: 1 };
+    ph.x = ship.x; ph.z = ship.z; ph.heading = ship.heading; ph.L = ship.L * 0.96; ph.B = ship.B * 0.92; ph.speed = ship.speed;
+    ph.on = this.mode === 'title' ? 0 : 1;
+    if (sea.hulls[0] !== ph && !sea.hulls.includes(ph)) sea.hulls.push(ph);
     sea.follow(this.gfx.target.x, this.gfx.target.z);
     sea.uniforms.uPix.value = this.gfx.texel;
     weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'));
@@ -434,6 +437,7 @@ class Game {
 
   _camera(dt, snap = false) {
     const gfx = this.gfx, ship = this.ship;
+    if (this.camLock) { gfx.viewHTarget = this.camLock.vh; gfx.follow(this.camLock.x, 0, this.camLock.z, dt, true); return; }
     const aspect = innerWidth / innerHeight;
     if (this.mode === 'title') {
       const t = performance.now() / 1000;
@@ -459,27 +463,30 @@ class Game {
     gfx.follow(tx, 0, tz, dt, snap);
   }
 
-  // Hand the four point lights (and the water's lamp glow) to the nearest lamps.
+  // Hand the nearest lamps to the shared lantern-light uniforms (used by every
+  // lit surface and by the sea for glow pools and reflections).
   _lights() {
     const ship = this.ship, night = clamp(this.weather.night * 1.15 + (1 - this.weather.p.dim) * 0.5, 0, 1);
     const c = this._cands; c.length = 0;
+    const tx = this.gfx.target.x, tz = this.gfx.target.z;
+    const reach = this.gfx.viewH * 1.5 + 12;
     if (night > 0.05) {
       for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, d: 0 }); }
-      const tx = this.gfx.target.x, tz = this.gfx.target.z;
-      for (const l of this.harbor.lights) c.push({ ...l, d: Math.hypot(l.x - tx, l.z - tz) });
-      for (const l of this.world.lights) c.push({ ...l, d: Math.hypot(l.x - tx, l.z - tz) });
+      for (const list of [this.harbor.lights, this.world.lights, this.extraLights]) {
+        if (!list) continue;
+        for (const l of list) { const d = Math.hypot(l.x - tx, l.z - tz); if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, d }); }
+      }
       c.sort((a, b) => a.d - b.d);
     }
-    const lu = this.sea.uniforms.uLamps.value, lc = this.sea.uniforms.uLampCol.value;
-    for (let i = 0; i < 4; i++) {
-      const l = c[i], p = this.lamps[i];
-      if (!l || l.d > 140) { p.intensity = 0; lu[i].w = 0; continue; }
-      p.position.set(l.x, l.y + 0.3, l.z);
-      p.color.setHex(l.color);
-      p.distance = l.range * 2.2;
-      p.intensity = night * l.range * l.range * 0.16;
-      lu[i].set(l.x, l.z, l.range * 1.25, night * 0.55);
-      lc[i].setHex(l.color);
+    const lp = WORLD_U.uLampPos.value, lc = WORLD_U.uLampCol.value;
+    // lamps at the edge of the list fade out so they never pop
+    const far = c.length > NLAMP ? c[NLAMP].d : Infinity;
+    for (let i = 0; i < NLAMP; i++) {
+      const l = c[i];
+      if (!l) { lp[i].w = 0; continue; }
+      const fade = far === Infinity ? 1 : clamp((far - l.d) / 6, 0, 1);
+      lp[i].set(l.x, l.y + 0.3, l.z, l.range * 1.35);
+      lc[i].setHex(l.color).multiplyScalar(night * fade * (l.power ?? 1) * 1.15);
     }
   }
 

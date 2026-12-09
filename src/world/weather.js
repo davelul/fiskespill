@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { clamp, lerp, damp, rand, weightedPick, TAU } from '../util.js';
-import { setNightLevel } from '../render/materials.js';
+import { setNightLevel, WORLD_U } from '../render/materials.js';
 
 export const WEATHER_TYPES = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'];
 export const WEATHER_INFO = {
@@ -48,6 +48,7 @@ export class Weather {
     this.sunInt = 2.2; this.hemiInt = 1.1;
     this.sunDir = new THREE.Vector3(-0.45, 0.8, 0.35).normalize();
     this.forced = null;
+    this.wet = 0; // how soaked the world is: rises in rain, dries slowly
   }
 
   pick(zone) {
@@ -59,7 +60,7 @@ export class Weather {
     this.type = type;
     this.timer = rand(100, 220);
     this.windTarget = this.windDir + rand(-1.3, 1.3);
-    if (instant) Object.assign(this.p, WEATHER_INFO[type]);
+    if (instant) { Object.assign(this.p, WEATHER_INFO[type]); this.wet = clamp(this.p.rain * 1.6, 0, 1); }
   }
 
   update(dt, zone, hour) {
@@ -75,6 +76,9 @@ export class Weather {
     for (const k of KEYS) this.p[k] = damp(this.p[k], tgt[k], 0.12, dt);
     this.windDir += clamp(this.windTarget - this.windDir, -0.02, 0.02) * dt * 4;
     this.gust = Math.sin(performance.now() * 0.0007) * 0.5 + Math.sin(performance.now() * 0.0019) * 0.5;
+
+    const wetTgt = clamp(this.p.rain * 1.6, 0, 1);
+    this.wet = wetTgt > this.wet ? Math.min(wetTgt, this.wet + dt / 14) : Math.max(wetTgt, this.wet - dt / 70);
 
     // --- day cycle ---
     let i = 0;
@@ -141,6 +145,10 @@ export class Weather {
     s.uSparkle.value = (1 - p.cloud * 0.7) * (1 - this.night * 0.5) * dim;
     s.uGlow.value = zoneGlow * (0.35 + this.night * 0.65);
     s.uIce.value = zoneIce;
-    setNightLevel(clamp(this.night + (1 - dim) * 0.5, 0, 1));
+    const glow = clamp(this.night + (1 - dim) * 0.5, 0, 1);
+    setNightLevel(glow);
+    u.uBloom.value = 0.3 + 0.55 * glow + this.flash * 0.6;
+    WORLD_U.uWet.value = this.wet;
+    WORLD_U.uSkyRef.value.copy(this.sky).multiplyScalar(this.hemiInt * 0.5 * (0.6 + dim * 0.4)).lerp(_c2.copy(u.uFogCol.value), 0.35);
   }
 }

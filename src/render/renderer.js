@@ -1,10 +1,65 @@
 // Pixel-art render pipeline:
-//   scene -> low-res render target (colour + depth) -> post pass (depth outlines,
-//   fog, light shafts, lightning, grading) -> canvas, upscaled with nearest filter.
+//   scene -> low-res HDR target (colour + depth)
+//         -> bloom (bright pass, two blurred mips)
+//         -> post pass (depth outlines, fog, light shafts, lightning, grading,
+//            bloom, ordered-dither palette reduction)
+//         -> canvas at full device resolution with a sharp-bilinear upscale, so
+//            the art pixels stay crisp even at non-integer scales.
 // The orthographic camera is snapped to the texel grid so nothing shimmers.
 
 import * as THREE from 'three';
 import { clamp, damp } from '../util.js';
+import { WORLD_U } from './materials.js';
+
+const FS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+// Bright pass + 2x downsample.
+const BRIGHT_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform vec2 uPx;      // source texel
+uniform float uThr;
+varying vec2 vUv;
+vec3 pick(vec2 uv) {
+  vec3 c = min(texture2D(tColor, uv).rgb, vec3(6.0));
+  float l = max(c.r, max(c.g, c.b));
+  return c * smoothstep(uThr, uThr + 0.6, l);
+}
+void main() {
+  vec3 c = pick(vUv + uPx * vec2(-0.5, -0.5)) + pick(vUv + uPx * vec2(0.5, -0.5)) + pick(vUv + uPx * vec2(-0.5, 0.5)) + pick(vUv + uPx * vec2(0.5, 0.5));
+  gl_FragColor = vec4(c * 0.25, 1.0);
+}
+`;
+
+// Separable 9-tap gaussian (linear taps).
+const BLUR_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform vec2 uDir;     // texel * direction
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tColor, vUv).rgb * 0.2270270270;
+  c += (texture2D(tColor, vUv + uDir * 1.3846153846).rgb + texture2D(tColor, vUv - uDir * 1.3846153846).rgb) * 0.3162162162;
+  c += (texture2D(tColor, vUv + uDir * 3.2307692308).rgb + texture2D(tColor, vUv - uDir * 3.2307692308).rgb) * 0.0702702703;
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+
+// Sharp-bilinear upscale: nearest-neighbour look, but edges blend over exactly
+// one output pixel so non-integer scales do not wobble.
+const UP_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform vec2 uSrc;
+uniform vec2 uScale;
+varying vec2 vUv;
+void main() {
+  vec2 tx = vUv * uSrc;
+  vec2 i = floor(tx - 0.5) + 0.5;
+  vec2 f = clamp((tx - i - 0.5) * uScale + 0.5, 0.0, 1.0);
+  gl_FragColor = vec4(texture2D(tColor, (i + f) / uSrc).rgb, 1.0);
+}
+`;
 
 const POST_FRAG = /* glsl */ `
 precision highp float;
@@ -24,7 +79,14 @@ uniform float uVig;
 uniform float uHurt;
 uniform float uOutline;
 uniform vec2 uScroll;      // world-anchored scroll for fog / rays
+uniform sampler2D tBloomA;
+uniform sampler2D tBloomB;
+uniform float uBloom;
+uniform float uLevels;     // colour steps per channel (ordered dither), 0 = off
 varying vec2 vUv;
+
+float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -55,6 +117,10 @@ void main() {
   float rim = step(0.55, (d - near) * uRange) * (1.0 - edge);
   col *= 1.0 - rim * 0.12 * uOutline;
 
+  // Bloom: lanterns, lit windows, sun glitter and lightning spill light.
+  vec3 bloom = texture2D(tBloomA, vUv).rgb * 0.55 + texture2D(tBloomB, vUv).rgb * 0.75;
+  col += bloom * uBloom;
+
   // Grade
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(vec3(l), col, uSat) * uTint;
@@ -76,7 +142,7 @@ void main() {
     float bank = vnoise(w + vec2(uTime * 0.03, 0.0)) * 0.6 + vnoise(w * 2.3 - vec2(uTime * 0.02, uTime * 0.015)) * 0.4;
     float f = uFog * (0.3 + 0.7 * smoothstep(0.12, 0.62 - uFog * 0.25, r)) + uFog * (bank - 0.45) * 0.7;
     f = clamp(f, 0.0, 0.97);
-    f = floor(f * 14.0 + hash(gl_FragCoord.xy) * 0.999) / 14.0;
+    f = floor(f * 12.0 + bayer4(gl_FragCoord.xy)) / 12.0;
     col = mix(col, uFogCol, f);
   }
 
@@ -87,8 +153,12 @@ void main() {
   col *= 1.0 - vig * uVig;
   col = mix(col, vec3(0.75, 0.05, 0.05), vig * uHurt);
 
+  // Encode to sRGB here (the upscale pass just copies) and reduce the palette
+  // with an ordered dither, which is what turns smooth gradients into pixel art.
+  col = clamp(col, 0.0, 1.0);
+  col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
+  if (uLevels > 0.5) col = floor(col * uLevels + bayer4(gl_FragCoord.xy)) / uLevels;
   gl_FragColor = vec4(col, 1.0);
-  #include <colorspace_fragment>
 }
 `;
 
@@ -101,8 +171,9 @@ export class Gfx {
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.autoClear = true;
 
-    this.targetHeight = 540; // internal vertical resolution aim
+    this.targetHeight = 720; // internal vertical resolution aim
     this.pixelScale = 2;
+    this.dpr = 1;
     this.w = 2; this.h = 2;
 
     this.scene = new THREE.Scene();
@@ -145,12 +216,20 @@ export class Gfx {
         uFlash: { value: 0 }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color(0xfff0c0) },
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
+        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 40 },
       },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      vertexShader: FS_VERT,
       fragmentShader: POST_FRAG,
       depthTest: false, depthWrite: false,
     });
-    this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post));
+    const pass = (frag, uniforms) => new THREE.ShaderMaterial({ uniforms, vertexShader: FS_VERT, fragmentShader: frag, depthTest: false, depthWrite: false });
+    this.bright = pass(BRIGHT_FRAG, { tColor: { value: null }, uPx: { value: new THREE.Vector2() }, uThr: { value: 1.0 } });
+    this.blur = pass(BLUR_FRAG, { tColor: { value: null }, uDir: { value: new THREE.Vector2() } });
+    this.up = pass(UP_FRAG, { tColor: { value: null }, uSrc: { value: new THREE.Vector2(2, 2) }, uScale: { value: new THREE.Vector2(1, 1) } });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post);
+    this.quad.frustumCulled = false;
+    this.postScene.add(this.quad);
+    this.bloomOn = true;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -158,22 +237,36 @@ export class Gfx {
 
   resize() {
     const W = window.innerWidth, H = window.innerHeight;
-    this.pixelScale = this.forceScale || Math.max(2, Math.round(H / this.targetHeight));
+    // Auto: about 720 art-pixel rows, never less than 1.5 screen pixels per art pixel.
+    this.pixelScale = this.forceScale || Math.max(1.5, Math.round((H / this.targetHeight) * 4) / 4);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.w = Math.max(2, Math.ceil(W / this.pixelScale));
     this.h = Math.max(2, Math.ceil(H / this.pixelScale));
-    this.renderer.setSize(this.w, this.h, false);
-    this.canvas.style.width = this.w * this.pixelScale + 'px';
-    this.canvas.style.height = this.h * this.pixelScale + 'px';
-    if (this.rt) { this.rt.depthTexture?.dispose(); this.rt.dispose(); }
+    const cw = this.w * this.pixelScale, ch = this.h * this.pixelScale;
+    const dw = Math.round(cw * this.dpr), dh = Math.round(ch * this.dpr);
+    this.renderer.setSize(dw, dh, false);
+    this.canvas.style.width = cw + 'px';
+    this.canvas.style.height = ch + 'px';
+    for (const t of [this.rt, this.rtOut, ...(this.rtBloom || [])]) if (t) { t.depthTexture?.dispose(); t.dispose(); }
     this.rt = new THREE.WebGLRenderTarget(this.w, this.h, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
       type: THREE.HalfFloatType, depthBuffer: true,
     });
     this.rt.depthTexture = new THREE.DepthTexture(this.w, this.h);
     this.rt.depthTexture.type = THREE.UnsignedIntType;
-    this.post.uniforms.tColor.value = this.rt.texture;
-    this.post.uniforms.tDepth.value = this.rt.depthTexture;
-    this.post.uniforms.uRes.value.set(this.w, this.h);
+    const lin = (w, h, type) => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type, depthBuffer: false });
+    this.rtOut = lin(this.w, this.h, THREE.UnsignedByteType);
+    const w2 = Math.ceil(this.w / 2), h2 = Math.ceil(this.h / 2), w4 = Math.ceil(this.w / 4), h4 = Math.ceil(this.h / 4);
+    this.rtBloom = [lin(w2, h2, THREE.HalfFloatType), lin(w2, h2, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType)];
+    const u = this.post.uniforms;
+    u.tColor.value = this.rt.texture;
+    u.tDepth.value = this.rt.depthTexture;
+    u.uRes.value.set(this.w, this.h);
+    u.tBloomA.value = this.rtBloom[0].texture;
+    u.tBloomB.value = this.rtBloom[2].texture;
+    this.up.uniforms.tColor.value = this.rtOut.texture;
+    this.up.uniforms.uSrc.value.set(this.w, this.h);
+    this.up.uniforms.uScale.value.set(dw / this.w, dh / this.h);
     this._applyCamera();
   }
 
@@ -237,14 +330,37 @@ export class Gfx {
     this.sun.target.updateMatrixWorld();
   }
 
+  _pass(mat, target) {
+    this.quad.material = mat;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.postScene, this.postCam);
+  }
+
   render(time) {
-    const u = this.post.uniforms;
+    const u = this.post.uniforms, r = this.renderer;
     u.uTime.value = time % 3600;
     u.uScroll.value.set((this.target.x - this.target.z) * 0.01, (this.target.x + this.target.z) * 0.01);
-    this.renderer.setRenderTarget(this.rt);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.postScene, this.postCam);
+    WORLD_U.uTexel.value = this.texel;
+    WORLD_U.uWTime.value = time % 3600;
+    r.setRenderTarget(this.rt);
+    r.render(this.scene, this.camera);
+
+    const B = this.rtBloom;
+    if (this.bloomOn && u.uBloom.value > 0.001) {
+      const bl = this.blur.uniforms;
+      this.bright.uniforms.tColor.value = this.rt.texture;
+      this.bright.uniforms.uPx.value.set(1 / this.w, 1 / this.h);
+      this._pass(this.bright, B[0]);
+      bl.tColor.value = B[0].texture; bl.uDir.value.set(1 / B[0].width, 0); this._pass(this.blur, B[1]);
+      bl.tColor.value = B[1].texture; bl.uDir.value.set(0, 1 / B[0].height); this._pass(this.blur, B[0]);
+      // second, wider level: blur the half-res result again at quarter res
+      bl.tColor.value = B[0].texture; bl.uDir.value.set(1.2 / B[2].width, 0); this._pass(this.blur, B[3]);
+      bl.tColor.value = B[3].texture; bl.uDir.value.set(0, 1.2 / B[2].height); this._pass(this.blur, B[2]);
+      bl.tColor.value = B[2].texture; bl.uDir.value.set(2.4 / B[2].width, 0); this._pass(this.blur, B[3]);
+      bl.tColor.value = B[3].texture; bl.uDir.value.set(0, 2.4 / B[2].height); this._pass(this.blur, B[2]);
+    }
+    this._pass(this.post, this.rtOut);
+    this._pass(this.up, null);
   }
 
   // CSS pixel -> point on the y=0 water plane.
