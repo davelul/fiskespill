@@ -532,9 +532,10 @@ export class Sea {
     this._refresh();
   }
 
-  setWind(dir) {
+  // dir: where the wind blows now; goal: where it is turning to (the waves turn there in one go)
+  setWind(dir, goal = dir) {
     this.windDir = dir;
-    for (const w of this.waves) w.target = dir + w.off;
+    for (const w of this.waves) w.target = goal + w.off;
   }
 
   // A long travelling breaker. Returns the packet so gameplay can track it.
@@ -552,12 +553,18 @@ export class Sea {
       w.phase -= Math.sqrt(9.81 * w.k) * WATER.waveSpeed * dt;
       if (w.phase < -TAU) w.phase += TAU;
     }
+    // When the wind turns, a wave cannot simply be turned with it (far from the origin its crests would sweep
+    // sideways), so it fades out, turns, and fades back in. One wave at a time, and only once the wind has moved
+    // a good way from it: when every wave faded at once, the sea went flat over and over for as long as the wind
+    // was turning, and the shading, which reads the sea in its own measure, raced to make up for it.
+    let busy = this.waves.some((w) => w.turning);
     for (const w of this.waves) {
-      if (Math.abs(angDiff(w.angle, w.target)) > 0.08) {
-        w.fade = Math.max(0, w.fade - dt * 0.22);
-        if (w.fade === 0) w.angle = w.target;
+      if (w.turning) {
+        w.fade = Math.max(0, w.fade - dt * 0.5);
+        if (w.fade === 0) { w.angle = w.target; w.turning = false; }
       } else {
-        w.fade = Math.min(1, w.fade + dt * 0.22);
+        w.fade = Math.min(1, w.fade + dt * 0.5);
+        if (!busy && w.fade === 1 && Math.abs(angDiff(w.angle, w.target)) > 0.3) { w.turning = true; busy = true; }
       }
     }
     for (let i = this.packets.length - 1; i >= 0; i--) {
@@ -583,7 +590,8 @@ export class Sea {
       const full = (this.amp * w.share + w.floor * this.chop * WATER.calmWaves) * WATER.waveAmplitude;
       w.a = full * w.fade;
       hsq += full * full;
-      steep += (w.a * w.k) ** 2; steepSum += w.a * w.k;
+      // measured on the full sea, not the faded one: a wave turning with the wind must not change how the rest is drawn
+      steep += (full * w.k) ** 2; steepSum += full * w.k;
       w.ph = w.phase;
       u.uWaveA.value[i].set(w.dx, w.dz, w.k, w.ph);
       u.uWaveB.value[i].set(w.a, 0, 0, 0);
