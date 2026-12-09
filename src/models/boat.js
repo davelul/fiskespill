@@ -483,6 +483,25 @@ const STRUCT = {
   },
 };
 
+// A lid over the hull at the height of its rail that draws nothing but still hides what is behind it. It is drawn
+// after everything aboard and before the sea, so a wave that stands higher than the deck is not seen inside the
+// boat: the hull keeps the water out. Water that tops the rail itself still shows.
+const MASK_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+function waterMask(s, st) {
+  const wall = (0.1 + s.B * 0.02) * 0.5, pos = [], idx = [];
+  for (let i = 0; i <= N_ST; i++) {
+    const a = st[i], hw = Math.max(a.hb - wall, 0.005), z = a.z + a.rake + (i === 0 ? wall : 0);
+    pos.push(-hw, a.sheer - 0.02, z, hw, a.sheer - 0.02, z);
+    if (i < N_ST) idx.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  const m = new THREE.Mesh(geo, MASK_MAT);
+  m.name = 'water-mask'; m.renderOrder = 1;
+  return m;
+}
+
 function deckW(s, st, z) { return deckHalfWidth(s, st, z); }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +519,7 @@ export function buildBoat(ship, up = {}) {
 
   const group = b.build();
   group.name = 'boat:' + ship.id;
+  group.add(waterMask(ship, st));
   const parts = ctx.parts;
 
   // --- animated parts ---

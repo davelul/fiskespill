@@ -427,7 +427,7 @@ class Game {
     // ---- camera, lighting, render ----
     this._camera(dtReal);
     const ph = this._hull ??= { on: 1 };
-    ph.x = ship.x; ph.z = ship.z; ph.heading = ship.heading; ph.L = ship.L * 0.96; ph.B = ship.B * 0.92; ph.speed = ship.speed;
+    ph.x = ship.x + (ship.swayX || 0); ph.z = ship.z + (ship.swayZ || 0); ph.heading = ship.heading; ph.L = ship.L * 0.96; ph.B = ship.B * 0.92; ph.speed = ship.speed;
     ph.on = this.mode === 'title' ? 0 : 1;
     if (sea.hulls[0] !== ph && !sea.hulls.includes(ph)) sea.hulls.push(ph);
     sea.follow(this.gfx.target.x, this.gfx.target.z);

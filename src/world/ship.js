@@ -124,19 +124,24 @@ export class PlayerShip {
     const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading);
     const px_ = fz_, pz_ = -fx_; // port side direction (+X local)
     const hl = this.L * 0.38, hb = this.B * 0.42;
-    const hBow = sea.height(this.x + fx_ * hl, this.z + fz_ * hl), hStern = sea.height(this.x - fx_ * hl, this.z - fz_ * hl);
+    // the water is read where the hull is drawn (it is carried a little way by each wave, see below)
+    const wx = this.x + (this.swayX || 0), wz = this.z + (this.swayZ || 0);
+    const hBow = sea.height(wx + fx_ * hl, wz + fz_ * hl), hStern = sea.height(wx - fx_ * hl, wz - fz_ * hl);
     // the sides are read at three stations along the hull: a hull bridges ripples shorter than itself
-    let hPort = 0, hStbd = 0;
+    let hPort = 0, hStbd = 0, hTop = Math.max(hBow, hStern);
     for (const q of [-0.24, 0, 0.24]) {
-      const qx = this.x + fx_ * this.L * q, qz = this.z + fz_ * this.L * q;
-      hPort += sea.height(qx + px_ * hb, qz + pz_ * hb) / 3; hStbd += sea.height(qx - px_ * hb, qz - pz_ * hb) / 3;
+      const qx = wx + fx_ * this.L * q, qz = wz + fz_ * this.L * q;
+      const hp = sea.height(qx + px_ * hb, qz + pz_ * hb), hs = sea.height(qx - px_ * hb, qz - pz_ * hb), hm = sea.height(qx, qz);
+      hPort += hp / 3; hStbd += hs / 3; hTop = Math.max(hTop, hp, hs, hm);
     }
-    const c = sea.sample(this.x, this.z, _s);
-    const tgtY = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
+    const c = sea.sample(wx, wz, _s);
+    // a hull floats on the water it displaces: it is lifted by the highest water under it, not left standing in it
+    const mean = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
+    const tgtY = lerp(mean, hTop, WATER.rideHigh) + 0.03;
     const stiff = WATER.buoyancyStiffness / (0.6 + this.mass * 0.25), dampK = WATER.buoyancyDamping;
     this.vy += ((tgtY - this.y) * stiff - this.vy * dampK) * dt; this.y += this.vy * dt;
-    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
-    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
+    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) * 1.15 - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
+    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) * 1.15 + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
     this.vPitch += ((tgtPitch - this.pitch) * stiff - this.vPitch * dampK) * dt; this.pitch += this.vPitch * dt;
     this.vRoll += ((tgtRoll - this.roll) * stiff * 1.2 - this.vRoll * dampK) * dt; this.roll += this.vRoll * dt;
     // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole

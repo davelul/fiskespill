@@ -19,6 +19,7 @@ import { FISH_BY_ID } from '../data/fish.js';
 import { RARITY } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
+import { WATER } from '../render/water.js';
 import { G } from '../game/state.js';
 import { bus } from '../game/bus.js';
 import { h, rarClass } from '../ui/hud.js';
@@ -136,7 +137,8 @@ class Ghost {
     const hBow = sea.height(this.x + fx_ * hl, this.z + fz_ * hl), hStern = sea.height(this.x - fx_ * hl, this.z - fz_ * hl);
     const hPort = sea.height(this.x + px_ * hb, this.z + pz_ * hb), hStbd = sea.height(this.x - px_ * hb, this.z - pz_ * hb);
     this.sink = damp(this.sink, st.sk ? 1 : 0, st.sk ? 0.7 : 4, dt);
-    const tgtY = (hBow + hStern + hPort + hStbd + sea.height(this.x, this.z) * 2) / 6 - this.sink * (this.model.deck.y + 1.2);
+    const hMid = sea.height(this.x, this.z);
+    const tgtY = lerp((hBow + hStern + hPort + hStbd + hMid * 2) / 6, Math.max(hBow, hStern, hPort, hStbd, hMid), WATER.rideHigh) + 0.03 - this.sink * (this.model.deck.y + 1.2);
     this.y = damp(this.y, tgtY, 6, dt);
     this.pitch = damp(this.pitch, -Math.atan2(hBow - hStern, hl * 2) - this.sink * 0.25, 5, dt);
     this.roll = damp(this.roll, Math.atan2(hPort - hStbd, hb * 2) + this.sink * 0.55, 5, dt);
