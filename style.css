@@ -170,6 +170,7 @@ kbd { font-family: 'Silk', monospace; font-size: 12px; background: var(--paper);
 #title .tagline { font-size: 22px; color: #cfe6ff; margin-top: 6px; text-shadow: 0 2px 0 #000; }
 #title .menu { margin-top: auto; margin-bottom: 9vh; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 #title .btn { font-size: 22px; min-width: 260px; padding: 10px 20px 13px; }
+#title .build { position: absolute; right: 10px; bottom: 6px; font-size: 12px; color: #9fb6d0; opacity: 0.75; text-shadow: 0 1px 0 #000; }
 #title .keys { margin-top: 12px; font-size: 15px; color: #cfe0f5; text-align: center; line-height: 1.9; text-shadow: 0 2px 0 #000; }
 #pause { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 480px; padding: 14px 18px; max-height: 96%; overflow-y: auto; }
 #pause .rowx { display: flex; align-items: center; gap: 10px; margin: 5px 0; } #pause .rowx label { width: 120px; } #pause input[type=range] { flex: 1; }

@@ -81,7 +81,10 @@ export class Panels {
     this.titleEl = h('div', { id: 'title', class: 'click' },
       h('h1', {}, 'SALTWHISTLE'),
       h('div', { class: 'tagline' }, 'A deep sea fishing adventure'),
-      menu);
+      menu,
+      // which build is running, and how finely it is drawn: handy when a
+      // browser keeps showing an old copy
+      h('div', { class: 'build' }, `build ${document.querySelector('meta[name=build]')?.content || 'dev'} · ${g.gfx.w}×${g.gfx.h}`));
     this.layer.append(this.titleEl);
   }
   hideTitle() { this.titleEl?.remove(); this.titleEl = null; this._confirmNew = false; audio.play('click'); }

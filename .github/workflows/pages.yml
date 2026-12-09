@@ -26,6 +26,22 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # Browsers (phones above all) hold on to old copies of the scripts. Each
+      # deploy therefore serves the code from a folder named after its commit,
+      # so a new version can never be mixed with cached files of an old one.
+      - name: Stamp the build
+        run: |
+          v="${GITHUB_SHA::7}"
+          mkdir -p "_v/$v"
+          cp -r src vendor "_v/$v/"
+          sed -i \
+            -e "s#\./vendor/three\.module\.js#./_v/$v/vendor/three.module.js#" \
+            -e "s#src=\"src/main\.js\"#src=\"_v/$v/src/main.js\"#" \
+            -e "s#href=\"style\.css\"#href=\"style.css?v=$v\"#" \
+            -e "s#name=\"build\" content=\"dev\"#name=\"build\" content=\"$v\"#" \
+            index.html
+          grep -q "_v/$v/src/main.js" index.html
+          grep -q "_v/$v/vendor/three.module.js" index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

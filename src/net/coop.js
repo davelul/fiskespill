@@ -228,7 +228,7 @@ export class Coop {
     this.sendT = 0; this.monT = 0; this.envT = 0; this.infoKey = '';
     this.near = 0;            // friends within hailing distance
     this.lastHostTime = null;
-    this.layer = h('div', { id: 'crew' });
+    this.layer = h('div', { id: 'crew', class: 'hidden' });
     this.tags = h('div', { id: 'nametags' });
     this.chatBox = null;
     this.onChange = null;     // UI hook: crew list changed

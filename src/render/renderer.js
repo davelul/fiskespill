@@ -239,7 +239,7 @@ export class Gfx {
 
   resize() {
     const W = window.innerWidth, H = window.innerHeight;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3); // phones go up to 3
     // Auto: one art pixel for every pixel the screen has. A forced scale makes
     // the art pixels that many screen pixels big (chunkier, and faster).
     this.pixelScale = this.forceScale > 0 ? this.forceScale : 1 / this.dpr;
