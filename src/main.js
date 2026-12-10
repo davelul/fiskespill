@@ -568,6 +568,7 @@ class Game {
     // ---- ship + activities ----
     if (dt > 0) {
       ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut && !(ship.hasEngine && Math.abs(ship.lever) >= 0.02));
+      ship.slowTrawl = ship.netOut && this.fishing.active;   // rod out while trawling: the boat holds a slow trawl
       ship.update(dt, input, weather, this.time);
       if (sailing) {
         const none = this._noAct ??= { ...input };

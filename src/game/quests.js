@@ -90,7 +90,7 @@ export class Quests {
     else if (st.type === 'observe' && st.n) { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'survey') { o.n = st.points.filter((p) => s.quest.got[p]).length; o.of = st.points.length; }
     else if (st.type === 'cargo') { o.n = s.quest.n; o.of = st.n; }
-    else if (st.type === 'netkg') { o.n = Math.floor(s.quest.n); o.of = st.kg; o.text += ` · ${Math.floor(s.quest.n)} / ${st.kg} kg`; delete o.of; }
+    else if (st.type === 'netn') { o.n = Math.floor(s.quest.n); o.of = st.n; }
     else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
     else if (st.type === 'lamps') { const all = this.g.harbor.lamps.filter((l) => l.quest); o.n = all.filter((l) => s.lamps[this.g.harbor.lamps.indexOf(l)]).length; o.of = all.length; }
     return o;
@@ -246,9 +246,9 @@ export class Quests {
   }
   _onNet({ caught }) {
     const st = this.step;
-    if (st?.type !== 'netkg') return;
-    G.s.quest.n += caught.reduce((a, c) => a + c.kg, 0); this.rev++; G.dirty = true;
-    if (G.s.quest.n >= st.kg) this._advance();
+    if (st?.type !== 'netn') return;
+    G.s.quest.n = Math.floor(G.s.quest.n) + caught.length; this.rev++; G.dirty = true;   // floor: old saves counted kilos here
+    if (G.s.quest.n >= st.n) this._advance();
   }
   // The fish the story wants on the hook, if any (the rod gives it a better chance when the hour is right).
   get wantedFish() { const st = this.step; return st?.type === 'catch' && st.fish ? st.fish : null; }

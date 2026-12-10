@@ -17,7 +17,7 @@
 //   observe  sketch `animal` at each of `places`, or each of `animals` anywhere
 //   survey   sail over each of `points` (SURVEY_SPOTS)
 //   cargo    bring `n` loads of `item` (CARGO in state.js) to `npc`; you can hand them over a few at a time
-//   netkg    land `kg` kilos of fish with the net
+//   netn     land `n` fish with the net (each one counts, however small)
 //   tow      pass a line to the boat aground at `place`, and tow her to `to`
 //   lifeboats  find each of `boats` (PLACES) adrift and tow it in to the nearest harbour (world/rescue.js)
 //   wrecks   stop over each of `wrecks` (PLACES) and winch up what is there; `cards` says what comes up
@@ -567,15 +567,15 @@ export const QUESTS = [
     offer: [
       ['otis', 'Rods are for people with time. Nets are for people with a town to feed.'],
       ['otis', 'I had a loft full of nets before the Howl. What is left is one old hand trawl with more holes than net. I have patched it. Mostly.'],
-      ['otis', 'Take it out and bring me back thirty kilos from the net. If it holds, I sell nets again, and the first one costs you half.'],
+      ['otis', 'Take it out and bring me back thirty fish from the net. Sprats count. Crabs count. If it holds, I sell nets again, and the first one costs you half.'],
     ],
     start: { net: 1 },
     steps: [
-      { type: 'netkg', kg: 30, text: 'Land 30 kg of fish with the net (N lets it out behind the boat)' },
+      { type: 'netn', n: 30, text: 'Land 30 fish with the net (N lets it out behind the boat)' },
       {
         type: 'talk', npc: 'otis', text: 'Tell Otis the net held',
         lines: [
-          ['otis', 'Thirty kilos and the net came back in one piece. Three pieces, but they were all attached.'],
+          ['otis', 'Thirty fish and the net came back in one piece. Three pieces, but they were all attached.'],
           ['otis', 'Right. The loft is open. Nets on the wall, and the first one is half price, as promised. I am a man of my word, and the word is "half".'],
         ],
       },

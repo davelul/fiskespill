@@ -203,6 +203,7 @@ export class PlayerShip {
     this.rudder = damp(this.rudder, rud, 4, dt);
     let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
     if (this.kelpDrag) maxSpeed *= 0.8;
+    if (this.slowTrawl) maxSpeed = Math.min(maxSpeed, 2.2);
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));
     const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);

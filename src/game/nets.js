@@ -16,7 +16,8 @@ export class Nets {
   constructor(game) {
     this.g = game;
     this.state = 'stowed'; // stowed | out | hauling
-    this.fill = 0; // fish count in the net
+    this.fill = 0; // fish count in the net (fractional while the next one swims in)
+    this.inNet = []; // the fish already in the bag, rolled one by one as they swim in, kept if you haul early
     this.mg = null;
     this.trail = { x: 0, z: 0 };
     this.group = new THREE.Group();
@@ -39,19 +40,19 @@ export class Nets {
     const ship = this.g.ship, net = ship.stats.net;
     if (!net) { bus.emit('hint', 'You have no net. The tackle shop sells them.'); return; }
     if (this.state === 'stowed') {
-      this.state = 'out'; this.fill = 0;
+      this.state = 'out'; this.fill = 0; this.inNet = [];
       ship.netOut = true;
       this.trail.x = ship.x - Math.sin(ship.heading) * (ship.L / 2 + 5); this.trail.z = ship.z - Math.cos(ship.heading) * (ship.L / 2 + 5);
       this.group.visible = true;
       audio.play('net');
-      bus.emit('hint', 'Net out. Keep moving to fill it, then press N to haul.');
+      bus.emit('hint', 'Net out. Keep moving slowly to fill it. You can fish with the rod meanwhile. N hauls it, and you keep whatever is in it.');
     } else if (this.state === 'out') this.haul(false);
     bus.emit('netState', this.state);
   }
 
   haul(auto) {
     if (this.state !== 'out') return;
-    if (this.fill < 1) { this._stow(); bus.emit('hint', 'The net came up empty.'); return; }
+    if (!this.inNet.length) { this._stow(); bus.emit('hint', 'The net came up empty.'); return; }
     if (auto) { this._finish(1); return; }
     this.state = 'hauling';
     this.mg = { pos: 0, dir: 1, speed: 1.15, zoneC: rand(0.3, 0.7), zoneW: 0.2, round: 0, results: [], flash: 0 };
@@ -70,13 +71,15 @@ export class Nets {
 
   _finish(bonus, redeploy = false) {
     const g = this.g, ship = g.ship, net = ship.stats.net;
-    const n = Math.max(1, Math.round(this.fill * bonus));
+    // what swam in is kept; a good haul shakes a few more out of the shoal, a clumsy one lets a few slip
+    const fish = this.inNet.slice();
+    const extra = Math.round(fish.length * (bonus - 1));
+    if (extra < 0) fish.splice(fish.length + extra, -extra);
+    for (let i = 0; i < extra; i++) { const f = this._roll(); if (f) fish.push(f); }
+    if (!fish.length && this.inNet.length) fish.push(this.inNet[0]);
     const caught = [];
     let full = false;
-    for (let i = 0; i < n; i++) {
-      const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'net', hour: G.s.time, weather: g.weather.type, luck: net.luck + ship.stats.luck * 0.5 });
-      if (!sp) break;
-      const kg = rollWeight(sp);
+    for (const { sp, kg } of fish) {
       const res = addCatch(sp, kg);
       if (!res.ok) { full = true; break; }
       caught.push({ sp, kg, ...res });
@@ -85,9 +88,23 @@ export class Nets {
     g.fx.splash(sx, 0.3, sz, 20, 3.5);
     audio.play('net');
     bus.emit('netHaul', { caught, full, bonus, auto: redeploy });
-    this.fill = 0;
+    this.fill = 0; this.inNet = [];
     if (redeploy && !full) { this.state = 'out'; this.mg = null; bus.emit('netState', this.state); }
     else this._stow();
+  }
+
+  _roll() {
+    const g = this.g, ship = g.ship, net = ship.stats.net;
+    const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'net', hour: G.s.time, weather: g.weather.type, luck: net.luck + ship.stats.luck * 0.5 });
+    return sp ? { sp, kg: rollWeight(sp) } : null;
+  }
+  // The net filled past another whole fish: roll it now and show it going in.
+  _swimIn() {
+    while (this.inNet.length < Math.floor(this.fill + 1e-6)) {
+      const f = this._roll(); if (!f) { this.fill = this.inNet.length; return; }
+      this.inNet.push(f);
+      bus.emit('netIn', { ...f, n: this.inNet.length, cap: this.g.ship.stats.net.cap });
+    }
   }
 
   update(dt, input) {
@@ -121,13 +138,14 @@ export class Nets {
 
     if (this.state === 'out') {
       const sp = Math.abs(ship.speed);
-      const eff = clamp((sp - 1) / 2.5, 0, 1);
-      const T = 125 / (1 + (net.rate - 1) * 0.3);
+      const eff = clamp((sp - 0.5) / 1.3, 0, 1);   // full rate from 1.8 m/s, slow enough to fish with the rod at the same time
+      const T = 70 / (1 + (net.rate - 1) * 0.3);   // seconds to fill at trawling speed (was 125: far too slow)
       if (this.fill < net.cap) {
         this.fill = Math.min(net.cap, this.fill + (net.cap / T) * eff * dt);
         // dragging the net through a hotspot scoops it up
         const h = g.world.hotspotAt(this.trail.x, this.trail.z);
-        if (h && eff > 0) { this.fill = Math.min(net.cap, this.fill + net.cap * 0.3); g.world.useHotspot(h); g.world.useHotspot(h); g.fx.splash(h.x, 0.2, h.z, 20, 3); audio.play('splash'); bus.emit('hint', 'The net swept through a shoal!'); }
+        if (h && eff > 0) { this.fill = Math.min(net.cap, this.fill + Math.max(2, net.cap * 0.4)); g.world.useHotspot(h); g.world.useHotspot(h); g.fx.splash(h.x, 0.2, h.z, 20, 3); audio.play('splash'); bus.emit('hint', 'The net swept through a shoal!'); }
+        this._swimIn();
         if (this.fill >= net.cap) { audio.play('bell', { volume: 0.5 }); if (!net.auto) bus.emit('hint', 'The net is full! Press N to haul it in.'); }
       }
       this.splashT -= dt * (0.5 + full * 3) * (eff > 0 ? 1 : 0);

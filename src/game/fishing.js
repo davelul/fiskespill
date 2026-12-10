@@ -75,7 +75,7 @@ export class Fishing {
   begin() {
     const ship = this.g.rig;
     if (this.state !== 'idle') return;
-    if (Math.abs(ship.speed) > 2.2) { bus.emit('hint', 'Slow the boat down to fish.'); return; }
+    if (Math.abs(ship.speed) > 2.2 && !this.g.nets?.out) { bus.emit('hint', 'Slow the boat down to fish.'); return; }
     this._makeBobber();
     this.state = 'ready';
     ship.handRod.visible = true;
@@ -134,7 +134,7 @@ export class Fishing {
         this.marker.position.set(from.x + _t.x * d, sea.height(from.x + _t.x * d, from.z + _t.z * d) + 0.1, from.z + _t.z * d);
         this.marker.scale.setScalar(0.8 + Math.sin(this.t * 5) * 0.08);
         if (pl.mode === 'auto') break;
-        if (Math.abs(ship.speed) > 3) { this.stop(); bus.emit('hint', 'Too fast to fish.'); break; }
+        if (Math.abs(ship.speed) > (this.g.nets?.out ? 4.5 : 3)) { this.stop(); bus.emit('hint', 'Too fast to fish.'); break; }
         if (input.actionDown) {
           this.state = 'aim'; this.power = 0; this.t = 0;
           pl.mode = 'busy'; pl.poseOverride = 'cast';
