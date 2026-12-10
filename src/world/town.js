@@ -57,27 +57,30 @@ function buildIslandGrid(prop) {
     const count = idx ? idx.count : pos.count;
     for (let t = 0; t < count; t += 3) {
       const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+      const sid = surf ? Math.round(surf.getZ(i0)) : 0;
+      if (sid === SURF.LEAF) continue;
       _pa.fromBufferAttribute(pos, i0).applyMatrix4(mat);
       _pb.fromBufferAttribute(pos, i1).applyMatrix4(mat);
       _pc.fromBufferAttribute(pos, i2).applyMatrix4(mat);
+      const minY = Math.min(_pa.y, _pb.y, _pc.y);
       const maxY = Math.max(_pa.y, _pb.y, _pc.y);
-      if (maxY < 0.04) continue;
+      if (maxY < 0.04 || minY > 4.6) continue;
       _e1.subVectors(_pb, _pa); _e2.subVectors(_pc, _pa); _fn.crossVectors(_e1, _e2);
       const len = _fn.length();
       if (len < 1e-6) continue;
       const ny = _fn.y / len;
       const ax = _pa.x, ay = _pa.y, az = _pa.z, bx = _pb.x, by = _pb.y, bz = _pb.z, cx = _pc.x, cy = _pc.y, cz = _pc.z;
-      const sid = surf ? Math.round(surf.getZ(i0)) : 0;
-      tris.push(ax, ay, az, bx, by, bz, cx, cy, cz);
       const isGroundSurf = GROUND_SURFS.has(sid) || (sid === 0 && !isPort);
       const maxGroundH = sid === SURF.PLANK_H ? 1.72 : (isPort ? 1.74 : 3.25);
+      // Only keep non-horizontal triangles in the walkable obstacle height band for Pass 2
+      if (maxY >= 0.5 && minY <= 4.4 && Math.abs(ny) < 0.92) tris.push(ax, ay, az, bx, by, bz, cx, cy, cz);
       if (Math.abs(ny) > 0.35 && isGroundSurf && maxY <= maxGroundH) {
         const span = Math.sqrt(Math.max(
           (bx - ax) ** 2 + (bz - az) ** 2,
           (cx - ax) ** 2 + (cz - az) ** 2,
           (cx - bx) ** 2 + (cz - bz) ** 2,
         ));
-        const k = Math.max(1, Math.min(28, Math.ceil(span / 0.24)));
+        const k = Math.max(1, Math.min(18, Math.ceil(span / 0.3)));
         const inv = 1 / k;
         for (let u = 0; u <= k; u++) {
           const fu = u * inv;
@@ -100,13 +103,12 @@ function buildIslandGrid(prop) {
     const ax = tris[t], ay = tris[t + 1], az = tris[t + 2],
           bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5],
           cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
-    if (Math.min(ay, by, cy) > 4.8 || Math.max(ay, by, cy) < 0.55) continue;
     const span = Math.sqrt(Math.max(
       (bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2,
       (cx - ax) ** 2 + (cy - ay) ** 2 + (cz - az) ** 2,
       (cx - bx) ** 2 + (cy - by) ** 2 + (cz - bz) ** 2,
     ));
-    const k = Math.max(1, Math.min(20, Math.ceil(span / 0.28)));
+    const k = Math.max(1, Math.min(16, Math.ceil(span / 0.3)));
     const inv = 1 / k;
     for (let u = 0; u <= k; u++) {
       const fu = u * inv;

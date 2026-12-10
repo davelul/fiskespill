@@ -11,6 +11,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3
 const _P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const TRI = [0, 1, 2], QUAD = [0, 1, 2, 0, 2, 3];
 const _n = new THREE.Vector3(), _t = new THREE.Vector3(), _bt = new THREE.Vector3(), _e = new THREE.Vector3();
+const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _tu = new THREE.Vector3(0, 1, 0), _t1 = new THREE.Vector3(1, 1, 1);
 
 // Surface types. Every face can carry one; the toon material paints a crisp
 // procedural pattern for it (see SURF_GLSL in materials.js). Pattern
@@ -63,6 +64,7 @@ export class Builder {
     this.cur = this.layers.main;
     this.m = new THREE.Matrix4();
     this.stack = [];
+    this._pool = [];
     this.jit = 0.035; // per-face brightness jitter for a painted feel
     this._seed = 1;
     this.sid = 0;      // current surface type (SURF.*)
@@ -94,10 +96,11 @@ export class Builder {
   // cohesively and independently in the wind instead of vibrating uniformly.
   withTree(cx, baseY, cz, height, fn) {
     const prev = this._tree;
-    const c = _v.set(cx, baseY, cz).applyMatrix4(this.m).clone();
-    const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233 + c.y * 3.17) * 43758.5453);
+    _v.set(cx, baseY, cz).applyMatrix4(this.m);
+    const tx = _v.x, ty = _v.y, tz = _v.z;
+    const h = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233 + ty * 3.17) * 43758.5453);
     const seed = 1 + (h - Math.floor(h)) * 63;
-    this._tree = [c.x, c.y, c.z, Math.max(height, 1), seed];
+    this._tree = [tx, ty, tz, Math.max(height, 1), seed];
     fn(this);
     this._tree = prev;
     return this;
@@ -115,13 +118,13 @@ export class Builder {
   }
 
   // --- transform stack -------------------------------------------------
-  push() { this.stack.push(this.m.clone()); return this; }
-  pop() { this.m.copy(this.stack.pop()); return this; }
-  move(x, y, z) { this.m.multiply(new THREE.Matrix4().makeTranslation(x, y, z)); return this; }
-  rotY(a) { this.m.multiply(new THREE.Matrix4().makeRotationY(a)); return this; }
-  rotX(a) { this.m.multiply(new THREE.Matrix4().makeRotationX(a)); return this; }
-  rotZ(a) { this.m.multiply(new THREE.Matrix4().makeRotationZ(a)); return this; }
-  scale(x, y = x, z = x) { this.m.multiply(new THREE.Matrix4().makeScale(x, y, z)); return this; }
+  push() { const m = this._pool.length ? this._pool.pop() : new THREE.Matrix4(); m.copy(this.m); this.stack.push(m); return this; }
+  pop() { const m = this.stack.pop(); this.m.copy(m); this._pool.push(m); return this; }
+  move(x, y, z) { this.m.multiply(_tm.makeTranslation(x, y, z)); return this; }
+  rotY(a) { this.m.multiply(_tm.makeRotationY(a)); return this; }
+  rotX(a) { this.m.multiply(_tm.makeRotationX(a)); return this; }
+  rotZ(a) { this.m.multiply(_tm.makeRotationZ(a)); return this; }
+  scale(x, y = x, z = x) { this.m.multiply(_tm.makeScale(x, y, z)); return this; }
   at(x, y, z, fn, ry = 0) { this.push().move(x, y, z); if (ry) this.rotY(ry); fn(this); return this.pop(); }
 
   _rand() {
@@ -297,9 +300,10 @@ export class Builder {
     _d.subVectors(_b, _a);
     const len = _d.length();
     if (len < 1e-5) return this;
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), _d.clone().normalize());
+    _d.multiplyScalar(1 / len);
+    _tq.setFromUnitVectors(_tu, _d);
     this.push();
-    this.m.multiply(new THREE.Matrix4().compose(_a.clone(), q, new THREE.Vector3(1, 1, 1)));
+    this.m.multiply(_tm.compose(_a, _tq, _t1));
     this.cyl(0, 0, 0, r, r2, len, color, seg);
     return this.pop();
   }

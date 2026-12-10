@@ -81,16 +81,17 @@ export class Fx {
       transparent: true, depthWrite: false, toneMapped: false,
     });
     this.foam = new Pool(scene, foamGeo, foamMat, 420);
-    this.foam.mesh.renderOrder = 2;
+    this.foam.mesh.renderOrder = 2; this.foam.mesh.layers.set(2);
     const ring = new THREE.RingGeometry(0.46, 0.5, 28); ring.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     this.rings = new Pool(scene, ring, ringMat, 40);
-    this.rings.mesh.renderOrder = 2;
+    this.rings.mesh.renderOrder = 2; this.rings.mesh.layers.set(2);
     this.spray = new Pool(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 420, true);
+    this.spray.mesh.layers.set(2);
     this.smoke = new Pool(scene, new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }), 120, true);
     const streak = new THREE.PlaneGeometry(1, 1); streak.rotateX(-Math.PI / 2);
     this.streaks = new Pool(scene, streak, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), 30);
-    this.streaks.mesh.renderOrder = 3;
+    this.streaks.mesh.renderOrder = 3; this.streaks.mesh.layers.set(2);
 
     // Rain
     this.rainN = 700;
@@ -99,13 +100,13 @@ export class Fx {
     this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xbfd8ee, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
     this.rain.frustumCulled = false;
     this.rain.visible = false;
-    this.rain.renderOrder = 5;
+    this.rain.renderOrder = 5; this.rain.layers.set(2);
     scene.add(this.rain);
     this.drops = Array.from({ length: this.rainN }, () => ({ x: rand(-1, 1), y: rand(0, 1), z: rand(-1, 1), v: rand(0.8, 1.2) }));
     // Snow
     this.snowN = 450;
     this.snow = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.13, 0.13), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), this.snowN);
-    this.snow.frustumCulled = false; this.snow.count = 0; this.snow.renderOrder = 5;
+    this.snow.frustumCulled = false; this.snow.count = 0; this.snow.renderOrder = 5; this.snow.layers.set(2);
     scene.add(this.snow);
     this.flakes = Array.from({ length: this.snowN }, () => ({ x: rand(-1, 1), y: rand(0, 1), z: rand(-1, 1), v: rand(0.6, 1.3), ph: rand(TAU) }));
 
@@ -123,7 +124,7 @@ export class Fx {
     );
     this.motes.frustumCulled = false;
     this.motes.count = 0;
-    this.motes.renderOrder = 4;
+    this.motes.renderOrder = 4; this.motes.layers.set(2);
     this.motes.setColorAt(0, _col.set(0xfff2c2));
     scene.add(this.motes);
     this.moteData = Array.from({ length: this.moteN }, () => ({ x: rand(-1, 1), y: rand(0, 1), z: rand(-1, 1), ph: rand(TAU), sp: rand(0.6, 1.4), sz: rand(0.6, 1.35) }));

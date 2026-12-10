@@ -10,7 +10,7 @@ import { SHIP_BY_ID } from '../data/ships.js';
 import { disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 
-let renderer = null, scene, cam;
+let renderer = null, scene, cam, curW = 0, curH = 0, mime = null;
 const cache = new Map();
 
 function setup() {
@@ -24,11 +24,28 @@ function setup() {
   sun.position.set(-2, 4, 3);
   scene.add(sun);
   cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+  // WebP encoding is ~4-5x faster than PNG in Chromium/Firefox and produces much smaller data URLs
+  mime = canvas.toDataURL('image/webp', 0.9).startsWith('data:image/webp') ? 'image/webp' : 'image/png';
+}
+
+// Pre-warm the offscreen thumbnail WebGL context & fish shader programs during idle/title so the first catch never freezes.
+export function warmThumbs() {
+  if (renderer) return;
+  setup();
+  const first = Object.values(FISH_BY_ID)[0];
+  if (!first) return;
+  const m = buildFish(first);
+  renderer.setSize(220, 148, false); curW = 220; curH = 148;
+  cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
+  scene.add(m);
+  renderer.render(scene, cam);
+  scene.remove(m);
+  disposeObject(m);
 }
 
 function shoot(obj, w, h, span, dir, look = [0, 0, 0]) {
   if (!renderer) setup();
-  renderer.setSize(w, h, false);
+  if (w !== curW || h !== curH) { renderer.setSize(w, h, false); curW = w; curH = h; }
   const aspect = w / h;
   cam.left = -span * aspect / 2; cam.right = span * aspect / 2; cam.top = span / 2; cam.bottom = -span / 2;
   cam.position.set(look[0] + dir[0] * 30, look[1] + dir[1] * 30, look[2] + dir[2] * 30);
@@ -40,7 +57,7 @@ function shoot(obj, w, h, span, dir, look = [0, 0, 0]) {
   MAT.glow.color.setScalar(1.1); MAT.window.color.setHex(0x3f6f8c);
   renderer.render(scene, cam);
   MAT.glow.color.copy(gk); MAT.window.color.copy(wk);
-  const url = renderer.domElement.toDataURL('image/png');
+  const url = renderer.domElement.toDataURL(mime, 0.92);
   scene.remove(obj);
   disposeObject(obj);
   return url;
@@ -105,7 +122,7 @@ export function fishThumb(id, big = false) {
   const ud = m.userData;
   const tall = Math.max(ud.height ?? 0.4, (ud.width ?? 0.3) * 0.8);
   const span = Math.max(0.72, tall * 1.5);
-  const url = shoot(m, big ? 1152 : 360, big ? 768 : 243, span, [0.15, 0.42, 1]);
+  const url = shoot(m, big ? 640 : 220, big ? 426 : 148, span, [0.15, 0.42, 1]);
   cache.set(key, url);
   return url;
 }
@@ -115,7 +132,7 @@ export function shipThumb(id, up = {}) {
   if (cache.has(key)) return cache.get(key);
   const ship = SHIP_BY_ID[id];
   const b = buildBoat(ship, up);
-  const url = shoot(b.group, 800, 520, ship.L * 0.7 + 2.1, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
+  const url = shoot(b.group, 520, 340, ship.L * 0.7 + 2.1, [1, 0.8, 1], [0, ship.free + ship.L * 0.07, 0]);
   cache.set(key, url);
   shipKeys.push(key);
   if (shipKeys.length > MAX_SHIP_CACHE) cache.delete(shipKeys.shift());

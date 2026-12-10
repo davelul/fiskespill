@@ -2287,40 +2287,57 @@ function shadowGeometry(sp) {
   }
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const [x, z] of tris) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const N = sp.shape === 'serpent' || sp.shape === 'kraken' || sp.shape === 'levi' ? 150 : 104;
+  const N = sp.shape === 'serpent' || sp.shape === 'kraken' || sp.shape === 'levi' ? 56 : 40;
   const cell = Math.max(x1 - x0, z1 - z0) / N, pad = 2;
   const W = Math.ceil((x1 - x0) / cell) + pad * 2 + 1, H = Math.ceil((z1 - z0) / cell) + pad * 2 + 1;
+  const invCell = 1 / cell;
   const grid = new Uint8Array(W * H);
-  const gx = (x) => (x - x0) / cell + pad, gz = (z) => (z - z0) / cell + pad;
   const set = (i, j) => { if (i >= 0 && j >= 0 && i < W && j < H) grid[j * W + i] = 1; };
+  const drawEdge = (px, py, qx, qy) => {
+    const n = Math.ceil(Math.max(Math.abs(qx - px), Math.abs(qy - py)) * 2) + 1;
+    const inv = 1 / n;
+    for (let q = 0; q <= n; q++) {
+      const f = q * inv;
+      set(((px + (qx - px) * f) | 0), ((py + (qy - py) * f) | 0));
+    }
+  };
   for (let k = 0; k < tris.length; k += 3) {
-    const ax = gx(tris[k][0]), ay = gz(tris[k][1]), bx = gx(tris[k + 1][0]), by = gz(tris[k + 1][1]), cx = gx(tris[k + 2][0]), cy = gz(tris[k + 2][1]);
+    const ax = (tris[k][0] - x0) * invCell + pad, ay = (tris[k][1] - z0) * invCell + pad;
+    const bx = (tris[k + 1][0] - x0) * invCell + pad, by = (tris[k + 1][1] - z0) * invCell + pad;
+    const cx = (tris[k + 2][0] - x0) * invCell + pad, cy = (tris[k + 2][1] - z0) * invCell + pad;
     const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (Math.abs(area) > 0.02) { // interior: cell centres inside the triangle
-      const i0 = Math.floor(Math.min(ax, bx, cx)), i1 = Math.ceil(Math.max(ax, bx, cx)), j0 = Math.floor(Math.min(ay, by, cy)), j1 = Math.ceil(Math.max(ay, by, cy));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const px = i + 0.5, py = j + 0.5;
-        const w0 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / area, w1 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) / area, w2 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) / area;
-        if (w0 >= -0.01 && w1 >= -0.01 && w2 >= -0.01) set(i, j);
+      const invA = 1 / area;
+      const i0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), i1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
+      const j0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), j1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+      for (let j = j0; j <= j1; j++) {
+        const py = j + 0.5, row = j * W;
+        for (let i = i0; i <= i1; i++) {
+          const px = i + 0.5;
+          const w0 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) * invA;
+          if (w0 < -0.01) continue;
+          const w1 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) * invA;
+          if (w1 < -0.01) continue;
+          const w2 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) * invA;
+          if (w2 >= -0.01) grid[row + i] = 1;
+        }
       }
     }
     // edges, so that thin legs and feelers survive
-    for (const [px, py, qx, qy] of [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]]) {
-      const n = Math.ceil(Math.max(Math.abs(qx - px), Math.abs(qy - py)) * 2) + 1;
-      for (let q = 0; q <= n; q++) set(Math.floor(lerp(px, qx, q / n)), Math.floor(lerp(py, qy, q / n)));
-    }
+    drawEdge(ax, ay, bx, by);
+    drawEdge(bx, by, cx, cy);
+    drawEdge(cx, cy, ax, ay);
   }
-  // fill holes: everything not reachable from the border is solid
-  const out = new Uint8Array(W * H), stack = [0];
-  out[0] = 1;
-  while (stack.length) {
-    const c = stack.pop(), i = c % W, j = (c / W) | 0;
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const ni = i + di, nj = j + dj;
-      if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
-      const nc = nj * W + ni;
-      if (!out[nc] && !grid[nc]) { out[nc] = 1; stack.push(nc); }
-    }
+  // fill holes: everything not reachable from the border is solid (flat Int32Array queue, zero allocs)
+  const out = new Uint8Array(W * H), stack = new Int32Array(W * H);
+  let sp_ = 0;
+  out[0] = 1; stack[sp_++] = 0;
+  while (sp_ > 0) {
+    const c = stack[--sp_], i = c % W, j = (c / W) | 0;
+    if (i + 1 < W) { const nc = c + 1; if (!out[nc] && !grid[nc]) { out[nc] = 1; stack[sp_++] = nc; } }
+    if (i > 0)     { const nc = c - 1; if (!out[nc] && !grid[nc]) { out[nc] = 1; stack[sp_++] = nc; } }
+    if (j + 1 < H) { const nc = c + W; if (!out[nc] && !grid[nc]) { out[nc] = 1; stack[sp_++] = nc; } }
+    if (j > 0)     { const nc = c - W; if (!out[nc] && !grid[nc]) { out[nc] = 1; stack[sp_++] = nc; } }
   }
   const solid = (i, j) => i >= 0 && j >= 0 && i < W && j < H && !out[j * W + i];
   // boundary edges with the solid on their left, keyed by start corner
@@ -2338,7 +2355,7 @@ function shadowGeometry(sp) {
     while (list0.length) {
       const loop = [];
       let i = k0 % V, j = (k0 / V) | 0, di = 0, dj = 0;
-      for (let guard = 0; guard < 200000; guard++) {
+      for (let guard = 0; guard < 50000; guard++) {
         const list = edges.get(j * V + i);
         if (!list || !list.length) break;
         let pick = 0;
@@ -2351,7 +2368,7 @@ function shadowGeometry(sp) {
         di = i2 - i; dj = j2 - j; i = i2; j = j2;
         if (j * V + i === k0) break;
       }
-      if (loop.length >= 8) loops.push(loop);
+      if (loop.length >= 6) loops.push(loop);
     }
   }
   // Douglas-Peucker on each closed loop
@@ -2372,11 +2389,11 @@ function shadowGeometry(sp) {
   const shapes = [];
   let area = 0;
   for (const loop of loops) {
-    const sm = simplify(loop, 0.8);
+    const sm = simplify(loop, 0.55);
     if (sm.length < 3) continue;
     let ar = 0;
     for (let q = 0; q < sm.length; q++) { const a = sm[q], c = sm[(q + 1) % sm.length]; ar += a[0] * c[1] - c[0] * a[1]; }
-    if (Math.abs(ar) < 10) continue; // specks
+    if (Math.abs(ar) < 3) continue; // specks
     area += Math.abs(ar);
     const sh = new THREE.Shape();
     sm.forEach(([i, j], q) => { const x = (i - pad) * cell + x0, z = (j - pad) * cell + z0; if (q) sh.lineTo(x, z); else sh.moveTo(x, z); });

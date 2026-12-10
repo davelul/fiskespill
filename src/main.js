@@ -27,12 +27,13 @@ import { audio } from './audio/audio.js';
 import { bus } from './game/bus.js';
 import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
+import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
 import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
-const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 };
+const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null };
 
 class Game {
   constructor() {
@@ -81,6 +82,7 @@ class Game {
     this.sinking = false;
 
     this._cands = [];
+    this._candPool = [];
 
     // the HTML UI is authored for ~800 px of height; scale it with the screen
     // (--sw / --sh give the stylesheet the screen size in the UI's own, zoomed units)
@@ -104,6 +106,9 @@ class Game {
     this.gfx.viewHTarget = 58;
     this._camera(0, true);
     requestAnimationFrame((t) => this.frame(t));
+    // Pre-warm the offscreen thumbnail WebGL context while on the title screen so first catch never stalls
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => warmThumbs(), { timeout: 2500 });
+    else setTimeout(() => warmThumbs(), 1200);
   }
 
   // What you fish from: your boat at sea, your own two feet in town.
@@ -580,7 +585,9 @@ class Game {
     }
     this.dialogue.update(dtReal);
     coop.update(dtReal);
-    this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather, { glow: zoneBlend(info, 'glow'), lamps: this._cands });
+    _fxAt.x = this.gfx.target.x; _fxAt.z = this.gfx.target.z;
+    _fxEnv.glow = zoneBlend(info, 'glow'); _fxEnv.lamps = this._cands;
+    this.fx.update(dt, _fxAt, weather, _fxEnv);
 
     // ---- camera, lighting, render ----
     this._camera(dtReal);
@@ -670,21 +677,30 @@ class Game {
   // lit surface and by the sea for glow pools and reflections).
   _lights() {
     const ship = this.ship, night = clamp(this.weather.night * 1.15 + (1 - this.weather.p.dim) * 0.5, 0, 1);
-    const c = this._cands; c.length = 0;
+    const c = this._cands, pool = this._candPool;
+    c.length = 0;
+    let pi = 0;
+    const pushCand = (x, y, z, color, range, power, steady, d) => {
+      let o = pool[pi];
+      if (!o) o = pool[pi] = { x: 0, y: 0, z: 0, color: 0, range: 0, power: 1, steady: false, d: 0, k: 0 };
+      pi++;
+      o.x = x; o.y = y; o.z = z; o.color = color; o.range = range; o.power = power; o.steady = steady; o.d = d; o.k = d - range * 1.5;
+      c.push(o);
+    };
     const tx = this.gfx.target.x, tz = this.gfx.target.z;
     const reach = this.gfx.viewH * 1.5 + 12;
     if (night > 0.05) {
-      for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, power: l.power, steady: l.steady, d: 0 }); }
-      for (const list of [this.harbor.lights, this.world.lights, this.extraLights, this.life.lights]) {
+      for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); pushCand(_v.x, _v.y, _v.z, l.color, l.range, l.power, l.steady, 0); }
+      for (let li = 0; li < 4; li++) {
+        const list = li === 0 ? this.harbor.lights : li === 1 ? this.world.lights : li === 2 ? this.extraLights : this.life.lights;
         if (!list) continue;
-        for (const l of list) {
+        for (let i = 0; i < list.length; i++) {
+          const l = list[i];
           if (l.power !== undefined && l.power <= 0.001) continue;
           const d = Math.hypot(l.x - tx, l.z - tz);
-          if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, steady: l.steady, d });
+          if (d < reach + l.range) pushCand(l.x, l.y, l.z, l.color, l.range, l.power, l.steady, d);
         }
       }
-      // big lamps reach further, so they stay in the list longer
-      for (const l of c) l.k = l.d - l.range * 1.5;
       c.sort((a, b) => a.k - b.k);
     }
     const lp = WORLD_U.uLampPos.value, lc = WORLD_U.uLampCol.value;

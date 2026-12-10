@@ -100,17 +100,38 @@ export class World {
   update(dt, bx, bz, day, hour, dtReal) {
     this.info = zoneInfo(bx, bz, this.info);
     const ccx = Math.floor(bx / CHUNK), ccz = Math.floor(bz / CHUNK);
-    // load / unload
+    // Staggered chunk streaming: generate the immediate 3x3 on cold boot, then at most 1 missing chunk
+    // (nearest first) and 1 stale disposal per frame so crossing 120m borders never freezes the main thread.
+    const cold = this.chunks.size === 0;
+    let built = 0;
+    let bestKey = null, bestCx = 0, bestCz = 0, bestD2 = Infinity;
     for (let dx = -RANGE; dx <= RANGE; dx++) for (let dz = -RANGE; dz <= RANGE; dz++) {
-      const key = (ccx + dx) + ',' + (ccz + dz);
-      if (!this.chunks.has(key)) this.chunks.set(key, this._gen(ccx + dx, ccz + dz, day));
+      const cx = ccx + dx, cz = ccz + dz;
+      const key = cx + ',' + cz;
+      if (this.chunks.has(key)) continue;
+      if (cold && Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+        this.chunks.set(key, this._gen(cx, cz, day));
+        built++;
+      } else {
+        const d2 = ((cx + 0.5) * CHUNK - bx) ** 2 + ((cz + 0.5) * CHUNK - bz) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; bestKey = key; bestCx = cx; bestCz = cz; }
+      }
     }
+    if (!cold && bestKey) {
+      this.chunks.set(bestKey, this._gen(bestCx, bestCz, day));
+      built++;
+    }
+    let dropped = 0;
     for (const [key, ch] of this.chunks) {
       if (Math.abs(ch.cx - ccx) > RANGE + 1 || Math.abs(ch.cz - ccz) > RANGE + 1) {
-        for (const p of ch.props) disposeObject(p.group);
-        this.chunks.delete(key);
+        if (dropped < 1) {
+          for (const p of ch.props) disposeObject(p.group);
+          this.chunks.delete(key);
+          dropped++;
+        }
       } else if (ch.day !== day) this._genHotspots(ch, day);
     }
+    if (built > 0 || dropped > 0) this.tick = 0;
     // gather active lists (cheap; a few dozen props)
     this.tick -= dt;
     if (this.tick <= 0) {
@@ -119,8 +140,8 @@ export class World {
       col.length = 0; boxes.length = 0;
       for (const c of this.harbor.colliders) col.push(c);
       for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
-      for (const ch of [{ props: this.fixed, hotspots: [] }, ...this.chunks.values()]) {
-        for (const p of ch.props) {
+      const scanProps = (props) => {
+        for (const p of props) {
           if (p.r > 0) col.push(p);
           if (p.box) boxes.push(p.box);
           if (p.drag > 0) dr.push(p);
@@ -128,6 +149,10 @@ export class World {
           if (p.light) lights.push({ x: p.x, y: p.light.y, z: p.z, color: p.light.color, range: p.light.range });
           if (p.float || p.bubbles || p.anim) fl.push(p);
         }
+      };
+      scanProps(this.fixed);
+      for (const ch of this.chunks.values()) {
+        scanProps(ch.props);
         for (const h of ch.hotspots) hs.push(h);
       }
       isl.sort((a, b) => a.d - b.d);
@@ -189,22 +214,25 @@ export class World {
   _shadows(dt, bx, bz, hour) {
     const zone = this.info.zone;
     const want = Math.hypot(bx, bz) < 70 ? 3 : 8;
-    while (this.shadows.length < want) {
+    // Spawn at most 1 new shadow per frame so entering a new zone streams species silhouettes smoothly
+    if (this.shadows.length < want) {
       const pool = speciesIn(zone.id, 'rod').filter((f) => f.rarity <= 2 && hourMatches(f.when, hour));
-      if (!pool.length) break;
-      const sp = pick(pool);
-      const mesh = buildFishShadow(sp);
-      const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], 0.4)) * 1.5, 0.5, 5);
-      mesh.scale.setScalar(len);
-      mesh.renderOrder = 1;
-      const a = rand(TAU), d = rand(18, 40);
-      this.scene.add(mesh);
-      this.shadows.push({ sp, mesh, len, x: bx + Math.cos(a) * d, z: bz + Math.sin(a) * d, h: rand(TAU), turn: 0, sp0: rand(0.8, 2.2), t: rand(3), target: null, fade: 0 });
+      if (pool.length) {
+        const sp = pick(pool);
+        const mesh = buildFishShadow(sp);
+        const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], 0.4)) * 1.5, 0.5, 5);
+        mesh.scale.setScalar(len);
+        mesh.renderOrder = 1;
+        const a = rand(TAU), d = rand(18, 40);
+        this.scene.add(mesh);
+        this.shadows.push({ sp, mesh, len, x: bx + Math.cos(a) * d, z: bz + Math.sin(a) * d, h: rand(TAU), turn: 0, sp0: rand(0.8, 2.2), t: rand(3), target: null, fade: 0 });
+      }
     }
     for (let i = this.shadows.length - 1; i >= 0; i--) {
       const s = this.shadows[i];
       const d = Math.hypot(s.x - bx, s.z - bz);
-      if (d > 60 || s.dead) { disposeObject(s.mesh); this.shadows.splice(i, 1); continue; }
+      // Shadow geometries are cached and shared per species in fishmodel.js — only detach from scene, never dispose!
+      if (d > 60 || s.dead) { s.mesh.removeFromParent(); this.shadows.splice(i, 1); continue; }
       s.t -= dt;
       let speed = s.sp0;
       if (s.target) {
@@ -236,15 +264,20 @@ export class World {
   // Circle vs world (circles + exact AABB pier/quay/stage boxes). Returns the deepest penetration or null.
   collide(x, z, r) {
     let best = null;
-    for (const list of [this.colliders, this.extra]) {
+    for (let li = 0; li < 2; li++) {
+      const list = li === 0 ? this.colliders : this.extra;
       if (!list) continue;
-      for (const c of list) {
-        const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), pen = c.r + r - d;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        const dx = x - c.x, dz = z - c.z, rr = c.r + r;
+        if (Math.abs(dx) >= rr || Math.abs(dz) >= rr) continue;
+        const d = Math.hypot(dx, dz), pen = rr - d;
         if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: dx / (d || 1), nz: dz / (d || 1), c };
       }
     }
     const testBox = (b) => {
       const dx = x - b.x, dz = z - b.z;
+      if (Math.abs(dx) >= b.hx + r || Math.abs(dz) >= b.hz + r) return;
       const cx = clamp(dx, -b.hx, b.hx), cz = clamp(dz, -b.hz, b.hz);
       const rx = dx - cx, rz = dz - cz;
       const d = Math.hypot(rx, rz);
@@ -263,16 +296,21 @@ export class World {
     };
     const h = this.harbor;
     if (h && Math.abs(x) < 90 && Math.abs(z) < 90) {
-      if (h.quays) for (const q of h.quays) testBox(q);
-      if (h.row?.on) testBox({ x: (h.row.x0 + h.row.x1) / 2, z: (h.row.z0 + h.row.z1) / 2, hx: (h.row.x1 - h.row.x0) / 2, hz: (h.row.z1 - h.row.z0) / 2 });
+      if (h.quays) for (let i = 0; i < h.quays.length; i++) testBox(h.quays[i]);
+      if (h.row?.on) {
+        _rowBox.x = (h.row.x0 + h.row.x1) * 0.5; _rowBox.z = (h.row.z0 + h.row.z1) * 0.5;
+        _rowBox.hx = (h.row.x1 - h.row.x0) * 0.5; _rowBox.hz = (h.row.z1 - h.row.z0) * 0.5;
+        testBox(_rowBox);
+      }
       const st = h.stage;
       if (st && st.w >= 1.3) {
-        // Floating landing pontoon + gangway bracket beside the berth
-        testBox({ x: st.x + st.w / 2 - 0.15, z: st.z, hx: st.w / 2 + 0.15, hz: 4.5, soft: true });
-        testBox({ x: st.x + 0.5, z: st.z - 6.1, hx: 0.65, hz: 2.1, soft: true });
+        _stBox1.x = st.x + st.w * 0.5 - 0.15; _stBox1.z = st.z; _stBox1.hx = st.w * 0.5 + 0.15; _stBox1.hz = 4.5;
+        _stBox2.x = st.x + 0.5; _stBox2.z = st.z - 6.1; _stBox2.hx = 0.65; _stBox2.hz = 2.1;
+        testBox(_stBox1);
+        testBox(_stBox2);
       }
     }
-    if (this.boxes) for (const b of this.boxes) testBox(b);
+    if (this.boxes) for (let i = 0; i < this.boxes.length; i++) testBox(this.boxes[i]);
     return best;
   }
 
@@ -287,10 +325,13 @@ export class World {
     this.drift.clear();
     for (const ch of this.chunks.values()) for (const p of ch.props) disposeObject(p.group);
     this.chunks.clear();
-    for (const s of this.shadows) disposeObject(s.mesh);
+    for (const s of this.shadows) s.mesh.removeFromParent();
     this.shadows.length = 0;
     this.tick = 0;
   }
 }
 const _smp = {};
+const _rowBox = { x: 0, z: 0, hx: 0, hz: 0 };
+const _stBox1 = { x: 0, z: 0, hx: 0, hz: 0, soft: true };
+const _stBox2 = { x: 0, z: 0, hx: 0, hz: 0, soft: true };
 export { ZONES };

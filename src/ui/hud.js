@@ -4,7 +4,7 @@
 import { G, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice } from '../game/state.js';
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
-import { fishThumb } from './thumbs.js';
+import { fishThumb, loadFishThumb } from './thumbs.js';
 import { icon, ico, iconPath } from './icons.js';
 import { bus } from '../game/bus.js';
 import { audio } from '../audio/audio.js';
@@ -129,8 +129,10 @@ export class Hud {
     const r = RARITY[c.sp.rarity] ?? RARITY[0];
     const badge = c.isNew ? h('span', { class: 'tag new' }, 'NEW') : c.record ? h('span', { class: 'tag rec' }, 'RECORD') : null;
     const val = c.item ? salePrice(c.item) : 0;
+    const img = h('img', { class: 'px', alt: c.sp.name });
+    loadFishThumb(img, c.sp.id, false);
     const pop = h('div', { class: 'crew-pop frame', style: { '--rc': r.color } },
-      h('div', { class: 'thumb' }, h('img', { class: 'px', src: fishThumb(c.sp.id, true), alt: c.sp.name })),
+      h('div', { class: 'thumb' }, img),
       h('div', { class: 'meta' },
         h('div', { class: 'who' }, `${c.who} caught`, badge),
         h('div', { class: `sp ${rarClass(c.sp.rarity)}` }, c.sp.name),

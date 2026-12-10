@@ -56,6 +56,13 @@ export class PlayerShip {
     const lay = this.model.lay;
     this.L = def.L; this.B = def.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
+    this._stations = [
+      [this.L * 0.43, this.B * 0.34 + 0.08],
+      [this.L * 0.22, this.B * 0.47 + 0.08],
+      [0, this.B * 0.5 + 0.08],
+      [-this.L * 0.22, this.B * 0.48 + 0.08],
+      [-this.L * 0.43, this.B * 0.38 + 0.08],
+    ];
     if (this.pl.mode === 'helm' || !this.model.deck.inside(this.pl.x, this.pl.z)) this.toHelm(true);
     // held rod
     if (this.handRod) disposeObject(this.handRod);
@@ -285,13 +292,7 @@ export class PlayerShip {
     }
 
     // --- integrate + collide (5 tapered hull stations, 2 passes, plus sway guard against piers) ---
-    const stations = [
-      [this.L * 0.43, this.B * 0.34 + 0.08],
-      [this.L * 0.22, this.B * 0.47 + 0.08],
-      [0, this.B * 0.5 + 0.08],
-      [-this.L * 0.22, this.B * 0.48 + 0.08],
-      [-this.L * 0.43, this.B * 0.38 + 0.08],
-    ];
+    const stations = this._stations;
     let nx = this.x + (fx_ * this.speed + this.vx) * dt, nz = this.z + (fz_ * this.speed + this.vz) * dt;
     if (this.auto) { nx = this.x; nz = this.z; this.vx = this.vz = 0; }
     else if (!this.frozen) {
@@ -497,21 +498,31 @@ export class PlayerShip {
     const tooFast = sp > 1.35 || (Math.abs(this.throttle) > 0.28 && sp > 0.85);
     const holdFull = holdUsed() >= this.stats.holdCap - 0.4;
 
-    // Pick a rail that faces open water — never cast into a pier, quay, island, rock, or moored boat
-    let blocked = false;
+    // Pick a rail that faces open water — never cast into a pier, quay, island, rock, or moored boat.
+    // Re-evaluate every ~0.16s (or immediately when the boat moves/turns) to avoid redundant collision checks each frame.
+    let blocked = a._blocked ?? false;
     if (active && !holdFull) {
-      if (a.seated && this._castSideClear(prefSide, c.spot.z, 0.8)) a.side = prefSide;
-      if (!this._castSideClear(a.side, c.spot.z, 0.6)) {
-        const alt = -a.side;
-        const altX = alt === prefSide ? c.spot.x : -c.spot.x;
-        if (this._castSideClear(alt, c.spot.z, 0.85) && (alt === prefSide || this._canUseAnglerSpot(altX, c.spot.z, c))) {
-          a.side = alt;
-          if (a.fish) { disposeObject(a.fish); a.fish = null; }
-          a.st = 'cast'; a.t = 0; a.catch = null;
-        } else {
-          blocked = true;
+      a._chkT = (a._chkT ?? 0) - dt;
+      const moved = a._chkX == null || Math.abs(this.x - a._chkX) + Math.abs(this.z - a._chkZ) > 0.3 || Math.abs(angDiff(this.heading, a._chkH ?? this.heading)) > 0.08;
+      if (a._chkT <= 0 || moved) {
+        a._chkT = 0.16; a._chkX = this.x; a._chkZ = this.z; a._chkH = this.heading;
+        blocked = false;
+        if (a.seated && this._castSideClear(prefSide, c.spot.z, 0.8)) a.side = prefSide;
+        if (!this._castSideClear(a.side, c.spot.z, 0.6)) {
+          const alt = -a.side;
+          const altX = alt === prefSide ? c.spot.x : -c.spot.x;
+          if (this._castSideClear(alt, c.spot.z, 0.85) && (alt === prefSide || this._canUseAnglerSpot(altX, c.spot.z, c))) {
+            a.side = alt;
+            if (a.fish) { disposeObject(a.fish); a.fish = null; }
+            a.st = 'cast'; a.t = 0; a.catch = null;
+          } else {
+            blocked = true;
+          }
         }
+        a._blocked = blocked;
       }
+    } else {
+      blocked = false; a._blocked = false; a._chkT = 0;
     }
 
     if (!active || tooFast || blocked || holdFull) {
