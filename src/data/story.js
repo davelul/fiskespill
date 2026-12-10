@@ -22,6 +22,9 @@
 //   lifeboats  find each of `boats` (PLACES) adrift and tow it in to the nearest harbour (world/rescue.js)
 //   wrecks   stop over each of `wrecks` (PLACES) and winch up what is there; `cards` says what comes up
 //   cores    hold the boat still over each of `cores` (PLACES) while the drill goes down; `cards` says what comes up
+//   lights   stop at each of the lane marks (landmarks.js LANE_SPOTS) and light a lamp buoy there
+//   howl     at the Maw, choose: fight the Maw Beneath (haul it in three times) or ring the Marigold's bell;
+//            sets flags.slain or flags.sleeps
 // A `pay` step may `give` cargo; a `deliver` step may want `minRarity` and put them on the `trophy` wall;
 // an `observe` step with `animal` and `n` wants that many separate sightings of it.
 // A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon).
@@ -29,6 +32,8 @@
 // A `cargo` step may set a `flag` once the whole load is in (the frost steel plate on your bow). A `lifeboats`
 // boat may be a named boat with her own `ship`, `col` and `skipper` (PLACES.ptarmigan).
 // An `observe` step may say `for` whom the sketches are (Dr. Wren if it does not).
+// A `wrecks` step may give its own `label`, `got` and `icon` (bone samples, quest 47). A `talk` step may pick its
+// lines by flag with `linesBy` ({ flag: lines }; `lines` if none is set).
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -1214,9 +1219,215 @@ export const QUESTS = [
     reward: { money: 20000 }, got: 'It wakes every hundred years',
     banner: ['CHAPTER SIX COMPLETE', 'Cold Truths', 'Something wakes every hundred years.'],
   },
+  // ---- Chapter 7: The Maw -------------------------------------------------------------------------
+  {
+    id: 'q44', ch: 7, title: 'Deep Lines', giver: 'meg',
+    offer: [
+      ['meg', 'Silas says something sleeps under the Abyssal Maw. If anyone is going out there, they want a ship that can see down.'],
+      ['meg', 'I have drawn one. The Abyss Explorer: a floating laboratory with windows in her belly and lamps under her keel.'],
+      ['meg', 'Windows that hold down there need pressure glass, and only Hattie can pour it. The lamps want glow weed from the Midnight Trench. It lights without fire, and it does not go out in water.'],
+    ],
+    steps: [
+      {
+        type: 'pay', npc: 'hattie', money: 30000, give: { glass: 4 }, text: 'Have Hattie pour pressure glass on Ironholm (30,000 coins)',
+        short: [['hattie', 'Pressure glass. Thirty thousand, because sand is cheap and my patience is not.']],
+        lines: [
+          ['hattie', 'Four panes, thick as your hand. Drop one on your foot and you will know about it for a week.'],
+          ['hattie', 'Tell Meg if she cracks one, I am not pouring another. I will. But tell her I said that.'],
+        ],
+      },
+      { type: 'survey', points: ['weedA', 'weedB', 'weedC'], found: 'Glow weed hauled aboard', text: 'Haul up glow weed from 3 beds in the Midnight Trench (sail over each)' },
+      {
+        type: 'cargo', npc: 'meg', item: 'glass', n: 4, text: 'Bring the pressure glass and the glow weed home to Meg',
+        short: [['meg', 'The glass, from Hattie. Four panes, and do not let her talk you into three.']],
+        part: [['meg', 'That is not four. Count again, slowly.']],
+        lines: [
+          ['meg', 'Glass you could stand a horse on, and weed that glows in the bucket. Look at that.'],
+          ['meg', 'The Abyss Explorer goes on the blocks tonight. Bring money. A very great deal of money.'],
+        ],
+      },
+    ],
+    reward: { money: 25000, hull: 1 }, got: 'The Abyss Explorer can be built',
+  },
+  {
+    id: 'q45', ch: 7, title: 'The Last Lantern', giver: 'amos',
+    offer: [
+      ['amos', 'The radio picked something up last night, out over the Midnight Trench. A lightship\'s call sign. Nobody has heard it in twenty years.'],
+      ['amos', 'The Last Lantern. They moored her over the trench so boats could see where the world ends and turn round. The story goes that her keeper never came ashore.'],
+      ['amos', 'If she is still out there, she will be hungry and out of oil. She is west of Frostfang, past the ice. Take fish, and take oil from Hattie.'],
+    ],
+    steps: [
+      {
+        type: 'spot', place: 'lightship', npc: 'keeper', label: 'Come alongside the Last Lantern', flag: 'lightship', text: 'Find the lightship over the Midnight Trench, west of Frostfang',
+        lines: [
+          ['keeper', 'A boat. A real one, with a person in it. Throw me a line, and mind my paint.'],
+          ['you', 'Are you the keeper?'],
+          ['keeper', 'I am what is left of her. They stopped sending relief the year the fish went. I stayed. Somebody has to keep the light.'],
+          ['keeper', 'Things come up out of the trench at night to look at it. As long as it burns, they look and go back down. The oil is nearly gone, and so is the food.'],
+        ],
+      },
+      {
+        type: 'deliver', npc: 'keeper', n: 15, sea: true, text: 'Bring the Keeper 15 sea fish',
+        short: [['keeper', 'Fifteen fish, if you can spare them. I have been eating things I will not describe.']],
+        lines: [['keeper', 'Fish that are not grey. I had forgotten fish could be any colour but grey.']],
+      },
+      {
+        type: 'cargo', npc: 'keeper', item: 'oil', n: 10, flag: 'lanternHaven', text: 'Bring the Keeper 10 barrels of lamp oil from Ironholm',
+        short: [['keeper', 'Oil. Hattie on Ironholm, if she is still alive. Ten barrels keeps the light a season.']],
+        part: [['keeper', 'More. The lantern drinks it like a sailor.']],
+        lines: [
+          ['keeper', 'Ten barrels. The light will not go out this winter.'],
+          ['keeper', 'Come alongside whenever you like. I have a locker of hull patches and nobody to use them on. I will fix your boat out here, and you can tell me the news.'],
+        ],
+      },
+    ],
+    reward: { money: 40000 }, got: 'A safe harbour over the Midnight Trench: the Keeper patches hulls',
+  },
+  {
+    id: 'q46', ch: 7, title: 'Lights in the Dark', giver: 'keeper',
+    offer: [
+      ['keeper', 'From here to the Maw it is black water. Things rise to any light that moves. But a light that stays put, they learn to leave alone.'],
+      ['keeper', 'I have five lamp buoys in the hold that nobody ever came for. Lay them in a line toward the Maw, west of here. Stop at each mark, drop the buoy and light it.'],
+      ['keeper', 'Things will come up to look while you work. Do not stop to argue with them.'],
+    ],
+    steps: [
+      { type: 'lights', text: 'Light 5 lamp buoys in a line toward the Maw (stop at each, E)' },
+      {
+        type: 'talk', npc: 'keeper', text: 'Tell the Keeper the lane is lit',
+        lines: [
+          ['keeper', 'I can see them from the mast. Five little lights, all the way to the edge. I have not seen anything so pretty in twenty years.'],
+          ['keeper', 'Keep to the lane and the deep things will mostly leave you be. Mostly. I am a keeper, not a liar.'],
+        ],
+      },
+    ],
+    reward: { money: 50000, flag: 'lane' }, got: 'A lit lane to the Maw, and fewer things rising in the dark',
+  },
+  {
+    id: 'q47', ch: 7, side: true, title: 'Bones', giver: 'wren',
+    offer: [
+      ['wren', 'Sailors talk about bones in the Abyssal Maw. Ribs like ship timbers. A skull you could row through. A spine that runs for a mile.'],
+      ['wren', 'I want a sample from each. And there is a fish down there the old charts draw with a thousand lights: the Thousand-Lantern Angler. It rises in the Midnight Trench at night.'],
+      ['wren', 'If the bones are what I think they are, something that size has died down there before. Which means something that size has lived.'],
+    ],
+    steps: [
+      {
+        type: 'wrecks', wrecks: ['boneA', 'boneB', 'boneC'], label: 'Take a bone sample', got: 'Bone sample from', icon: 'flask', text: 'Take samples from 3 heaps of bones in the Abyssal Maw (stop at each, E)',
+        cards: {
+          boneA: 'The saw squeals on bone as hard as stone. Each rib is longer than your boat, and they curve up out of the water like a burned-out church.',
+          boneB: 'You take a sample from the skull. Inside one eye socket, wedged in the bone, something round and black catches your lamp.',
+          boneC: 'The spine runs off into the dark, vertebra after vertebra. The last one has been cracked clean through, as if by teeth.',
+        },
+      },
+      { type: 'catch', n: 1, fish: 'thousand_lantern_angler', where: 'boat', text: 'Catch a Thousand-Lantern Angler in the Midnight Trench, at night' },
+      {
+        type: 'talk', npc: 'wren', text: 'Bring the bone samples and the angler to Dr. Wren',
+        lines: [
+          ['wren', 'The same animal. All three. Or three of the same kind, which is worse.'],
+          ['wren', 'The spine was bitten through. Whatever did that is bigger still, and I would rather not meet it.'],
+          ['wren', 'This was in your sample bag, stuck to the skull: a black pearl, warm to the touch. Keep it. I do not want it on my desk at night.'],
+        ],
+      },
+    ],
+    reward: { money: 30000, relic: 'abyssal' }, got: 'Relic: Abyssal Pearl',
+  },
+  {
+    id: 'q48', ch: 7, title: 'Leviathan\'s Bane', giver: 'meg',
+    offer: [
+      ['meg', 'Silas says it wakes every hundred years. Brine has checked the old harbour books, and the hundred years are up.'],
+      ['meg', 'If something is coming for this town, it should meet the biggest ship I have ever built. Black iron, frost steel and a keel like a cathedral. Leviathan\'s Bane.'],
+      ['meg', 'Nobody could pay for her alone, so the town will chip in. Bring me the materials from every port we have, and Brine pays two fifths of the price.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'meg', item: 'timber', n: 40, text: 'Bring Meg 40 timber for the Bane\'s decks',
+        short: [['meg', 'Timber first, from Coral Quay. Forty loads.']],
+        part: [['meg', 'Stack it by the dry dock. More.']],
+        lines: [['meg', 'Decks. Now stone for ballast.']],
+      },
+      {
+        type: 'cargo', npc: 'meg', item: 'stone', n: 30, text: 'Bring Meg 30 stone for ballast',
+        short: [['meg', 'Stone for ballast. Marlow still has some of that fort.']],
+        part: [['meg', 'Heavier. She needs to sit deep.']],
+        lines: [['meg', 'Ballast. Now iron for the frames.']],
+      },
+      {
+        type: 'cargo', npc: 'meg', item: 'iron', n: 40, text: 'Bring Meg 40 iron for the frames',
+        short: [['meg', 'Iron, from Hattie. Forty loads, and tell her it is for something that matters.']],
+        part: [['meg', 'More iron. She is a big girl.']],
+        lines: [['meg', 'Frames. Last of all, frost steel for her bow.']],
+      },
+      {
+        type: 'cargo', npc: 'meg', item: 'froststeel', n: 10, text: 'Bring Meg 10 plates of frost steel for the bow',
+        short: [['meg', 'Frost steel, ten plates. Hattie forges it now that she knows how.']],
+        part: [['meg', 'Ten plates. A bow is no good with holes in it.']],
+        lines: [['meg', 'That is everything. Every port on the chart is in her now.']],
+        then: { card: 'The whole town turns out. Nell brings soup, Otis brings rivets, Molly brings a barrel and a lot of opinions. For a month the dry dock rings day and night.' },
+        lines2: [
+          ['meg', 'There she is. I am not crying, it is the welding.'],
+          ['brine', 'The town has voted, and for once nobody argued. We pay two fifths. The rest is yours to find.'],
+        ],
+      },
+    ],
+    reward: { money: 0, hull: 1, flag: 'baneShare' }, got: 'Leviathan\'s Bane can be built, and the town pays two fifths',
+  },
+  {
+    id: 'q49', ch: 7, title: 'The Howl', giver: 'brine',
+    offer: [
+      ['brine', 'Amos heard it on the radio last night, under the static. A long low note, like a horn a mile wide.'],
+      ['brine', 'It is waking. Silas is sure, and for once I believe a scientist.'],
+      ['brine', 'I cannot tell you what to do out there. Half the town wants it dead. Silas says it only wants to sleep, and that we woke it.'],
+      ['brine', 'Take the Marigold\'s bell down off the office and take it with you. Something answered her horn once. Perhaps it will listen to her bell.'],
+    ],
+    start: { cargo: { bell: 1 } },
+    steps: [
+      { type: 'howl', text: 'Sail to the Maw and face what wakes there', textFight: 'Harpoon the Maw Beneath (H) and haul it in three times' },
+      {
+        type: 'talk', npc: 'brine', text: 'Go home and tell Mayor Brine',
+        linesBy: {
+          slain: [
+            ['brine', 'We heard it from the harbour. A roar, then nothing, then the sea went flat as a plate.'],
+            ['brine', 'It is over, then. No more Howls. I keep waiting to feel glad about it, and mostly I feel tired. That is probably what glad feels like at my age.'],
+            ['brine', 'The Marigold\'s bell goes back up on the office. She came home in the end, and so did you.'],
+          ],
+          sleeps: [
+            ['brine', 'We heard the bell from the harbour, faint as anything. Then the sea went quiet, and stayed quiet.'],
+            ['brine', 'Asleep, then. For another hundred years, if Silas has his sums right. Long enough for all of us.'],
+            ['brine', 'I will write it in the harbour book: ring the bell, and let it sleep. Somebody will read it, next time.'],
+          ],
+        },
+        lines: [['brine', 'You are back. Good. Tell me everything, slowly.']],
+      },
+    ],
+    reward: { money: 100000, cargo: { bell: -1 } }, got: 'The Howl is over',
+  },
+  {
+    id: 'q50', ch: 7, title: 'Full Nets', giver: 'molly',
+    offer: [
+      ['molly', 'There you are! Everybody is here. Boats came in from Coral Quay, from Ironholm, from up in the ice. The Keeper came ashore for the first time in twenty years.'],
+      ['molly', 'And the fish are back. Nell had the harbour full of them this morning, right up to the steps.'],
+      ['molly', 'Tobias wants you on the old pier. Go on. He has been practising a speech, and if he has to wait any longer he will start it again.'],
+    ],
+    steps: [
+      {
+        type: 'talk', npc: 'tobias', text: 'Find Tobias on the old pier',
+        lines: [
+          ['tobias', 'You came in on the mail boat with nothing, and I lent you a stick with a string on it.'],
+          ['tobias', 'Look at it now. Lamps on the quay, ships on the slip, and fish under the pier where they belong.'],
+          ['tobias', 'I had a whole speech. I have forgotten it. Come and eat.'],
+        ],
+        then: { card: 'Tables down the whole length of the quay. Nell grills, Molly pours, Otis tells the same story four times. Pip runs off with a fish bigger than Pip. Out past the breakwater the lights of every boat on the coast bob in the dark, and nobody goes home until morning.', hours: 6 },
+        lines2: [
+          ['brine', 'To Saltwhistle, and to full nets.'],
+          ['meg', 'To full nets. And to whoever pays for my next ship.'],
+        ],
+      },
+    ],
+    reward: { money: 50000, stage: 5 }, got: 'Saltwhistle is a town of full nets again',
+    banner: ['THE END', 'Full Nets', 'The fish are back in Saltwhistle. The sea is yours.'],
+  },
 ];
 
 
 export const QUEST_BY_ID = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
 // When the written story runs out, everything is open and the sea is yours.
-export const STORY_END = 'The harbour is back on its feet. Fish, sell, and see how far out you dare to go.';
+export const STORY_END = 'The fish are back and the sea is yours. Fish, sell, build, and see what else is out there.';

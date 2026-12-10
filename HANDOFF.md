@@ -234,9 +234,25 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
   back once you are 320 m away. Fixed props may carry `keep` (a radius the random props keep clear of).
 - **Ice cargo melts** outside zone 7 (`MELT` per zone, slower in a colder hold, `HOLD_COLD`). Frost steel is
   for sale at Hattie's once `flags.iceplate` (CARGO `after`).
-- Not done: host-driven story in co-op (each player still has their own story).
-- Tests: the chapter 6 flow test lived in the thread (`/tmp/t6.js`, not kept). The chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
-  they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–4.
+- **Quests 44–50 (chapter 7, "The Maw", milestone 5 part 2):** Deep Lines (Hattie pours pressure glass,
+  `pay` + `give`; glow weed from three beds `weedA/B/C`, which only show while the quest wants them; the Abyss
+  Explorer can be built), The Last Lantern (find the lightship, 15 fish and 10 oil; `flags.lanternHaven` = the
+  Keeper patches hulls), Lights in the Dark (new step type `lights`: five lamp buoys at `LANE_SPOTS`, more
+  spawns while you work; `flags.lane` = fewer spawns in zones 8 and 9), Bones (side: `wrecks` step with its own
+  `label`/`got`/`icon` on three bone heaps, then a Thousand-Lantern Angler; relic Abyssal Pearl), Leviathan's
+  Bane (timber, stone, iron and frost steel to Meg; `flags.baneShare` = the town pays 40% of the Bane,
+  `shipPrice` in state.js), The Howl (new step type `howl` at the Maw: `dialogue.choose` offers fight or the
+  Marigold's bell; fighting spawns the Maw Beneath as a boss in `hunt.js` (`c.boss`, haul it in three times,
+  it is never added to the hold, the Bane gets +1.5 against it, a ram takes a fifth of the hull); sets
+  `flags.slain` or `flags.sleeps`, and Brine's lines follow it with `linesBy`), Full Nets (feast, town stage 5,
+  THE END banner; after it the whole first zone bites in the harbour).
+- **The Last Lantern** (`src/world/lightship.js`, Outpost, tab `lantern`): a red lightship moored to a rock
+  with a gangway; you walk on her deck. **The Maw** is a ring of black spires open toward the lane.
+- **Dialogue choices:** `dialogue.choose(who, text, options)` resolves with the index (keys 1–4 or a click).
+- **Town stage 5:** bunting, a bronze fisher statue by the plaza (`STATUE`), people cheering.
+- Not done: host-driven story in co-op (each player still has their own story), the maelstrom after quest 50.
+- Tests: the chapter 7 flow test lived in the thread (`/tmp/t7.js`, not kept). The chapter 6 flow test lived in the thread (`/tmp/t6.js`, not kept). The chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
+  they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–5.
 
 ## 5. What comes next
 
@@ -258,8 +274,7 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
 3. **Later milestones:**
    - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
    - **Milestone 4:** built (chapters 4 and 5, quests 23–36), see section 4.
-   - **Milestone 5:** chapter 6 built (quests 37–43, see section 4). Next: chapter 7 (the lightship, the
-     final fight, town stage 5).
+   - **Milestone 5:** built (chapters 6 and 7, quests 37–50, the ending and town stage 5, see section 4).
    - **After quest 50:** the maelstrom and an underwater map.
 4. **Owner decisions already made (plan section 9):**
    - Existing saves are wiped.

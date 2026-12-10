@@ -176,7 +176,8 @@ export class Fishing {
           audio.play('plop');
           this.spot = g.world.hotspotAt(this.bob.x, this.bob.z);
           const night = g.weather.night > 0.6 ? st.nightBonus : 1;
-          this.harbour = Math.hypot(this.bob.x, this.bob.z) < HARBOUR_R;
+          // after Full Nets (quest 50) the fish are back in the harbour: the whole of the first zone bites there
+          this.harbour = Math.hypot(this.bob.x, this.bob.z) < HARBOUR_R && !G.s.done.q50;
           const mult = st.bite * (this.spot ? 2.4 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1) / (this.harbour ? 1.35 : 1);
           this.wait = rand(4.5, 10.5) / mult;
           this.nibbles = Math.random() < 0.55 ? (Math.random() < 0.3 ? 2 : 1) : 0;
@@ -202,7 +203,7 @@ export class Fishing {
           g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7, 0.16);
         }
         if (this.t >= this.wait) {
-          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0), want: g.quests?.wantedFish });
+          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0), want: g.quests?.wantedFish });
           if (!sp) { this.wait = this.t + 4; break; }
           this.hook = { sp, kg: rollWeight(sp) };
           this.state = 'bite'; this.t = 0;

@@ -109,8 +109,10 @@ host leaves, the crew is dissolved and everybody carries on alone.
 - **Interface**: smooth type, its own line-icon set drawn in code, and a
   minimap and fishing meters that stay sharp on any screen.
 - **A story told in quests** (`src/data/story.js`, `src/game/quests.js`): the
-  first chapter, *Empty Nets*, is seven quests long. Talk to the townsfolk,
-  fish for supper from the pier, patch up a dinghy, and light every lamp in town.
+  fifty quests in seven chapters, from *Empty Nets* to *The Maw*. Talk to the
+  townsfolk, fish for supper from the pier, patch up a dinghy, light every lamp in
+  town, open ports across the sea, and in the end face what wakes in the Abyssal
+  Maw: fight it, or ring the old bell and let it sleep. After that the sea is yours.
   The harbour has only small, half-price fish left since the storm; the real
   fish (and the ones Nell and Amos ask for) are out past the pier head.
   A tracker and a marker on the minimap show where to go next.

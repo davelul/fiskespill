@@ -324,8 +324,8 @@ export class Panels {
 
   // ---- the small ports up north (world/outpost.js) -------------------------------------------------
   // Who is standing about on the quay, with a Talk button each.
-  _portPeople(body, op, idle) {
-    body.append(h('div', { class: 'sec' }, 'ON THE QUAY'));
+  _portPeople(body, op, idle, where = 'ON THE QUAY') {
+    body.append(h('div', { class: 'sec' }, where));
     for (const id of op.present()) {
       const d = NPCS[id], mk = this.g.quests.marker(id);
       body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('chat')),
@@ -355,6 +355,20 @@ export class Panels {
     body.append(h('div', { class: 'sec' }, 'ICE BY THE BLOCK'));
     body.append(h('div', { class: 'note' }, 'Ice keeps in the Frostfang Sea. Anywhere warmer it melts in the hold, faster the further south you go. A colder hold slows it down.'));
     this._cargoRows(body, 'frost', 'Dr. Frost', 60);
+  }
+
+  // ---- The Last Lantern: the Keeper's table on the lightship's deck (chapter 7) ----------------------
+  _lantern(body) {
+    const s = G.s, g = this.g, st = boatStats();
+    this._portPeople(body, g.lantern, 'Polishing the lantern glass. It does not need it.', 'ON DECK');
+    if (s.flags.lanternHaven && s.boat) {
+      const cost = repairCost();
+      body.append(h('div', { class: 'sec' }, 'HULL PATCHES'));
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('mallet')),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, `Hull ${Math.ceil(s.hp * st.hpMax)} / ${st.hpMax}`), h('div', { class: 'd' }, s.hp >= 0.999 ? 'Not a dent. The Keeper looks almost disappointed.' : 'The Keeper has a locker of patches and nothing else to do.')),
+        h('div', { class: 'right' }, s.hp >= 0.999 ? h('div', { class: 'lv' }, 'NO REPAIRS NEEDED') : this._btn(`Repair · ${fmtMoney(Math.min(cost, s.money))}`, () => { repair(); audio.play('repair'); this._refresh(); }, 'gold'))));
+    }
+    this._portFish(body, 'lantern', 'THE KEEPER BUYS FISH', (left) => `Nell's prices, from a tin under the lamp: ${left ? `she takes ${left} more today` : 'her larder is full for today. Come back tomorrow'}.`, 8);
   }
 
   // ---- Ironholm: Hattie's counter at the edge of the open blue ------------------------------------
@@ -445,7 +459,7 @@ export class Panels {
         h('div', { class: 'mid' },
           h('div', { class: 'lv' }, `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
           h('div', { class: 't' }, locked ? '???' : ship.name),
-          h('div', { class: 'd' }, locked ? 'The shipwright only shows this one to serious captains.' : ship.desc),
+          h('div', { class: 'd' }, locked ? 'The shipwright only shows this one to serious captains.' : ship.desc + (ship.id === 'bane' && s.flags.baneShare && !o.owned ? ' The town pays two fifths of her.' : '')),
           locked ? null : h('div', { class: 'specs' },
             h('span', {}, 'Hull ', h('b', {}, ship.hp)), h('span', {}, 'Waves ', h('b', {}, ship.wave.toFixed(2) + 'm')), h('span', {}, 'Speed ', h('b', {}, ship.speed.toFixed(1))),
             h('span', {}, 'Hold ', h('b', {}, ship.hold)), h('span', {}, 'Crew ', h('b', {}, ship.crew)), h('span', {}, 'Length ', h('b', {}, ship.L + 'm')))),

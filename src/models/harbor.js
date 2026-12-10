@@ -1124,6 +1124,25 @@ function fountain(b, ctx, x, z) {
   b.pop();
 }
 
+// The fisher on the plaza (town stage 5): bronze gone green, on a granite plinth, a great fish held over her head.
+const STATUE = { x: 1.7, z: 4.6 };
+function statue(b, x, z) {
+  const br = 0x5f8f7a, br2 = 0x4a7564, gr = 0x8a8a84;
+  b.push().move(x, QY, z).rotY(PI * 0.25);
+  b.with(SURF.MASON, () => { b.box(0, 0, 0, 1.5, 0.3, 1.5, gr); b.box(0, 0.3, 0, 1.2, 1.3, 1.2, shade(gr, 1.08)); b.box(0, 1.6, 0, 1.36, 0.14, 1.36, gr); });
+  b.box(0, 0.75, 0.61, 0.8, 0.28, 0.02, 0xc9a24a);                                   // a brass plate
+  const y = 1.74;
+  b.box(-0.17, y, 0, 0.22, 0.9, 0.26, br2); b.box(0.17, y, 0, 0.22, 0.9, 0.26, br2);   // legs, boots
+  b.box(0, y + 0.9, 0, 0.62, 0.86, 0.36, br);                                         // coat
+  b.box(0, y + 1.76, 0, 0.36, 0.36, 0.36, br);                                        // head
+  b.box(0, y + 2.1, 0, 0.58, 0.08, 0.58, br2); b.box(0, y + 2.18, -0.04, 0.38, 0.16, 0.38, br2); // sou'wester
+  for (const s of [-1, 1]) b.beam([s * 0.34, y + 1.62, 0], [s * 0.5, y + 2.6, 0.05], 0.09, br, 5);   // arms up
+  b.push().move(0, y + 2.78, 0.05).rotZ(0.12);
+  b.with(SURF.SCALE, () => fishShape(b, 1.9, br, 0.42, br2), 2.5);
+  b.pop();
+  b.pop();
+}
+
 function stall(b, x, z, ry, colA, colB, goods = 0) {
   b.push().move(x, QY, z).rotY(ry);
   for (const s of [-1, 1]) { b.box(s * 1.45, 0, 0.85, 0.1, 2.25, 0.1, C.woodA, { noBottom: true }); b.box(s * 1.45, 0, -0.85, 0.1, 2.75, 0.1, C.woodA, { noBottom: true }); }
@@ -1598,6 +1617,20 @@ export function buildHarbor() {
   dryDock(b4, ctx4); mole(b4, ctx4, makeRng(4404));
   const stage4 = b4.build(); stage4.visible = false; town.add(stage4);
   if (typeof document !== 'undefined') for (const sg of ctx4.signs) stage4.add(signMesh(sg));
+  // town stage 5, after the Howl (quest 50): bunting from lamp to lamp round the basin and over the plaza,
+  // and a bronze fisher on a plinth on the plaza, holding up a fish as big as she is
+  const b5 = new Builder(), ctx5 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] };
+  {
+    const along = (pts) => { for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], c = pts[i + 1]; if (Math.hypot(a.x - c.x, a.z - c.z) < 14) bunting(b5, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.5); } };
+    along(ctx.lamps.filter((p) => Math.abs(p.z - Q) < 3.5 && p.x > Q - 2 && p.x < 46).sort((a, c) => a.x - c.x));
+    along(ctx.lamps.filter((p) => Math.abs(p.x - Q) < 3.5 && p.z > Q - 2 && p.z < 60).sort((a, c) => a.z - c.z));
+    // over the plaza: from the fountain's top to the lamps round it
+    for (const p of ctx.lamps) if (Math.hypot(p.x - 7, p.z - 7) < 12) bunting(b5, [7, QY + 3.3, 7], [p.x, p.y - 0.36, p.z], 0.7);
+    statue(b5, STATUE.x, STATUE.z);
+  }
+  const stage5 = b5.build(); stage5.visible = false; town.add(stage5);
+  const statueCollider = { x: STATUE.x, z: STATUE.z, r: 1.1 };
+  let festOn = false;
   const dryColliders = [{ x: DRY.x0, z: DRY.z, r: 1.2 }, { x: DRY.x1, z: DRY.z, r: 1.2 }, { x: 44.0, z: 11.4, r: 1.0 }, { x: 56.6, z: 6.8, r: 1.3 }];
   const dryLights = [DRY.x0, DRY.x1].map((x) => ({ x, y: +(DRY.top + 0.5).toFixed(2), z: DRY.z + 0.7, color: 0xffd9a0, range: 12, power: 0.9 }));
   for (const p of ctx4.lamps) dryLights.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1 });
@@ -1796,6 +1829,13 @@ export function buildHarbor() {
   person(mk(O.deckhand, { coat: 0x2f6f8f, hatCol: 0xf2c230 }), { x: 67.6, y: QY, z: 6.4, face: 0.8, pose: 'haul', st: 3 });
   person(mk(O.engineer, { coat: 0x7a3a3a }), { x: 62.2, y: QY, z: 3.6, face: PI * 0.1, pose: 'idle', st: 3 });
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x34506b }), { x: 0, z: 0, st: 3, speed: 1.0, path: [[58.2, 10.5, 2], [62, 9.6, 1], [66.4, 8.2, 3], [62, 9.6, 0], [57.6, 11.2, 0], [56.3, 4.5, 2]] });
+  // the capital of the coast (stage 5): folk out on the plaza and the quays for the feast, waving
+  person(mk(O.cook, { coat: 0xd94a6a, hat: 'none', hair: 0x8a5a30 }), { x: 10.4, z: 3.6, face: -0.6, pose: 'idle', alt: 'cheer', st: 5 });
+  person(mk(O.deckhand, { coat: 0x3a8f5a }), { x: 3.4, z: 10.2, face: PI * 0.8, pose: 'cheer', st: 5 });
+  person(mk(O.merchant, { coat: 0x6a4a9a, hatCol: 0xf2c230 }), { x: 27.2, z: 12.4, face: PI, pose: 'idle', alt: 'cheer', st: 5 });
+  person(mk(O.angler, { coat: 0xe8a030 }), { x: 33.4, z: 12.6, face: PI, pose: 'cheer', st: 5 });
+  person(mk(O.player, { coat: 0x2f7fb8, hatCol: 0xf2c230 }), { x: 12.4, z: 22.4, face: HP, pose: 'cheer', s: 0.72, st: 5 });
+  person(mk(O.engineer, { coat: 0xb5443a, hat: 'bandana', hatCol: 0xf4efe2 }), { x: 12.2, z: 27.6, face: HP, pose: 'idle', alt: 'cheer', st: 5 });
   // a kid waving at boats, tavern regular, bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
@@ -1990,6 +2030,7 @@ export function buildHarbor() {
       dryOn = MOLE.on = stage4.visible = n >= 4; townRev++; setQuay(moleQuay, dryOn);
       for (const c of dryColliders) { const i = colliders.indexOf(c); if (dryOn && i < 0) colliders.push(c); else if (!dryOn && i >= 0) colliders.splice(i, 1); }
     }
+    if (festOn !== n >= 5) { festOn = stage5.visible = n >= 5; townRev++; const i = colliders.indexOf(statueCollider); if (festOn && i < 0) colliders.push(statueCollider); else if (!festOn && i >= 0) colliders.splice(i, 1); }
     if (ROW.on) for (const l of rowLights) lights.push(l);
     if (dryOn) for (const l of dryLights) lights.push(l);
     lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });

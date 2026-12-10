@@ -43,8 +43,9 @@ export class Dialogue {
     this.ctx = this.cv.getContext('2d');
     this.nameEl = h('div', { class: 'who' });
     this.textEl = h('div', { class: 'say' });
+    this.optsEl = h('div', { class: 'opts' });
     this.el = h('div', { id: 'dialogue', class: 'frame click hidden', onclick: () => this.advance() },
-      this.cv, h('div', { class: 'col' }, this.nameEl, this.textEl), h('div', { class: 'cont' }, h('kbd', {}, 'SPACE'), ' continue'));
+      this.cv, h('div', { class: 'col' }, this.nameEl, this.textEl, this.optsEl), h('div', { class: 'cont' }, h('kbd', {}, 'SPACE'), ' continue'));
     root().append(this.el);
     this.lines = null; this.i = 0; this.shown = 0; this.full = ''; this.tick = 0; this.who = null;
   }
@@ -75,16 +76,36 @@ export class Dialogue {
     this.g.town?.speaking(who === 'you' ? null : who);
   }
 
+  // One line with a choice under it; resolves with the index of the option picked (keys 1, 2, ... or a click).
+  choose(who, text, options) {
+    return new Promise((res) => {
+      this.say([[who, text]]);
+      this.opts = options; this.picked = res;
+      this.el.classList.add('choosing');
+      this.optsEl.replaceChildren(...options.map((o, i) => h('button', { class: 'btn', onclick: (e) => { e.stopPropagation(); this.pick(i); } }, h('kbd', {}, String(i + 1)), ' ', o)));
+      this.optsEl.classList.add('hidden');
+    });
+  }
+  pick(i) {
+    if (!this.opts || i < 0 || i >= this.opts.length || this.shown < this.full.length) return;
+    const res = this.picked;
+    this.opts = null; this.picked = null; this.el.classList.remove('choosing'); this.optsEl.replaceChildren();
+    audio.play('click', { volume: 0.6 });
+    this._close();
+    res(i);
+  }
+
   // Space / E / click: finish the line, or move on to the next.
   advance() {
     if (!this.lines) return;
-    if (this.shown < this.full.length) { this.shown = this.full.length; this.textEl.textContent = this.full; return; }
+    if (this.shown < this.full.length) { this.shown = this.full.length; this.textEl.textContent = this.full; if (this.opts) this.optsEl.classList.remove('hidden'); return; }
+    if (this.opts) return;                    // a choice waits for an answer
     this.i++;
     if (this.i < this.lines.length) { audio.play('click', { volume: 0.5 }); this._show(); return; }
     this._close();
   }
   // Esc: drop the rest of this conversation.
-  skip() { if (this.lines) this._close(); }
+  skip() { if (this.lines && !this.opts) this._close(); }
   _close() {
     const done = this.done;
     this.lines = null; this.done = null; this.who = null;
@@ -96,6 +117,7 @@ export class Dialogue {
   }
 
   update(dt) {
+    if (this.opts && this.shown >= this.full.length) this.optsEl.classList.remove('hidden');
     if (!this.lines || this.shown >= this.full.length) return;
     const before = Math.floor(this.shown);
     this.shown = Math.min(this.full.length, this.shown + dt * 48);

@@ -41,6 +41,13 @@ export const PLACES = {
   coreA: { x: -1900, z: 1500, name: 'the first core', kind: 'core' },
   coreB: { x: -700, z: 2350, name: 'the second core', kind: 'core' },
   coreC: { x: -1580, z: 2180, name: 'the old pack ice', kind: 'core' },
+  // chapter 7: the lightship anchored over the Midnight Trench (world/lightship.js), three heaps of old bones in
+  // the abyss where Dr. Wren wants samples (quest 47), and the Maw itself (quest 49)
+  lightship: { x: -1900, z: 2450, name: 'The Last Lantern', kind: 'port' },
+  boneA: { x: -2900, z: 2600, name: 'the rib field', kind: 'bones' },
+  boneB: { x: -2000, z: 3400, name: 'the great skull', kind: 'bones' },
+  boneC: { x: -3300, z: 1900, name: 'the spine', kind: 'bones' },
+  maw: { x: -2452, z: 3161, name: 'the Maw', kind: 'maw' },
 };
 // where Mayor Brine wants soundings taken (quest 15)
 export const SURVEY_SPOTS = {
@@ -62,7 +69,13 @@ export const SURVEY_SPOTS = {
   frostA: { x: -950, z: 2150, name: 'the eastern bergs' },
   frostB: { x: -1900, z: 1700, name: 'the western floes' },
   frostC: { x: -1300, z: 2050, name: 'the edge of the pack' },
+  // the glow weed Meg wants for the Abyss Explorer's lamps (quest 44): it shows while she wants it
+  weedA: { x: -1300, z: 2800, name: 'a glow weed bed', weed: true },
+  weedB: { x: -2500, z: 1900, name: 'a glow weed bed', weed: true },
+  weedC: { x: -750, z: 3060, name: 'a glow weed bed', weed: true },
 };
+// where the Keeper wants lamp buoys, a lit lane from the lightship toward the Maw (quest 46)
+export const LANE_SPOTS = [[-1992, 2568], [-2084, 2687], [-2176, 2805], [-2268, 2924], [-2360, 3042]];
 // where Amos wants his four buoys: round the Teeth, one on each side
 export const BUOY_SPOTS = [[-206, 130], [-184, 152], [-206, 174], [-228, 152]];
 
@@ -135,6 +148,30 @@ function towerMesh() {
   return { group, glass };
 }
 
+// A bed of glow weed in the trench: pale stalks with lit tips, nodding on the swell (quest 44).
+function glowWeed(rnd) {
+  const b = new Builder();
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * TAU, d = Math.sqrt(rnd()) * 7, x = Math.cos(a) * d, z = Math.sin(a) * d, hgt = 0.4 + rnd() * 0.9;
+    b.beam([x, -0.4, z], [x + (rnd() - 0.5) * 0.5, hgt, z + (rnd() - 0.5) * 0.5], 0.05, 0x1f4a4a, 4, 0.02);
+    b.layer('glow').sphere(x, hgt + 0.06, z, 0.1 + rnd() * 0.06, i % 3 ? 0x5affd9 : 0x9affa0, 4).layer('main');
+  }
+  const m = b.build({ castShadow: false });
+  m.userData.noWalkBlock = true;
+  return m;
+}
+// A lamp buoy of the lane to the Maw: a tall float with a caged yellow lamp (quest 46).
+function laneBuoy() {
+  const b = new Builder();
+  b.with(SURF.METAL, () => b.cyl(0, -0.6, 0, 0.8, 1.0, 1.1, 0xe8b830, 8), 0.7);
+  b.cyl(0, 0.5, 0, 0.85, 0.85, 0.14, 0x2a2e33, 8);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; b.beam([Math.cos(a) * 0.6, 0.6, Math.sin(a) * 0.6], [0, 2.8, 0], 0.05, 0x2a2e33, 4); }
+  b.cyl(0, 2.8, 0, 0.3, 0.3, 0.12, 0x2a2e33, 6);
+  b.layer('glow').box(0, 2.95, 0, 0.36, 0.45, 0.36, 0xffd98a).layer('main');
+  b.cyl(0, 3.4, 0, 0.32, 0.05, 0.22, 0x2a2e33, 6);
+  return { group: b.build(), r: 1.0, isle: null, float: 0.9, light: { y: 3.0, color: 0xffd98a, range: 16 } };
+}
+
 // The ice lantern (quest 41): an iron lantern on a post, frozen into an ice ridge, so boats can find Frostfang.
 function iceLanternMesh(rnd) {
   const b = new Builder();
@@ -159,6 +196,7 @@ export class Landmarks {
     this.g = game;
     this.props = [];          // prop records the world folds into its lists (x, z, r, isle, group, ...)
     this.buoys = [];          // laid buoys, by spot index
+    this.lane = [];           // the lamp buoys of the lane to the Maw, by spot index
     this.near = null;         // the spot close enough for E
     const zone2 = ZONES[1];
     const put = (def, x, z, extra = {}) => {
@@ -207,6 +245,20 @@ export class Landmarks {
         this.iceLamp = t; this.iceLampProp = { group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, isle: null, ph: 0, light: null };
         this.props.push(this.iceLampProp);
         pl.r = 5;
+      } else if (pl.kind === 'bones') {
+        const def = PROPS.bone(rnd); def.group.rotation.y = rnd() * TAU; def.group.scale.setScalar(1.6);
+        pl.prop = put(def, pl.x, pl.z, { place: id, r: def.r * 1.6, isleR: def.r * 1.9 });
+        pl.r = def.r * 1.6;
+      } else if (pl.kind === 'maw') {
+        // the jaws of the Maw: a ring of black spires, open on the side the lit lane comes in from (quest 49)
+        const L = LANE_SPOTS[LANE_SPOTS.length - 1], gap = Math.atan2(L[1] - pl.z, L[0] - pl.x), z9 = ZONES[8];
+        for (let i = 0; i < 11; i++) {
+          const a = gap + 0.62 + (i / 10) * (TAU - 1.24), d = 48 + (rnd() - 0.5) * 8;
+          const def = PROPS.spire(rnd, z9), k = 1.25 + rnd() * 0.4; def.group.scale.set(k, k * (0.8 + rnd() * 0.3), k);
+          put({ ...def, r: def.r * k, isleR: def.r * k * 1.2 }, pl.x + Math.cos(a) * d, pl.z + Math.sin(a) * d, { place: id });
+        }
+        this.props.push({ group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, keep: 70, isle: null, ph: 0 });   // nothing else grows in the middle
+        pl.r = 20;
       } else if (pl.kind === 'wreck') {
         const def = PROPS.wreck(rnd, ZONES[5]); def.group.rotation.y = rnd() * TAU;
         pl.prop = put(def, pl.x, pl.z, { place: id });
@@ -216,9 +268,10 @@ export class Landmarks {
         pl.r = 10;
       }
     }
-    // the torn nets (quest 23) and the kelp forests (quest 25)
-    this.nets = {};
+    // the torn nets (quest 23), the kelp forests (quest 25) and the glow weed beds (quest 44)
+    this.nets = {}; this.weeds = {};
     for (const [id, sp] of Object.entries(SURVEY_SPOTS)) {
+      if (sp.weed) { const m = glowWeed(makeRng(61 + Math.round(-sp.x))); m.position.set(sp.x, 0, sp.z); m.visible = false; game.scene.add(m); this.weeds[id] = m; }
       if (sp.net) { const m = tornNet(makeRng(31 + Math.round(sp.x))); m.position.set(sp.x, 0, sp.z); m.visible = false; game.scene.add(m); this.nets[id] = m; }
       if (sp.kelp) {
         const kr = makeRng(500 + Math.round(sp.x * 3 + sp.z));
@@ -250,6 +303,17 @@ export class Landmarks {
     });
     const q = G.s.quest;
     for (const id in this.nets) this.nets[id].visible = q?.id === 'q23' && q.step === 0 && !q.got[id];
+    for (const id in this.weeds) this.weeds[id].visible = q?.id === 'q44' && q.step === 1 && !q.got[id];
+    // the lamp buoys of the lane (quest 46), lit for good once laid
+    const lane = G.s.lane ?? {};
+    LANE_SPOTS.forEach(([x, z], i) => {
+      if (!lane[i] && this.lane[i]) { const b = this.lane[i]; disposeObject(b.group); this.props.splice(this.props.indexOf(b), 1); this.lane[i] = null; return; }
+      if (!lane[i] || this.lane[i]) return;
+      const def = laneBuoy();
+      this.lane[i] = { ...def, x, z, ph: i * 1.3 };
+      def.group.position.set(x, 0, z); this.g.scene.add(def.group);
+      this.props.push(this.lane[i]);
+    });
     const lit = !!G.s.flags?.outerLight;
     if (this.tower) { this.tower.glass.material = lit ? LIT_GLASS : DARK_GLASS; this.towerProp.light = lit ? { y: 10.6, color: 0xffd98a, range: 34 } : null; }
     const ice = !!G.s.flags?.iceLantern;
@@ -264,6 +328,7 @@ export class Landmarks {
 
   update(dt, t) {
     const g = this.g, ship = g.ship, sea = g.mode === 'sea' && !g.sinking;
+    if (g.quests && g.quests.rev !== this.rev) { this.rev = g.quests.rev; this.refresh(); }   // nets, weed beds and buoys follow the story
     const onIsle = g.mode === 'town' && !!g.town?.site;
     const list = (sea || onIsle) ? this.spots() : [];
     this.marks.forEach((m, i) => {

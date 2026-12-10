@@ -317,6 +317,10 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #dialogue.you .who { color: var(--sky); }
 #dialogue .say { font-size: 18.5px; line-height: 1.42; color: #f2f6fc; min-height: 52px; }
 #dialogue .cont { position: absolute; right: 16px; bottom: 7px; font-size: 12px; color: var(--dim); }
+#dialogue .opts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+#dialogue .opts.hidden { display: none; }
+#dialogue .opts .btn { font-size: 16px; }
+#dialogue.choosing .cont { display: none; }
 #hud .tool.hidden, #hud .stat.hidden { display: none !important; }
 
 /* The world map (M): a chart under fog */

@@ -4,7 +4,7 @@
 import { G, saveGame, CARGO, addCargo, fitEngine } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, PORTS, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
-import { PLACES, BUOY_SPOTS, SURVEY_SPOTS } from '../world/landmarks.js';
+import { PLACES, BUOY_SPOTS, SURVEY_SPOTS, LANE_SPOTS } from '../world/landmarks.js';
 import { ANIMAL_BY_ID } from '../data/animals.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
@@ -73,6 +73,7 @@ export class Quests {
     }
     const o = { title: q.title, text: st.text };
     if ((st.type === 'tow' && s.quest.got.towed) || (st.type === 'lifeboats' && this.g.rescue?.towing)) o.text = st.textTowed;
+    if (st.type === 'howl' && this.boss) { o.text = st.textFight; o.n = 3 - this.boss.boss; o.of = 3; }
     if (st.type === 'catch') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'deliver') { o.n = Math.min(this.have(st), st.n); o.of = st.n; }
     else if (st.type === 'fetch') {
@@ -90,6 +91,7 @@ export class Quests {
     else if (st.type === 'observe' && st.n) { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'survey') { o.n = st.points.filter((p) => s.quest.got[p]).length; o.of = st.points.length; }
     else if (st.type === 'cores') { o.n = st.cores.filter((p) => s.quest.got[p]).length; o.of = st.cores.length; }
+    else if (st.type === 'lights') { o.n = LANE_SPOTS.filter((_, k) => s.lane?.[k]).length; o.of = LANE_SPOTS.length; }
     else if (st.type === 'cargo') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'netn') { o.n = Math.floor(s.quest.n); o.of = st.n; }
     else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
@@ -116,7 +118,9 @@ export class Quests {
           G.s.money -= st.money; G.dirty = true; audio.play('buy');
           for (const [id, n] of Object.entries(st.give ?? {})) { addCargo(id, n); this.g.hud.toast(`${ico(CARGO[id].icon)} ${n > 1 ? n + ' ' : ''}${CARGO[id].name} stowed in your hold`, 5); }
         }
-        await D.say(st.lines);
+        // some lines depend on how an earlier step went (quest 49: did you fight it, or ring the bell?)
+        const by = st.linesBy && Object.keys(st.linesBy).find((f) => G.s.flags[f]);
+        await D.say(by ? st.linesBy[by] : st.lines);
         if (st.then) await this._card(st.then);
         if (st.lines2) await D.say(st.lines2);
         await this._advance(id);
@@ -301,7 +305,9 @@ export class Quests {
     }
     else if (st.type === 'buoys') BUOY_SPOTS.forEach(([x, z], i) => { if (!s.buoys[i]) out.push({ x, z, r: 7, label: 'Lay a marker buoy here', act: () => this._buoy(i) }); });
     else if (st.type === 'observe' && st.places) { for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
-    else if (st.type === 'wrecks') { for (const id of st.wrecks) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: (p.r ?? 6) + 12, label: 'Winch up what is down there', act: () => this._wreck(st, id) }); } }
+    else if (st.type === 'wrecks') { for (const id of st.wrecks) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: (p.r ?? 6) + 12, label: st.label ?? 'Winch up what is down there', act: () => this._wreck(st, id) }); } }
+    else if (st.type === 'lights') LANE_SPOTS.forEach(([x, z], i) => { if (!s.lane?.[i]) out.push({ x, z, r: 9, label: 'Drop a lamp buoy here and light it', act: () => this._lane(i) }); });
+    else if (st.type === 'howl' && !this.boss) { const p = PLACES.maw; out.push({ x: p.x, z: p.z, r: 62, label: 'Face what wakes in the Maw', act: () => this._howl(st) }); }
     else if (st.type === 'cores') { for (const id of st.cores) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
     else if (st.type === 'survey') { for (const id of st.points) if (!s.quest.got[id]) { const p = SURVEY_SPOTS[id]; out.push({ x: p.x, z: p.z, r: 16, auto: true, label: '', act: () => this._survey(st, id) }); } }
     else if (st.type === 'tow') {
@@ -348,6 +354,56 @@ export class Quests {
     this.g.hud.toast(`${ico('buoy')} Buoy laid: <b>${n} of ${BUOY_SPOTS.length}</b>`, 3);
     if (n >= BUOY_SPOTS.length) this._advance();
   }
+  // A lamp buoy of the lane to the Maw (quest 46). Lights draw things up out of the dark while you work.
+  _lane(i) {
+    const s = G.s, g = this.g;
+    if ((s.lane ??= {})[i]) return;
+    s.lane[i] = true; G.dirty = true; this.rev++;
+    audio.play('splash', { volume: 0.6 }); audio.play('equip', { delay: 0.25 }); audio.play('unlock', { delay: 0.5, volume: 0.3 });
+    g.landmarks.refresh();
+    const n = LANE_SPOTS.filter((_, k) => s.lane[k]).length;
+    g.hud.toast(`${ico('bulb')} Lamp buoy lit: <b>${n} of ${LANE_SPOTS.length}</b>`, 3);
+    if (n >= LANE_SPOTS.length) { this._advance(); return; }
+    if (g.mode === 'sea' && n % 2 === 1 && g.hunt.creatures.length < 2) g.hunt._spawn();   // something rises to look
+    saveGame();
+  }
+  // The Howl (quest 49): at the Maw the thing wakes, and you choose. Fight it, or ring the Marigold's bell.
+  async _howl(st) {
+    if (this.busy || this.boss) return;
+    const g = this.g, D = g.dialogue;
+    this.busy = true;
+    try {
+      audio.play('roar', { volume: 0.9, pitch: 0.5 }); g.ship.shake = 1.2;
+      await this._card({ card: 'The sea goes still. Then it boils. A hump of black rises out of the Maw, and keeps on rising, and an eye as big as your boat opens and looks at you.' });
+      const pick = await D.choose('you', 'The Marigold\'s bell is in the hold. The harpoon is on the bow.', ['Fight it', 'Ring the Marigold\'s bell']);
+      if (pick === 1) {
+        audio.play('bell', { volume: 0.8 }); audio.play('bell', { delay: 1.6, volume: 0.7 }); audio.play('bell', { delay: 3.2, volume: 0.6 });
+        await this._card({ card: 'You hang the bell from the boom and ring it, slow and even, the way it rang for boats coming home. The eye watches. The note goes down into the dark. Slowly the hump sinks, and the water closes over it like a door.' });
+        G.s.flags.sleeps = true;
+        await this._advance();
+        return;
+      }
+      this._wake();
+    } finally { this.busy = false; this.rev++; }
+  }
+  _wake() {
+    const g = this.g, c = g.hunt._spawn(FISH_BY_ID.the_maw_beneath);
+    if (!c) return;
+    c.boss = 3; c.lvl = 11.5; c.life = 1e9;
+    this.boss = c; this.rev++;
+    g.hud.showBanner('THE MAW BENEATH', 'It is awake', g.hunt.active ? 'Haul it in three times.' : 'H takes up the harpoon. Haul it in three times.', 5);
+  }
+  // A blow landed on the Maw Beneath (game/hunt.js): three and it is done.
+  bossHit(c) {
+    const g = this.g;
+    this.rev++;
+    if (c.boss > 0) { g.hud.toast(`${ico('harpoon')} The Maw Beneath tears free and dives, bleeding. <b>${3 - c.boss} of 3</b>`, 4); return; }
+    this.boss = null;
+    G.s.flags.slain = true; G.dirty = true;
+    g.hud.showBanner('', 'The Maw Beneath is dead', 'It sinks back into the dark, and the sea goes flat.', 5);
+    this._advance();
+  }
+
   // A wreck winched up (quest 35): what comes up, then the next.
   async _wreck(st, id) {
     if (this.busy || G.s.quest.got[id]) return;
@@ -357,7 +413,7 @@ export class Quests {
       await this._card({ card: st.cards[id] });
       G.s.quest.got[id] = true; this.rev++; G.dirty = true;
       const n = st.wrecks.filter((w) => G.s.quest.got[w]).length;
-      this.g.hud.toast(`${ico('anchor')} Winched up ${PLACES[id].name}: <b>${n} of ${st.wrecks.length}</b>`, 4);
+      this.g.hud.toast(`${ico(st.icon ?? 'anchor')} ${st.got ?? 'Winched up'} ${PLACES[id].name}: <b>${n} of ${st.wrecks.length}</b>`, 4);
       if (n >= st.wrecks.length) await this._advance();
       else saveGame();
     } finally { this.busy = false; }
@@ -416,6 +472,11 @@ export class Quests {
 
   update(dt = 0) {
     const st = this.step, g = this.g;
+    // the Maw Beneath slipped away (you ran, or sank): it waits for you at the Maw
+    if (this.boss && (st?.type !== 'howl' || !g.hunt.creatures.includes(this.boss))) {
+      this.boss = null; this.rev++;
+      if (st?.type === 'howl') g.hud.toast(`${ico('harpoon')} The Maw Beneath has gone back down. It is waiting at the Maw.`, 5);
+    }
     if (st?.type === 'reach' && g.mode === 'sea' && Math.hypot(g.ship.x, g.ship.z) > st.dist) this._advance();
     this._drill(st, dt);
   }

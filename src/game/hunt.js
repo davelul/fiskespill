@@ -105,6 +105,9 @@ export class Hunt {
       const want = g.quests?.wantedFish, wsp = want ? FISH_BY_ID[want] : null;
       const hunted = wsp && wsp.method === 'harpoon' && wsp.zone === zone.id && ship.stats.harpoon && !this.creatures.some((c) => c.sp.id === want);
       this.spawnT = hunted ? rand(15, 25) : rand(35, 70) * (zone.danger >= 5 ? 0.8 : 1);
+      // laying the Keeper's lamp buoys draws things up (quest 46); once the lane is lit, fewer rise in the deep
+      if (g.quests?.step?.type === 'lights' && zone.id >= 8) this.spawnT = rand(14, 24);
+      else if (G.s.flags.lane && zone.id >= 8) this.spawnT *= 1.8;
       if (!ship.frozen && distHome > 230 && this.creatures.length < cap && speciesIn(zone.id, 'harpoon').length) this._spawn(hunted && Math.random() < 0.75 ? wsp : undefined);
     }
     for (let i = this.creatures.length - 1; i >= 0; i--) this._creature(this.creatures[i], dt);
@@ -151,7 +154,7 @@ export class Hunt {
         c.wantDepth = 0.15;
         c.attackT -= dt;
         if (c.attackT <= 0 && d < c.radius + 14) { c.state = 'windup'; c.t = 0; audio.play('warning'); bus.emit('monsterCharge', c); }
-        if (c.attacks >= c.maxAttacks || c.hits >= 3) c.state = 'leave';
+        if ((c.attacks >= c.maxAttacks || c.hits >= 3) && !c.boss) c.state = 'leave';
         break;
       }
       case 'windup': {
@@ -167,7 +170,8 @@ export class Hunt {
         if (d < ship.B * 0.5 + c.len * 0.25 + 0.8) {
           // ram!
           const st = ship.stats;
-          const dmg = 11 * Math.pow(2.05, c.sp.zone - 3) * (1 + c.sp.rarity * 0.28) * (1 - st.guard);
+          // the Maw Beneath takes a fifth of any hull at a blow, so a good ship lives through a few
+          const dmg = c.boss ? st.hpMax * 0.2 * (1 - st.guard * 0.5) : 11 * Math.pow(2.05, c.sp.zone - 3) * (1 + c.sp.rarity * 0.28) * (1 - st.guard);
           ship.damage(dmg, 'monster');
           ship.vx += Math.sin(c.h) * 5 / (0.5 + ship.mass * 0.2); ship.vz += Math.cos(c.h) * 5 / (0.5 + ship.mass * 0.2);
           ship.vRoll += rand(-1, 1) * 2.5; ship.shake = 1.4;
@@ -180,7 +184,7 @@ export class Hunt {
       case 'retreat': {
         c.h += clamp(angDiff(c.h, toShip + Math.PI), -2.5 * dt, 2.5 * dt);
         speed = 9; c.wantDepth = 1;
-        if (c.t > 2.8) { c.state = c.attacks >= c.maxAttacks || c.hits >= 3 ? 'leave' : 'stalk'; c.attackT = rand(5, 9) - Math.min(3, c.sp.rarity * 0.5); c.orbit *= Math.random() < 0.4 ? -1 : 1; }
+        if (c.t > 2.8) { c.state = (c.attacks >= c.maxAttacks || c.hits >= 3) && !c.boss ? 'leave' : 'stalk'; c.attackT = rand(5, 9) - Math.min(3, c.sp.rarity * 0.5); c.orbit *= Math.random() < 0.4 ? -1 : 1; }
         break;
       }
       case 'leave': {
@@ -285,7 +289,8 @@ export class Hunt {
 
   _startFight(c) {
     const g = this.g, ship = g.ship, hp = ship.stats.harpoon;
-    const gap = c.lvl - hp.power;
+    // Leviathan's Bane was built for one fight
+    const gap = c.lvl - hp.power - (c.boss && G.s.ship === 'bane' ? 1.5 : 0);
     c.hits++;
     c.state = 'hooked';
     const d = Math.hypot(c.x - ship.x, c.z - ship.z);
@@ -322,7 +327,7 @@ export class Hunt {
       f.thrash = !f.thrash;
       f.phaseT = f.thrash ? rand(1.3, 2.4) + hard * 0.18 : rand(1.6, 2.6) - hard * 0.15;
       f.phaseT = Math.max(0.7, f.phaseT);
-      if (f.thrash) { audio.play('bigsplash', { volume: 0.7 }); if (c.hostile && f.dist < 14) { ship.damage(4 * Math.pow(2.05, c.sp.zone - 3) * (1 - ship.stats.guard), 'monster'); ship.shake = 0.7; } }
+      if (f.thrash) { audio.play('bigsplash', { volume: 0.7 }); if (c.hostile && f.dist < 14) { ship.damage(c.boss ? ship.stats.hpMax * 0.04 : 4 * Math.pow(2.05, c.sp.zone - 3) * (1 - ship.stats.guard), 'monster'); ship.shake = 0.7; } }
     }
     const pull = f.thrash ? 6.5 + hard * 0.8 : 2.2 + hard * 0.4;
     if (input.action) {
@@ -360,6 +365,16 @@ export class Hunt {
       G.s.seen[c.sp.id] = true;
       c.state = c.hostile ? 'stalk' : 'leave'; c.t = 0;
       end('It ran out all your rope and tore free.', 'escape');
+      return;
+    }
+    if (f.dist <= ship.B * 0.5 + c.len * 0.2 + 1.5 && c.boss) {
+      // the Maw Beneath is not hauled aboard: each time it comes in it takes a wound and dives, until the last
+      c.boss--; G.s.seen[c.sp.id] = true;
+      g.fx.splash(c.x, 0.5, c.z, 60, 8); audio.play('bigsplash'); audio.play('roar', { volume: 1, pitch: 0.45 });
+      end(null, null);
+      if (c.boss > 0) { c.state = 'retreat'; c.t = 0; c.attackT = 6; c.hits = 0; }
+      else this._remove(c);
+      g.quests.bossHit(c);
       return;
     }
     if (f.dist <= ship.B * 0.5 + c.len * 0.2 + 1.5) {

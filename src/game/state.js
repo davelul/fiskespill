@@ -37,6 +37,7 @@ export function newState() {
     rod: false,      // nothing to fish with until Tobias lends you his pole
     open: {},        // shop id -> true once its keeper is back in business
     stage: 0,        // how far Saltwhistle has recovered
+    lane: {},        // lamp buoys lit on the lane to the Maw (index in world/landmarks.js LANE_SPOTS -> true)
     buoys: {},       // marker buoys laid out at sea (index in world/landmarks.js BUOY_SPOTS -> true)
     animals: {},     // animal journal: id -> { n, day }
     relics: [],      // relics found, in the order found; the first `relicSlots` are carried
@@ -214,6 +215,9 @@ export const CARGO = {
   ice: { name: 'Ice', one: 'block of ice', icon: 'ice', price: 40, port: 'frost', melts: true },
   froststeel: { name: 'Frost steel', one: 'plate of frost steel', icon: 'ingot', price: 320, port: 'iron', after: 'iceplate' },
   letter: { name: 'Pip\'s letter', one: 'letter', icon: 'letter', price: 0 },
+  // chapter 7: Hattie's pressure glass for the Abyss Explorer (quest 44); the Marigold's bell, taken out to the Maw (quest 49)
+  glass: { name: 'Pressure glass', one: 'pane of pressure glass', icon: 'glass', price: 0 },
+  bell: { name: 'The Marigold\'s bell', one: 'bell', icon: 'bell', price: 0 },
 };
 export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n) => a + n, 0);
 // Fish caught from the shore go in the basket you carry (h.bk). It is small and has nothing to do
@@ -351,9 +355,11 @@ export function buyUpgrade(id) {
   return true;
 }
 export const tradeIn = (ship) => Math.round(ship.price * 0.3);
+// The town pays two fifths of Leviathan's Bane once it has brought Meg the materials (quest 48).
+export const shipPrice = (ship) => ship.id === 'bane' && G.s.flags.baneShare ? Math.round(ship.price * 0.6) : ship.price;
 export function shipOffer(ship) {
   const cur = SHIP_BY_ID[G.s.ship];
-  const cost = Math.max(0, ship.price - tradeIn(cur));
+  const cost = Math.max(0, shipPrice(ship) - tradeIn(cur));
   return { ship, cost, owned: cur.id === ship.id, lower: ship.tier < cur.tier, next: ship.tier === cur.tier + 1, afford: G.s.money >= cost };
 }
 export function buyShip(id) {

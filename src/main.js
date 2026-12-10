@@ -16,6 +16,7 @@ import { Observe } from './game/observe.js';
 import { Ports } from './world/ports.js';
 import { Ironholm } from './world/ironholm.js';
 import { FrostfangStation } from './world/frostfang.js';
+import { Lightship } from './world/lightship.js';
 import { PackIce } from './world/ice.js';
 import { Rescue } from './world/rescue.js';
 import { WorldMap } from './ui/worldmap.js';
@@ -66,7 +67,8 @@ class Game {
     this.ports = new Ports(this);
     this.iron = new Ironholm(this);
     this.frost = new FrostfangStation(this);
-    this.outposts = [this.frost];                                     // the small ports up north (world/outpost.js)
+    this.lantern = new Lightship(this);
+    this.outposts = [this.frost, this.lantern];                                     // the small ports up north (world/outpost.js)
     this.portBy = { coralQuay: this.ports, ironholm: this.iron };   // the ports at sea, by their place on the map
     for (const o of this.outposts) this.portBy[o.place] = o;
     this.ice = new PackIce(this);
@@ -414,6 +416,7 @@ class Game {
       if (this.dialogue.open) {     // a conversation takes every key
         if (code === 'Escape') this.dialogue.skip();
         else if (code === 'Space' || code === 'KeyE' || code === 'Enter' || code === 'Mouse') this.dialogue.advance();
+        else if (/^Digit[1-4]$/.test(code)) this.dialogue.pick(+code.slice(5) - 1);
         this._eat();
         continue;
       }
