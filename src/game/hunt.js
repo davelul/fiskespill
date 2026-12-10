@@ -61,7 +61,10 @@ export class Hunt {
   // ------------------------------------------------------------------ spawning
   _spawn(spForce) {
     const g = this.g, ship = g.ship, zone = g.world.info.zone;
-    const sp = spForce ?? rollSpecies({ zone: zone.id, method: 'harpoon', hour: G.s.time, weather: g.weather.type, luck: ship.stats.luck * 0.6 });
+    // Until Nell finds the torn nets (quest 23), the sharks that ram boats keep to the open blue, as she says
+    // they always did. Chapter 3 sends you out to the reef long before anyone hands you a harpoon.
+    const tame = !G.s.done.q23 && zone.id < 5;
+    const sp = spForce ?? rollSpecies({ zone: zone.id, method: 'harpoon', hour: G.s.time, weather: g.weather.type, luck: ship.stats.luck * 0.6, tame });
     if (!sp) return null;
     const kg = rollWeight(sp);
     const len = clamp(fishLength(sp, kg), 1.6, 34);

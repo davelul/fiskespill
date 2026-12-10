@@ -182,7 +182,7 @@ export function rollSpecies(o, rnd = Math.random) {
   let zone = o.zone;
   // Now and then something from the neighbouring inner zone wanders out.
   if (zone > 1 && rnd() < 0.12) zone -= 1;
-  let pool = speciesIn(zone, o.method).filter((f) => hourMatches(f.when, o.hour) && weatherMatches(f.weather, o.weather) && f.rarity <= (o.maxRarity ?? 5));
+  let pool = speciesIn(zone, o.method).filter((f) => hourMatches(f.when, o.hour) && weatherMatches(f.weather, o.weather) && f.rarity <= (o.maxRarity ?? 5) && !(o.tame && f.hostile));
   // with a rod in home waters: the harbour has only its own small fish left, and they are not found outside
   if (o.harbour != null && zone === 1 && o.method === 'rod') pool = pool.filter((f) => harbourFish(f.id) === o.harbour);
   if (!pool.length) return null;
