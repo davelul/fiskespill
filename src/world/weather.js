@@ -112,11 +112,16 @@ export class Weather {
     const dawn = Math.max(0, 1 - Math.abs(hour - 6.5) / 1.4);
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.35) / 1.5);
     this.lowSun = Math.max(dawn, dusk);
-    if (isNight) this.sunDir.set(0.35, 0.85, -0.25).normalize();
-    else {
-      const ang = ((hour - 5.4) / 14.6) * Math.PI;
-      this.sunDir.set(-Math.cos(ang) * 0.78, Math.max(0.24, Math.sin(ang)) + 0.1, 0.38).normalize();
-    }
+    // Smoothly blend between day sun arc and night moon position across dawn/dusk twilight so shading never flips abruptly
+    const dayAng = clamp((hour - 5.4) / 14.6, 0, 1) * Math.PI;
+    const dx = -Math.cos(dayAng) * 0.78, dy = Math.max(0.24, Math.sin(dayAng)) + 0.1, dz = 0.38;
+    const dl = Math.hypot(dx, dy, dz);
+    const nx = 0.35, ny = 0.85, nz = -0.25, nl = Math.hypot(nx, ny, nz);
+    const dawnBlend = clamp((hour - 5.05) / 0.7, 0, 1);
+    const duskBlend = clamp((20.35 - hour) / 0.7, 0, 1);
+    const dayW = hour < 12 ? dawnBlend : duskBlend;
+    const sw = dayW * dayW * (3 - 2 * dayW);
+    this.sunDir.set(lerp(nx / nl, dx / dl, sw), lerp(ny / nl, dy / dl, sw), lerp(nz / nl, dz / dl, sw)).normalize();
 
     // --- lightning ---
     this.flash = Math.max(0, this.flash - dt * 3.2);

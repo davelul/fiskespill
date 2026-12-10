@@ -116,6 +116,7 @@ export class Ports {
     settle(prop, birds); prop.fauna = 'flamingo';
     this.props.push(prop);
     for (let z = JETTY.z0 + 2; z <= JETTY.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + z, r: 1.6, isle: null, ph: 0 });
+    this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, r: 0, box: { x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, hx: JETTY.hw, hz: (JETTY.z1 - JETTY.z0) / 2 }, isle: null, ph: 0 });
     p.r = R;
     // the lamps on the quay join the world's night lights
     for (const l of isl.lamps) this.props.push({ group: new THREE.Group(), x: l.x + p.x, z: l.z + p.z, r: 0, isle: null, ph: 0, light: { y: l.y, color: 0xffc27a, range: 9 } });

@@ -19,6 +19,7 @@ export class World {
     this.chunks = new Map();
     this.depleted = new Map(); // hotspot key -> catches left
     this.colliders = [];
+    this.boxes = [];
     this.isles = [];
     this.lights = [];
     this.hotspots = [];
@@ -114,13 +115,14 @@ export class World {
     this.tick -= dt;
     if (this.tick <= 0) {
       this.tick = 0.5;
-      const col = this.colliders, isl = [], lights = [], hs = [], fl = [], dr = [];
-      col.length = 0;
+      const col = this.colliders, boxes = this.boxes, isl = [], lights = [], hs = [], fl = [], dr = [];
+      col.length = 0; boxes.length = 0;
       for (const c of this.harbor.colliders) col.push(c);
       for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
       for (const ch of [{ props: this.fixed, hotspots: [] }, ...this.chunks.values()]) {
         for (const p of ch.props) {
           if (p.r > 0) col.push(p);
+          if (p.box) boxes.push(p.box);
           if (p.drag > 0) dr.push(p);
           if (p.isle != null) isl.push({ x: p.x, z: p.z, r: p.isleR ?? p.r * 1.15, beach: p.isle, d: Math.hypot(p.x - bx, p.z - bz) - p.r });
           if (p.light) lights.push({ x: p.x, y: p.light.y, z: p.z, color: p.light.color, range: p.light.range });
@@ -231,7 +233,7 @@ export class World {
     for (const s of this.shadows) if (!s.target && Math.hypot(s.x - x, s.z - z) < r) { s.h = Math.atan2(s.x - x, s.z - z); s.sp0 = 4; s.t = 2; s.turn = 0; }
   }
 
-  // Circle vs world. Returns the deepest penetration or null.
+  // Circle vs world (circles + exact AABB pier/quay/stage boxes). Returns the deepest penetration or null.
   collide(x, z, r) {
     let best = null;
     for (const list of [this.colliders, this.extra]) {
@@ -241,6 +243,36 @@ export class World {
         if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: dx / (d || 1), nz: dz / (d || 1), c };
       }
     }
+    const testBox = (b) => {
+      const dx = x - b.x, dz = z - b.z;
+      const cx = clamp(dx, -b.hx, b.hx), cz = clamp(dz, -b.hz, b.hz);
+      const rx = dx - cx, rz = dz - cz;
+      const d = Math.hypot(rx, rz);
+      let pen, nx, nz;
+      if (d > 1e-6) {
+        pen = r - d;
+        if (pen <= 0) return;
+        nx = rx / d; nz = rz / d;
+      } else {
+        // Center is inside box: push out along the shallowest face
+        const ox = b.hx - Math.abs(dx), oz = b.hz - Math.abs(dz);
+        if (ox < oz) { pen = ox + r; nx = dx >= 0 ? 1 : -1; nz = 0; }
+        else { pen = oz + r; nx = 0; nz = dz >= 0 ? 1 : -1; }
+      }
+      if (!best || pen > best.pen) best = { pen, nx, nz, c: b };
+    };
+    const h = this.harbor;
+    if (h && Math.abs(x) < 90 && Math.abs(z) < 90) {
+      if (h.quays) for (const q of h.quays) testBox(q);
+      if (h.row?.on) testBox({ x: (h.row.x0 + h.row.x1) / 2, z: (h.row.z0 + h.row.z1) / 2, hx: (h.row.x1 - h.row.x0) / 2, hz: (h.row.z1 - h.row.z0) / 2 });
+      const st = h.stage;
+      if (st && st.w >= 1.3) {
+        // Floating landing pontoon + gangway bracket beside the berth
+        testBox({ x: st.x + st.w / 2 - 0.15, z: st.z, hx: st.w / 2 + 0.15, hz: 4.5, soft: true });
+        testBox({ x: st.x + 0.5, z: st.z - 6.1, hx: 0.65, hz: 2.1, soft: true });
+      }
+    }
+    if (this.boxes) for (const b of this.boxes) testBox(b);
     return best;
   }
 

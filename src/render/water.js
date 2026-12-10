@@ -238,9 +238,9 @@ vec3 gNoiseD(vec2 p) {
   return vec3(val, grad);
 }
 
-// Multi-octave rotated wind-advected capillary wave slope in wind-frame (pw).
-// Smooth zoom-aware LOD via uPix prevents shimmering when zoomed out while staying razor-sharp up close.
-vec2 waterCapGrad(vec2 pw, float t, float pix, float storm) {
+// Multi-octave fixed-world capillary wave slope advected smoothly by integrated wind drift (uDrift).
+// Because coordinates stay in fixed world space (never rotated by windDir), wind shifts curve drift without spinning the sea.
+vec2 waterCapGrad(vec2 wp, vec2 drift, float t, float pix, float storm) {
   const mat2 R1  = mat2(0.8192, -0.5736,  0.5736, 0.8192); // +35 deg
   const mat2 R1T = mat2(0.8192,  0.5736, -0.5736, 0.8192);
   const mat2 R2  = mat2(0.6691,  0.7431, -0.7431, 0.6691); // -48 deg
@@ -249,26 +249,26 @@ vec2 waterCapGrad(vec2 pw, float t, float pix, float storm) {
   const mat2 R3T = mat2(0.3256,  0.9455, -0.9455, 0.3256);
   vec2 g = vec2(0.0);
   // Octave 1: broad gentle wind undulation
-  vec3 n1 = gNoiseD(vec2(pw.x * 0.19 - t * 0.28, pw.y * 0.27));
-  g += n1.yz * vec2(0.19, 0.27) * 0.22;
+  vec3 n1 = gNoiseD(wp * 0.22 - drift * 0.26 + vec2(0.0, t * 0.05));
+  g += n1.yz * (0.22 * 0.22);
   // Octave 2: delicate crossing wavelets (stays clean even zoomed out)
   float lod2 = 1.0 - smoothstep(0.24, 0.68, pix);
   if (lod2 > 0.01) {
-    vec2 p2 = R1 * (pw * 0.47) + vec2(-t * 0.34, t * 0.16) + 13.7;
+    vec2 p2 = R1 * (wp * 0.47 - drift * 0.34) + vec2(0.0, t * 0.14) + 13.7;
     vec3 n2 = gNoiseD(p2);
     g += (R1T * n2.yz) * (0.47 * 0.14 * lod2);
   }
   // Octave 3: fine tactile surface ripples
   float lod3 = 1.0 - smoothstep(0.08, 0.28, pix);
   if (lod3 > 0.01) {
-    vec2 p3 = R2 * (pw * 1.18) + vec2(t * 0.48, -t * 0.25) + 29.3;
+    vec2 p3 = R2 * (wp * 1.18 - drift * 0.46) + vec2(0.0, -t * 0.22) + 29.3;
     vec3 n3 = gNoiseD(p3);
     g += (R2T * n3.yz) * (1.18 * 0.072 * lod3);
   }
   // Octave 4: crisp close-up micro-texture
   float lod4 = 1.0 - smoothstep(0.025, 0.12, pix);
   if (lod4 > 0.01) {
-    vec2 p4 = R3 * (pw * 2.55) + vec2(-t * 0.68, -t * 0.36) + 51.1;
+    vec2 p4 = R3 * (wp * 2.55 - drift * 0.64) + vec2(0.0, -t * 0.30) + 51.1;
     vec3 n4 = gNoiseD(p4);
     g += (R3T * n4.yz) * (2.55 * 0.028 * lod4);
   }
@@ -362,9 +362,9 @@ void main() {
   vec3 N = normalize(cross(tz, tx));
   float fold = 1.0 - (tx.x * tz.z - tx.z * tz.x);                    // 0 on open water, towards 1 where a crest is drawn thin
   float hS = P.y / max(uHrms, 0.02);                                 // height, in the sea's own measure: troughs -, crests +
-  // The light that models the waves comes from the sun's side, turned part of the way to lie across the crests,
-  // so every ridge has a lit slope and a shaded slope at any hour.
-  vec2 L = normalize(normalize(uSunDir.xz + vec2(1e-4)) * 0.6 - uWind);
+  // The light that models the waves comes from the sun/moon side (HD stays decoupled from rotating windDir so wave shading never turns with the wind).
+  vec2 Lsun = normalize(uSunDir.xz + vec2(1e-4));
+  vec2 L = sPaint > 0.5 ? Lsun : normalize(Lsun * 0.6 - uWind);
   float fS = clamp(dot(N.xz / max(N.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);   // lean to the light, in the sea's own measure
 
   // --- one calm colour; a shade brighter on the slope facing the light, a shade darker on the slope behind ---
@@ -495,24 +495,23 @@ void main() {
 
     // Calm harbour water stays glassy for crisp reflections; open sea modulates texture gently across wind-gust patches
     float windCalm = mix(0.52, mix(0.76, 1.24, windGust), open);
-    vec2 capWind = waterCapGrad(pw, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6);
-    vec2 capWorld = vec2(capWind.x * wd.x - capWind.y * wd.y, capWind.x * wd.y + capWind.y * wd.x);
+    vec2 capWorld = waterCapGrad(wp, uDrift, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6);
     vec2 totGrad = capWorld + simGrad + swimGrad;
     Nhi = normalize(N + vec3(-totGrad.x, 0.0, -totGrad.y));
     Nmac = normalize(N + vec3(-(capWorld.x * 0.32 + simGrad.x * 0.72 + swimGrad.x * 0.55), 0.0, -(capWorld.y * 0.32 + simGrad.y * 0.72 + swimGrad.y * 0.55)));
     Nd = Nhi;
 
-    // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (no scattered fair-weather confetti!)
+    // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (fixed world coordinates advected by uDrift)
     float crestBreak = smoothstep(mix(0.31, 0.20, storm), mix(0.52, 0.38, storm), fold) * smoothstep(0.28, 1.28, hS);
-    float capNoise = gNoiseD(vec2(pw.x * 0.24 - uTime * 0.04, pw.y * 0.48) + 4.1).x * 0.5 + 0.5;
+    float capNoise = gNoiseD(wp * 0.32 - uDrift * 0.05 + 4.1).x * 0.5 + 0.5;
     float capMask = crestBreak * smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capNoise + storm * 0.22);
     if (capMask > 0.01) {
-      cap = capMask * webFoam(pw * 1.15 + vec2(uTime * 0.08, 0.0), uTime * 0.45, 0.45 + 0.45 * capMask);
+      cap = capMask * webFoam(wp * 1.15 - uDrift * 0.08, uTime * 0.45, 0.45 + 0.45 * capMask);
     }
-    // Stormy wind-driven foam wisps (Langmuir spindrift streaks stretched downwind)
+    // Stormy wind-driven foam wisps (advected smoothly by uDrift without coordinate-plane rotation)
     if (storm > 0.22 && open > 0.5) {
-      float streakA = gNoiseD(vec2(pw.x * 0.065 - uTime * 0.05, pw.y * 0.52)).x * 0.5 + 0.5;
-      float streakB = gNoiseD(vec2(pw.x * 0.18 - uTime * 0.11, pw.y * 1.15) + 9.2).x * 0.5 + 0.5;
+      float streakA = gNoiseD(wp * 0.18 - uDrift * 0.06).x * 0.5 + 0.5;
+      float streakB = gNoiseD(wp * 0.46 - uDrift * 0.12 + 9.2).x * 0.5 + 0.5;
       windWisp = smoothstep(0.72, 0.91, streakA * 0.62 + streakB * 0.38) * smoothstep(0.22, 0.85, storm) * (0.35 + 0.65 * smoothstep(-0.2, 1.0, hS));
     }
   } else if (sAny > 0.5) {

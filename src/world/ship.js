@@ -26,7 +26,7 @@ export class PlayerShip {
     scene.add(this.group);
     this.x = 0; this.z = 0; this.heading = 0; this.y = 0;
     this.speed = 0; this.vx = 0; this.vz = 0; // forward speed + drift velocity
-    this.throttle = 0; this.rudder = 0;
+    this.throttle = 0; this.lever = 0; this._detentT = 0; this.rudder = 0;
     this.pitch = 0; this.roll = 0; this.vy = 0; this.vPitch = 0; this.vRoll = 0;
     this.rough = 0; // sea state / wave rating
     this.slamCd = 0; this.hitCd = 0; this.wakeT = 0; this.smokeT = 0; this.creakT = 3; this.stepT = 0;
@@ -72,17 +72,20 @@ export class PlayerShip {
       ch.group.rotation.y = spot.face;
       this.group.add(ch.group);
       const c = { ch, role: m.role, spot, pose: 'idle' };
-      if (m.role === 'angler') { c.rod = buildRod(Math.max(0, G.s.up.rod - 1)); c.rod.rotation.x = Math.PI / 2 - 0.15; ch.hand.add(c.rod); c.pose = 'fish'; this._anglerLine(); }
+      if (m.role === 'angler') { c.rod = buildRod(Math.max(0, G.s.up.rod - 1)); c.rod.rotation.x = Math.PI / 2 - 0.15; c.rod.visible = false; ch.hand.add(c.rod); c.pose = 'sit'; this._anglerLine(); }
       return c;
     });
+    if (this.af?.fish) disposeObject(this.af.fish);
+    this.af = null;
   }
 
   get deck() { return this.model.deck; }
   get lay() { return this.model.lay; }
   get fwd() { return _fw.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
+  get hasEngine() { return (this.stats?.engineType ?? 0) > 0; }
 
   place(x, z, heading) {
-    this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.vx = this.vz = 0; this.throttle = 0; this.rudder = 0;
+    this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.vx = this.vz = 0; this.throttle = 0; this.lever = 0; this._detentT = 0; this.rudder = 0;
     this.y = this.sea.height(x, z);
     this._apply();
   }
@@ -142,19 +145,61 @@ export class PlayerShip {
   update(dt, input, weather, t) {
     const st = this.stats, sea = this.sea;
     const ctrl = !this.frozen && !this.auto && this.pl.mode === 'helm' && !input.locked;
+    const engine = this.hasEngine;
     // --- controls ---
-    const thr = ctrl ? (input.up ? 1 : 0) - (input.down ? 0.45 : 0) : 0;
+    let thr = 0;
+    if (engine) {
+      if (this.frozen) { this.lever = 0; this._detentT = 0; }
+      else if (ctrl) {
+        const up = !!input.up, dn = !!input.down;
+        const rate = 0.85;
+        if (up && !dn) {
+          if (this.lever < 0) {
+            const next = this.lever + rate * dt;
+            if (next >= 0) { this.lever = 0; this._detentT = 0.28; audio.play('click', { volume: 0.22, pitch: 0.9 }); }
+            else this.lever = next;
+          } else if (this._detentT > 0) {
+            this._detentT = Math.max(0, this._detentT - dt);
+          } else {
+            const prev = this.lever;
+            this.lever = Math.min(1, this.lever + rate * dt);
+            if (prev < 1 && this.lever >= 1) audio.play('click', { volume: 0.2, pitch: 1.2 });
+          }
+        } else if (dn && !up) {
+          if (this.lever > 0) {
+            const next = this.lever - rate * dt;
+            if (next <= 0) { this.lever = 0; this._detentT = 0.28; audio.play('click', { volume: 0.22, pitch: 0.9 }); }
+            else this.lever = next;
+          } else if (this._detentT > 0) {
+            this._detentT = Math.max(0, this._detentT - dt);
+          } else {
+            const prev = this.lever;
+            this.lever = Math.max(-0.45, this.lever - rate * dt);
+            if (prev > -0.45 && this.lever <= -0.45) audio.play('click', { volume: 0.2, pitch: 0.72 });
+          }
+        } else {
+          this._detentT = 0;
+          if (Math.abs(this.lever) < 0.03) this.lever = 0;
+        }
+      } else {
+        this._detentT = 0;
+      }
+      thr = this.frozen ? 0 : this.lever;
+    } else {
+      this.lever = 0;
+      thr = ctrl ? (input.up ? 1 : 0) - (input.down ? 0.45 : 0) : 0;
+    }
     const rud = ctrl ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
     if (this.auto) this._autoStep(dt);
     else {
-    this.throttle = damp(this.throttle, thr, 2.2, dt);
+    this.throttle = damp(this.throttle, thr, engine ? 2.8 : 2.2, dt);
     this.rudder = damp(this.rudder, rud, 4, dt);
     let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
     if (this.kelpDrag) maxSpeed *= 0.8;
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));
     const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);
-    this.heading += this.rudder * st.turn * steer * dt * (thr !== 0 || Math.abs(this.speed) > 0.5 ? 1 : 0.5);
+    this.heading += this.rudder * st.turn * steer * dt * (rud !== 0 && (thr !== 0 || Math.abs(this.speed) > 0.5) ? 1 : 0.5);
     }
 
     // --- waves ---
@@ -186,11 +231,15 @@ export class PlayerShip {
     const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
     this.swayX = damp(this.swayX || 0, dr_.x * carry, track * 0.85, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, track * 0.85, dt);
 
-    // waves shove the hull around; wind nudges it
+    // waves shove the hull around; wind nudges it (suppressed while moored/frozen ashore)
     const push = 9.81 * 0.22 / (0.5 + this.mass * 0.5);
-    this.vx += (-c.sx * push) * dt; this.vz += (-c.sz * push) * dt;
     const wd = weather.wind * 0.35 / (0.6 + this.mass * 0.3);
-    if (!this.frozen) { this.vx += Math.sin(weather.windDir) * wd * dt; this.vz += Math.cos(weather.windDir) * wd * dt; }
+    if (!this.frozen) {
+      this.vx += (-c.sx * push + Math.sin(weather.windDir) * wd) * dt;
+      this.vz += (-c.sz * push + Math.cos(weather.windDir) * wd) * dt;
+    } else {
+      this.vx = 0; this.vz = 0;
+    }
     const dr = Math.exp(-dt * (this.anchored ? 3 : 1.1));
     this.vx *= dr; this.vz *= dr;
 
@@ -235,35 +284,58 @@ export class PlayerShip {
       if (st.repair > 0 && G.s.hp < 1 && this.rough < 1) G.s.hp = Math.min(1, G.s.hp + st.repair * dt);
     }
 
-    // --- integrate + collide ---
+    // --- integrate + collide (5 tapered hull stations, 2 passes, plus sway guard against piers) ---
+    const stations = [
+      [this.L * 0.43, this.B * 0.34 + 0.08],
+      [this.L * 0.22, this.B * 0.47 + 0.08],
+      [0, this.B * 0.5 + 0.08],
+      [-this.L * 0.22, this.B * 0.48 + 0.08],
+      [-this.L * 0.43, this.B * 0.38 + 0.08],
+    ];
     let nx = this.x + (fx_ * this.speed + this.vx) * dt, nz = this.z + (fz_ * this.speed + this.vz) * dt;
     if (this.auto) { nx = this.x; nz = this.z; this.vx = this.vz = 0; }
     else if (!this.frozen) {
-      const r = this.B * 0.5;
-      this.kelpDrag = this.world.inKelp(nx, nz, r);
-      for (const off of [this.L * 0.34, 0, -this.L * 0.34]) {
-        const hit = this.world.collide(nx + fx_ * off, nz + fz_ * off, r);
-        if (!hit) continue;
-        nx += hit.nx * hit.pen; nz += hit.nz * hit.pen;
-        const vn = -(fx_ * this.speed + this.vx) * hit.nx - (fz_ * this.speed + this.vz) * hit.nz;
-        if (vn > 1.5 && this.hitCd <= 0) {
-          this.hitCd = 0.8;
-          const soft = hit.c.soft ? 0.3 : 1;
-          this.damage(vn * vn * 0.45 * soft * this.mass * (1 - st.guard) * (hit.c.ice && st.ship.id === 'icebreaker' ? 0.15 : 1), 'rock');
-          audio.play('crunch', { volume: clamp(vn / 8, 0.3, 1) });
-          this.fx.splash(nx + fx_ * off - hit.nx * r, 0.3, nz + fz_ * off - hit.nz * r, 12, 3);
-          this.shake = clamp(vn / 6, 0.3, 1.1);
+      this.kelpDrag = this.world.inKelp(nx, nz, this.B * 0.5);
+      for (let pass = 0; pass < 2; pass++) {
+        for (const [off, sr] of stations) {
+          const hit = this.world.collide(nx + fx_ * off, nz + fz_ * off, sr);
+          if (!hit) continue;
+          nx += hit.nx * hit.pen; nz += hit.nz * hit.pen;
+          if (pass === 0) {
+            const vn = -(fx_ * this.speed + this.vx) * hit.nx - (fz_ * this.speed + this.vz) * hit.nz;
+            if (vn > 1.5 && this.hitCd <= 0) {
+              this.hitCd = 0.8;
+              const soft = hit.c.soft ? 0.3 : 1;
+              this.damage(vn * vn * 0.45 * soft * this.mass * (1 - st.guard) * (hit.c.ice && st.ship.id === 'icebreaker' ? 0.15 : 1), 'rock');
+              audio.play('crunch', { volume: clamp(vn / 8, 0.3, 1) });
+              this.fx.splash(nx + fx_ * off - hit.nx * sr, 0.3, nz + fz_ * off - hit.nz * sr, 12, 3);
+              this.shake = clamp(vn / 6, 0.3, 1.1);
+            }
+            if (vn > 0) {
+              // Remove all velocity pushing into the pier/obstacle so gentle drift can never climb onto a dock
+              const fwdIn = -(fx_ * hit.nx + fz_ * hit.nz) * this.speed;
+              if (fwdIn > 0) this.speed *= 0.55;
+              this.vx += hit.nx * vn * 1.06;
+              this.vz += hit.nz * vn * 1.06;
+            }
+            // Only glance-off rotate when moving purposefully — never let idle wave drift swing the bow onto a pier
+            if (Math.abs(this.speed) > 0.65) {
+              const cross = fx_ * hit.nz - fz_ * hit.nx;
+              this.heading += clamp(cross, -1, 1) * dt * 1.0 * Math.sign(off || 1);
+            }
+          }
         }
-        if (vn > 0) { this.speed *= 0.5; this.vx += hit.nx * vn * 0.6; this.vz += hit.nz * vn * 0.6; }
-        // glance off: turn away a little
-        const cross = fx_ * hit.nz - fz_ * hit.nx;
-        this.heading += clamp(cross, -1, 1) * dt * 1.2 * Math.sign(off || 1);
       }
       const d = Math.hypot(nx, nz);
       if (d > WORLD_EDGE) { nx *= WORLD_EDGE / d; nz *= WORLD_EDGE / d; this.atEdge = true; } else this.atEdge = false;
       G.s.stats.distance += Math.hypot(nx - this.x, nz - this.z);
     }
     this.x = nx; this.z = nz;
+    // Prevent wave orbital sway from visually sliding the moored/drifting hull onto a pier, jetty, or landing stage
+    for (const [off, sr] of stations) {
+      const hit = this.world.collide(this.x + (this.swayX || 0) + fx_ * off, this.z + (this.swayZ || 0) + fz_ * off, sr);
+      if (hit) { this.swayX = (this.swayX || 0) + hit.nx * hit.pen; this.swayZ = (this.swayZ || 0) + hit.nz * hit.pen; }
+    }
     this._apply();
 
     // --- wake, smoke, oars ---
@@ -369,47 +441,130 @@ export class PlayerShip {
     this.aFloat = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), new THREE.MeshBasicMaterial({ color: 0xff5040, toneMapped: false }));
     this.scene.add(this.aLine, this.aFloat);
   }
+  // True when (x, z) is open water clear of piers, quays, landing floats, islands, rocks, and other hulls.
+  _waterClear(x, z, pad = 0.65) {
+    if (this.world.collide(x, z, pad)) return false;
+    const h = this.world.harbor;
+    if (h) {
+      if (h.quays) {
+        for (const q of h.quays) {
+          if (Math.abs(x - q.x) < q.hx + pad && Math.abs(z - q.z) < q.hz + pad) return false;
+        }
+      }
+      if (h.groundY && Math.abs(x) < 75 && Math.abs(z) < 75) {
+        if (h.groundY(x, z) > 0.05 || h.groundY(x + pad, z) > 0.05 || h.groundY(x - pad, z) > 0.05 || h.groundY(x, z + pad) > 0.05 || h.groundY(x, z - pad) > 0.05) return false;
+      }
+    }
+    for (const i of this.world.isles) {
+      if (Math.hypot(x - i.x, z - i.z) < i.r + pad + 0.4) return false;
+    }
+    return true;
+  }
+  _castSideClear(side, spotZ, pad = 0.65) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const toW = (lx, lz) => [this.x + fz * lx + fx * lz, this.z - fx * lx + fz * lz];
+    const hb = this.B * 0.5;
+    for (const d of [hb + 0.6, hb + 1.4, hb + 2.25, hb + 3.05]) {
+      for (const dz of [spotZ, spotZ + side * 0.85]) {
+        const [px, pz] = toW(side * d, dz);
+        if (!this._waterClear(px, pz, pad)) return false;
+      }
+    }
+    return true;
+  }
+  _canUseAnglerSpot(lx, lz, angler) {
+    if (!this.deck.inside(lx, lz, 0.02)) return false;
+    for (const f of [0.25, 0.5, 0.75]) {
+      if (!this.deck.inside(lerp(angler.spot.x, lx, f), lz, 0.12)) return false;
+    }
+    const helm = this.lay?.helm;
+    if (helm && Math.hypot(lx - helm.x, lz - helm.z) < 0.75) return false;
+    for (const m of this.crew) {
+      if (m !== angler && Math.hypot(lx - m.spot.x, lz - m.spot.z) < 0.75) return false;
+    }
+    return true;
+  }
   // nets.js has rolled a catch for the angler: he gets a bite at the next chance and lands this fish
-  anglerBite(sp, kg) { (this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0 }).catch = { sp, kg }; }
+  anglerBite(sp, kg) { (this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0, side: 0 }).catch = { sp, kg }; }
   _anglerFish(dt, t) {
     if (!this.aLine) return;
     const c = this.crew.find((m) => m.role === 'angler');
-    const a = this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0 };
+    const prefSide = c ? (c.spot.x < 0 ? -1 : 1) : -1;
+    const a = this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0, side: prefSide };
+    if (!a.side) a.side = prefSide;
     const sp = Math.abs(this.speed);
     const active = !!c && this.group.visible && !this.frozen;
     const tooFast = sp > 1.35 || (Math.abs(this.throttle) > 0.28 && sp > 0.85);
-    if (!active || tooFast) {
+
+    // Pick a rail that faces open water — never cast into a pier, quay, island, rock, or moored boat
+    let blocked = false;
+    if (active) {
+      if (a.seated && this._castSideClear(prefSide, c.spot.z, 0.8)) a.side = prefSide;
+      if (!this._castSideClear(a.side, c.spot.z, 0.6)) {
+        const alt = -a.side;
+        const altX = alt === prefSide ? c.spot.x : -c.spot.x;
+        if (this._castSideClear(alt, c.spot.z, 0.85) && (alt === prefSide || this._canUseAnglerSpot(altX, c.spot.z, c))) {
+          a.side = alt;
+          if (a.fish) { disposeObject(a.fish); a.fish = null; }
+          a.st = 'cast'; a.t = 0; a.catch = null;
+        } else {
+          blocked = true;
+        }
+      }
+    }
+
+    if (!active || tooFast || blocked) {
       a.seated = true;
-      a.waitStand = active ? 4.5 : 1.5;
+      a.waitStand = tooFast ? 4.5 : Math.max(a.waitStand, blocked ? 1.2 : 1.5);
     } else if (a.seated) {
       // Wait for steady calm/slow water before standing back up, so brief throttle changes never cause fidgeting
       if (sp <= 1.05 && Math.abs(this.throttle) < 0.22) a.waitStand = Math.max(0, a.waitStand - dt);
       else a.waitStand = Math.min(4.5, a.waitStand + dt * 0.5);
       if (a.waitStand <= 0) a.seated = false;
     }
-    const on = active && !a.seated;
-    this.anglerFishing = on;
-    this.aLine.visible = this.aFloat.visible = on;
+
+    // Smoothly walk across the bow/deck if the angler switched to the open-water rail
+    let crossing = false;
     if (c) {
-      if (c.rod) c.rod.visible = on;
-      // Smoothly turn inward/forward when seated on deck, and back toward the rail when fishing
-      const wantFace = on ? c.spot.face : (c.spot.x < 0 ? Math.PI * 0.2 : -Math.PI * 0.2);
-      c.ch.group.rotation.y += angDiff(c.ch.group.rotation.y, wantFace) * Math.min(1, dt * 6);
+      const wantX = a.side === prefSide ? c.spot.x : -c.spot.x;
+      const dx = wantX - c.ch.group.position.x;
+      if (Math.abs(dx) > 0.06 && active && !a.seated) {
+        const step = Math.sign(dx) * Math.min(Math.abs(dx), dt * 2.2);
+        const nx = c.ch.group.position.x + step;
+        if (this.deck.inside(nx, c.spot.z, 0.02)) c.ch.group.position.x = nx;
+        else c.ch.group.position.x = wantX;
+        crossing = Math.abs(wantX - c.ch.group.position.x) > 0.06;
+      }
     }
-    if (!on) {
+
+    const railFace = a.side < 0 ? -Math.PI / 2 : Math.PI / 2;
+    const on = active && !a.seated && !crossing;
+    if (c) {
+      const wantFace = crossing
+        ? ((a.side === prefSide ? c.spot.x : -c.spot.x) > c.ch.group.position.x ? Math.PI / 2 : -Math.PI / 2)
+        : on ? railFace : (c.ch.group.position.x < 0 ? Math.PI * 0.2 : -Math.PI * 0.2);
+      c.ch.group.rotation.y += angDiff(c.ch.group.rotation.y, wantFace) * Math.min(1, dt * 7);
+    }
+    const facingRail = !c || Math.abs(angDiff(c.ch.group.rotation.y, railFace)) < 0.35;
+    const casting = on && facingRail;
+
+    this.anglerFishing = casting;
+    this.aLine.visible = this.aFloat.visible = casting;
+    if (c && c.rod) c.rod.visible = casting;
+    if (!casting) {
       if (a.fish) { disposeObject(a.fish); a.fish = null; }
       if (a.st !== 'cast' || a.t > 0) { a.st = 'cast'; a.t = 0; a.catch = null; }
-      if (c) c.pose = 'sit';
+      if (c) c.pose = crossing ? 'walk' : on ? 'idle' : 'sit';
       return;
     }
     a.t += dt;
     c.ch.group.updateWorldMatrix(true, true);
     const tip = _v.copy(c.rod.userData.tip).applyMatrix4(c.rod.matrixWorld);
-    const side = c.spot.x < 0 ? -1 : 1, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const side = a.side, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const toW = (lx, lz) => [this.x + fz * lx + fx * lz, this.z - fx * lx + fz * lz];
-    const [wx, wz] = toW(side * (this.B * 0.5 + 2.6) + Math.sin(t * 0.4) * 0.3, c.spot.z - 0.8 + Math.cos(t * 0.33) * 0.4);
+    const [wx, wz] = toW(side * (this.B * 0.5 + 2.6) + Math.sin(t * 0.4) * 0.3, c.spot.z + side * 0.8 + Math.cos(t * 0.33) * 0.4);
     const wy = this.sea.height(wx, wz) + 0.04;
-    const [rx, rz] = toW(side * (this.B * 0.5 + 0.4), c.spot.z - 0.3);
+    const [rx, rz] = toW(side * (this.B * 0.5 + 0.4), c.spot.z + side * 0.3);
     let px = wx, py = wy, pz = wz, pose = 'fish', sag = 0.35;
     const go = (st) => { a.st = st; a.t = 0; };
     switch (a.st) {

@@ -44,7 +44,7 @@ class Game {
     this.fx = new Fx(this.scene, this.sea);
     this.weather = new Weather();
     this.harbor = buildHarbor();
-    this.scene.add(this.harbor.group);
+    this.scene.add(this.harbor.group, this.harbor.beacon);
     // the water laps the quays, parts around moored hulls and stays calm in the basin
     this.sea.quays = this.harbor.quays || [];
     for (const h of this.harbor.hulls || []) this.sea.hulls.push(h);
@@ -236,7 +236,7 @@ class Game {
     this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
     if (this.nets.state === 'hauling') this.nets._finish(1); else if (this.nets.state === 'out') this.nets.haul(true);
     ship.toHelm(true);
-    ship.speed = 0; ship.vx = 0; ship.vz = 0; ship.throttle = 0; ship.rudder = 0;
+    ship.speed = 0; ship.vx = 0; ship.vz = 0; ship.throttle = 0; ship.lever = 0; ship.rudder = 0;
     ship.frozen = true; ship.anchored = true;
     this.hud.hintT = Math.min(this.hud.hintT, 0.01);
     if (!landing.site) {
@@ -276,7 +276,7 @@ class Game {
   // On foot ashore, at `at` ({x, z, face}) on Saltwhistle (`site = null`) or an outer island (`site = prop`).
   _ashore(at = null, site = null) {
     this.mode = 'town';
-    this.ship.frozen = true; this.ship.anchored = true;
+    this.ship.frozen = true; this.ship.anchored = true; this.ship.lever = 0; this.ship.throttle = 0;
     this.ship.player.group.visible = false;
     this.ship.group.visible = !!G.s.boat;
     this.town.enter(at?.x, at?.z, at?.face, site);
@@ -300,10 +300,12 @@ class Game {
     this.ship.group.visible = true; this.ship.player.group.visible = true;
     this.ship.frozen = false; this.ship.anchored = false;
     this.zoneId = this.world.info.zone.id;
-    if (!first && !G.s.flags.tRow) {
+    if (!first && this.ship.hasEngine && !G.s.flags.tEngine) {
+      G.s.flags.tEngine = true; G.s.flags.tRow = true;
+      this.hud.showHint('<b>W</b> / <b>S</b> sets the throttle lever, <b>A</b> / <b>D</b> steers. Press <b>F</b> to walk the deck while cruising.', 9);
+    } else if (!first && !G.s.flags.tRow) {
       G.s.flags.tRow = true;
-      const drive = this.ship.stats.engineType > 0 ? 'for throttle' : 'to row';
-      this.hud.showHint(`<b>W</b> / <b>S</b> ${drive}, <b>A</b> / <b>D</b> to steer. <b>SPACE</b> gets the rod out when you lie still.`, 9);
+      this.hud.showHint('<b>W</b> / <b>S</b> to row, <b>A</b> / <b>D</b> to steer. <b>SPACE</b> gets the rod out when you lie still.', 9);
     }
     else if (!first && !G.s.flags.tSail && G.s.stats.trips > 1) { G.s.flags.tSail = true; this.hud.showHint('Fish further out are worth more — but mind the sea state in the top-left corner.', 7); }
     if (G.s.hp < 0.35) this.hud.showHint(ico('warn') + ' Your hull is badly damaged. The shipyard can patch it up.', 6);
@@ -325,7 +327,7 @@ class Game {
     if (this.sinking) return;
     this.sinking = true;
     const s = G.s, ship = this.ship;
-    ship.frozen = true;
+    ship.frozen = true; ship.lever = 0; ship.throttle = 0;
     this.fishing.stop(true, true);
     this.hunt.clear(); this.hunt.unequip();
     audio.play('sink'); audio.play('crunch');
@@ -424,7 +426,16 @@ class Game {
         case 'KeyF':
           if (fightBusy || ship.pl.mode === 'auto') break;
           if (this.coop.aboard != null) { if (this.fishing.active) this.fishing.stop(true); else hud.showHint('This is your friend\'s boat, and they have the helm. <b>E</b> takes you back to your own.', 4); break; }
-          if (ship.pl.mode === 'helm') { ship.pl.mode = 'walk'; audio.play('step'); if (!G.s.flags.tWalk) { G.s.flags.tWalk = true; hud.showHint('You are on deck. Walk with <b>WASD</b>; <b>F</b> takes the helm again.', 6); } }
+          if (ship.pl.mode === 'helm') {
+            ship.pl.mode = 'walk'; audio.play('step');
+            if (ship.hasEngine && Math.abs(ship.lever) >= 0.02 && !G.s.flags.tCruiseWalk) {
+              G.s.flags.tCruiseWalk = true;
+              hud.showHint('Throttle stays set while you walk on deck. <b>WASD</b> to walk · <b>F</b> back to the helm.', 6);
+            } else if (!G.s.flags.tWalk) {
+              G.s.flags.tWalk = true;
+              hud.showHint('You are on deck. Walk with <b>WASD</b>; <b>F</b> takes the helm again.', 6);
+            }
+          }
           else { this.fishing.stop(true); this.hunt.unequip(); ship.toHelm(); }
           break;
         case 'Digit1': case 'KeyR':
@@ -543,7 +554,7 @@ class Game {
 
     // ---- ship + activities ----
     if (dt > 0) {
-      ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut);
+      ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut && !(ship.hasEngine && Math.abs(ship.lever) >= 0.02));
       ship.update(dt, input, weather, this.time);
       if (sailing) {
         const none = this._noAct ??= { ...input };
@@ -560,7 +571,7 @@ class Game {
       }
       this.town.update(dt, input, this.time);
       this.quests.update();
-      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore && !this.town.site, dist: distHome });
+      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
@@ -725,7 +736,7 @@ class Game {
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
     else if (landing) p = `<kbd>E</kbd> ${landing.label}`;
     else if (this.observe.target) p = this.observe.prompt;
-    else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
+    else if (ship.pl.mode === 'walk') p = ship.hasEngine && Math.abs(ship.lever) >= 0.02 ? '<kbd>WASD</kbd> walk · <kbd>F</kbd> take the helm (cruising)' : '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
     if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !landing) p = ico('crate') + ' Hold full — sail home to sell';
     hud.setPrompt(p);

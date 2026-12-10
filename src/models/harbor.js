@@ -1562,30 +1562,42 @@ export function buildHarbor() {
   const sailPivot = new THREE.Group();
   sailPivot.position.copy(ctx.sailAt); sailPivot.rotation.y = PI / 4; sailPivot.add(sails); group.add(sailPivot);
 
-  // lighthouse beam: feathered volumetric additive cones so the twin shafts soften at their edges
-  const beamMat = new THREE.ShaderMaterial({
+  // lighthouse beam: long 420m feathered volumetric additive cones (wide outer haze + bright inner core)
+  // placed in its own `beacon` group so the sweeping shafts stay visible far out at sea past harbour culling.
+  const mkBeamMat = (edgePow, fallPow, coreGain) => new THREE.ShaderMaterial({
     uniforms: { uOp: { value: 0 }, uCol: { value: new THREE.Color(0xfff0b2) } },
     vertexShader: `varying vec2 vUv; varying vec3 vVN;
       void main() { vUv = uv; vVN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `precision highp float;
       uniform float uOp; uniform vec3 uCol; varying vec2 vUv; varying vec3 vVN;
       void main() {
-        float edge = pow(abs(normalize(vVN).z), 1.65);
-        float along = smoothstep(0.0, 0.06, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.45);
+        float edge = pow(abs(normalize(vVN).z), ${edgePow.toFixed(2)});
+        float along = smoothstep(0.0, 0.018, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), ${fallPow.toFixed(2)}) * smoothstep(1.0, 0.84, vUv.y);
         float a = edge * along * uOp;
-        gl_FragColor = vec4(uCol * (0.85 + 0.65 * (1.0 - vUv.y)), a);
+        gl_FragColor = vec4(uCol * (${coreGain.toFixed(2)} + 0.65 * (1.0 - vUv.y)), a);
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
   });
-  const beamGeo = new THREE.CylinderGeometry(4.8, 0.45, 82, 16, 1, true);
-  beamGeo.rotateX(HP); beamGeo.translate(0, 0, 42);
+  const BEAM_LEN = 420;
+  const beamMat = mkBeamMat(1.55, 0.72, 0.92);
+  const beamCoreMat = mkBeamMat(2.2, 0.58, 1.35);
+  const beamGeo = new THREE.CylinderGeometry(23.5, 0.52, BEAM_LEN, 20, 1, true);
+  beamGeo.rotateX(HP); beamGeo.translate(0, 0, BEAM_LEN * 0.5);
+  const beamCoreGeo = new THREE.CylinderGeometry(7.0, 0.32, BEAM_LEN, 14, 1, true);
+  beamCoreGeo.rotateX(HP); beamCoreGeo.translate(0, 0, BEAM_LEN * 0.5);
+  const beacon = new THREE.Group();
   const beam = new THREE.Group();
-  const bm1 = new THREE.Mesh(beamGeo, beamMat), bm2 = new THREE.Mesh(beamGeo, beamMat);
-  bm2.rotation.y = PI; bm1.rotation.x = bm2.rotation.x = 0.05;
-  beam.add(bm1, bm2); beam.position.copy(ctx.beamAt); beam.visible = false; group.add(beam);
-  // Sweeping dynamic world lights that travel along the twin beams, illuminating piers, boats and water
-  const beamL1 = { x: ctx.beamAt.x, y: 4.2, z: ctx.beamAt.z, color: 0xfff0b2, range: 22, power: 0, steady: true };
-  const beamL2 = { x: ctx.beamAt.x, y: 4.2, z: ctx.beamAt.z, color: 0xfff0b2, range: 22, power: 0, steady: true };
+  const addShaft = (rotY) => {
+    const outer = new THREE.Mesh(beamGeo, beamMat), inner = new THREE.Mesh(beamCoreGeo, beamCoreMat);
+    outer.rotation.set(0.014, rotY, 0); inner.rotation.set(0.014, rotY, 0);
+    outer.frustumCulled = inner.frustumCulled = false;
+    beam.add(outer, inner);
+  };
+  addShaft(0); addShaft(PI);
+  beam.position.copy(ctx.beamAt); beam.visible = false; beacon.add(beam);
+  // Sweeping dynamic world lights that ride along the 420m twin beams and light up water/boats when passing
+  const beamL1 = { x: ctx.beamAt.x, y: 5.5, z: ctx.beamAt.z, color: 0xfff0b2, range: 26, power: 0, steady: true };
+  const beamL2 = { x: ctx.beamAt.x, y: 5.5, z: ctx.beamAt.z, color: 0xfff0b2, range: 26, power: 0, steady: true };
 
   // smoke
   const smokeMat = toon(0xf1ede6), smokeGeo = new THREE.IcosahedronGeometry(0.5, 0);
@@ -1713,22 +1725,33 @@ export function buildHarbor() {
 
   // ------------------------------------------------------------------------
   function update(dt, t, env = {}) {
-    const sea = env.sea, night = env.night ?? 0, windDir = env.windDir ?? 0.6, wind = env.wind ?? 0.3;
-    const dist = env.dist ?? 0, ashore = !!env.ashore;
-    group.visible = ashore || dist < 420;
-    if (!group.visible) return;
-    const bk = clamp((night - 0.3) / 0.35, 0, 1);
-    beam.visible = bk > 0;
-    if (bk > 0) {
-      const a = t * 0.55, sx = Math.sin(a), cz = Math.cos(a);
+    const sea = env.sea, night = env.night ?? 0, windDir = env.windDir ?? 0.6, wind = env.wind ?? 0.3, fog = env.fog ?? 0;
+    const dist = env.dist ?? 0, ashore = !!env.ashore, at = env.at;
+    // The lighthouse beacon stays visible far out across the sea even after the harbour buildings cull out
+    const fogBk = clamp((fog - 0.25) * 1.4, 0, 0.72);
+    const bk = Math.max(clamp((night - 0.22) / 0.36, 0, 1), fogBk);
+    beacon.visible = (ashore || dist < 760) && bk > 0;
+    beam.visible = beacon.visible;
+    if (beam.visible) {
+      const a = t * 0.52, sx = Math.sin(a), cz = Math.cos(a);
       beam.rotation.y = a;
-      beamMat.uniforms.uOp.value = (ashore ? 0.14 : 0.24) * bk;
-      // Place two sweeping lights along the twin beams so piers, moored hulls and water catch the sweep
-      beamL1.x = ctx.beamAt.x + sx * 36; beamL1.z = ctx.beamAt.z + cz * 36; beamL1.range = 19; beamL1.power = 0.78 * bk;
-      beamL2.x = ctx.beamAt.x - sx * 36; beamL2.z = ctx.beamAt.z - cz * 36; beamL2.range = 19; beamL2.power = 0.78 * bk;
+      const farFade = 1 - clamp((dist - 520) / 240, 0, 1);
+      const farBoost = lerp(1.0, 1.55, clamp((dist - 80) / 240, 0, 1)) * (1 + fog * 0.4);
+      const baseOp = (ashore ? 0.14 : 0.23) * bk * farFade * farBoost;
+      beamMat.uniforms.uOp.value = baseOp;
+      beamCoreMat.uniforms.uOp.value = baseOp * 0.78;
+      // Slide each sweeping world light along its 420m shaft to match the viewer's distance so far-off boats catch the sweep
+      const bx = ctx.beamAt.x, bz = ctx.beamAt.z;
+      const proj = at ? (at.x - bx) * sx + (at.z - bz) * cz : 36;
+      const d1 = clamp(proj > 0 ? proj : 36, 26, 370);
+      const d2 = clamp(proj < 0 ? -proj : 36, 26, 370);
+      beamL1.x = bx + sx * d1; beamL1.z = bz + cz * d1; beamL1.range = lerp(22, 42, clamp((d1 - 36) / 280, 0, 1)); beamL1.power = 0.85 * bk * farFade;
+      beamL2.x = bx - sx * d2; beamL2.z = bz - cz * d2; beamL2.range = lerp(22, 42, clamp((d2 - 36) / 280, 0, 1)); beamL2.power = 0.85 * bk * farFade;
     } else {
       beamL1.power = beamL2.power = 0;
     }
+    group.visible = ashore || dist < 420;
+    if (!group.visible) return;
     if (!ashore && dist > 220) return;
 
     const dusk = night > 0.2;
@@ -1889,6 +1912,7 @@ export function buildHarbor() {
   const P2 = (v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2) });
   return {
     group,
+    beacon,
     update,
     colliders,
     isles: ISLES.map((c) => ({ ...c })),
@@ -1905,6 +1929,7 @@ export function buildHarbor() {
     townRev: () => townRev, // bumped when a stage adds or takes away buildings (the walk grid is cut again)
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
     stage: STAGE,     // the landing stage as people walk it: { x, z, w, top, lift, rev }
+    row: ROW,         // stage 3 warehouse loading quay: { x0, x1, z0, z1, on }
     stats: { tris },
   };
 }

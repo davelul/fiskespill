@@ -282,7 +282,7 @@ const STRUCT = {
     ropeCoil(b, 0.5, y, 1.0);
     railing(b, st, 0.62, 0.96, 0.4, 0xc9d2d8, 5);
     return {
-      obstacles: [{ x0: -0.5, x1: 0.5, z0: -0.55, z1: 0.15 }, { x0: -0.7, x1: 0.7, z0: -1.5, z1: -1.0 }],
+      obstacles: [{ x0: -0.45, x1: 0.45, z0: -0.46, z1: 0.1 }, { x0: -0.68, x1: 0.68, z0: -1.48, z1: -1.06 }],
       helm: { x: 0, z: -0.75, face: 0 }, roof: null, top: null,
       stack: { x: 0, y, z: -2.2 }, bow: { x: 0, y: y + 0.3, z: 1.75 }, stern: { x: 0, y, z: -2.35 },
       holdPos: { x: -0.65, y, z: 0.7 }, rodPos: { x: 0.75, z: 0.5, side: 1 }, lightPos: { x: -0.85, y: s.free, z: -2.4 },
@@ -630,7 +630,8 @@ export function buildBoat(ship, up = {}) {
   deck.inside = (x, z, pad = 0.22) => {
     if (z < deck.zMin || z > deck.zMax) return false;
     if (Math.abs(x) > deck.halfWidth(z) - pad) return false;
-    for (const o of deck.obstacles) if (x > o.x0 - pad && x < o.x1 + pad && z > o.z0 - pad && z < o.z1 + pad) return false;
+    const op = Math.min(pad, 0.14);
+    for (const o of deck.obstacles) if (x > o.x0 - op && x < o.x1 + op && z > o.z0 - op && z < o.z1 + op) return false;
     return true;
   };
   return { group, ship, st, deck, lay, parts, k };

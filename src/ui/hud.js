@@ -84,6 +84,12 @@ export class Hud {
     this.qpop = h('div', { id: 'qpop' });
     this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.bite, this.warn, this.qpop);
 
+    // marine engine throttle lever gauge (shown at sea on motorized boats)
+    [this.thrCanvas, this.thrCtx] = hiCanvas(112, 152, 3);
+    this.thrEl = h('div', { id: 'throttle', class: 'frame hidden' }, this.thrCanvas);
+    this.crewPops = h('div', { id: 'crew-pops' });
+    this.el.append(this.thrEl, this.crewPops);
+
     // reel minigame
     [this.mgCanvas, this.mgCtx] = hiCanvas(120, 300, 3);
     this.mgName = h('div'); this.mgQte = h('div', { class: 'qte' }); this.mgInfo = h('div', { style: { color: 'var(--dim)' } });
@@ -98,7 +104,7 @@ export class Hud {
 
     bus.on('hint', (msg) => this.showHint(msg));
     bus.on('catch', (c) => this.queueCard(c));
-    bus.on('crewCatch', (c) => this.toast(`${c.who} landed a <b class="${rarClass(c.sp.rarity)}">${c.sp.name}</b>${c.isNew ? ' <span class="tag new">NEW</span>' : ''}`));
+    bus.on('crewCatch', (c) => this.showCrewCatch(c));
     bus.on('netHaul', (r) => this.showHaul(r));
     bus.on('bite', () => { this.biteT = 1.2; });
     bus.on('fishState', (s) => { if (s !== 'bite') this.biteT = 0; });
@@ -118,6 +124,20 @@ export class Hud {
     this.toasts.append(t);
     while (this.toasts.children.length > 5) this.toasts.firstChild.remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 500); }, time * 1000);
+  }
+  showCrewCatch(c, time = 5.2) {
+    const r = RARITY[c.sp.rarity] ?? RARITY[0];
+    const badge = c.isNew ? h('span', { class: 'tag new' }, 'NEW') : c.record ? h('span', { class: 'tag rec' }, 'RECORD') : null;
+    const val = c.item ? salePrice(c.item) : 0;
+    const pop = h('div', { class: 'crew-pop frame', style: { '--rc': r.color } },
+      h('div', { class: 'thumb' }, h('img', { class: 'px', src: fishThumb(c.sp.id, true), alt: c.sp.name })),
+      h('div', { class: 'meta' },
+        h('div', { class: 'who' }, `${c.who} caught`, badge),
+        h('div', { class: `sp ${rarClass(c.sp.rarity)}` }, c.sp.name),
+        h('div', { class: 'stats' }, h('span', {}, fmtWeight(c.kg)), val > 0 ? h('span', { class: 'val' }, fmtMoney(val)) : null)));
+    this.crewPops.append(pop);
+    while (this.crewPops.children.length > 3) this.crewPops.firstChild.remove();
+    setTimeout(() => { pop.classList.add('out'); setTimeout(() => pop.remove(), 480); }, time * 1000);
   }
   floater(text, x, y, color = '#fff') {
     const z = this.uiScale ?? 1;
@@ -284,9 +304,161 @@ export class Hud {
       this.bite.classList.remove('hidden');
     } else this.bite.classList.add('hidden');
 
+    this._throttle();
     this._minigames();
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = 0.066; this._minimap(); }
+  }
+
+  _throttle() {
+    const g = this.g, ship = g.ship;
+    const show = g.mode === 'sea' && ship.hasEngine && g.coop.aboard == null && !g.sinking;
+    this.thrEl.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const lev = clamp(ship.lever ?? 0, -0.45, 1);
+    const thr = clamp(ship.throttle ?? 0, -0.45, 1);
+    const kts = Math.abs(ship.speed) * 1.94384;
+    const cruise = ship.pl.mode !== 'helm' && Math.abs(lev) >= 0.02;
+
+    // Redraw only when values visibly change
+    const key = `${Math.round(lev * 100)}|${Math.round(thr * 100)}|${Math.round(kts * 10)}|${cruise ? 1 : 0}`;
+    if (key === this._thrKey) return;
+    this._thrKey = key;
+
+    const c = this.thrCtx, W = 112, H = 152;
+    c.clearRect(0, 0, W, H);
+
+    // Header: THROTTLE or CRUISE pill when walking on deck with engine engaged
+    c.font = '800 10px system-ui, -apple-system, sans-serif';
+    c.textAlign = 'center';
+    if (cruise) {
+      rr(c, 16, 2, W - 32, 15, 7);
+      c.fillStyle = 'rgba(255, 207, 92, 0.2)';
+      c.fill();
+      c.strokeStyle = 'rgba(255, 207, 92, 0.72)';
+      c.lineWidth = 1;
+      c.stroke();
+      c.fillStyle = '#ffcf5c';
+      c.fillText('CRUISING', W / 2, 12.5);
+    } else {
+      c.fillStyle = 'rgba(182, 205, 232, 0.78)';
+      c.fillText('THROTTLE', W / 2, 12);
+    }
+
+    // Track geometry: forward [0..1] takes upper 66%, reverse [0..-0.45] takes lower 34%
+    const tx = 31, topY = 24, botY = 114, zeroY = 85;
+    const yOf = (v) => v >= 0 ? lerp(zeroY, topY, v) : lerp(zeroY, botY, -v / 0.45);
+    const levY = yOf(lev), thrY = yOf(thr);
+
+    // Recessed metal binnacle housing around track
+    rr(c, tx - 9, topY - 4, 18, botY - topY + 8, 9);
+    const housing = c.createLinearGradient(tx - 9, 0, tx + 9, 0);
+    housing.addColorStop(0, '#0a1424');
+    housing.addColorStop(0.5, '#13233b');
+    housing.addColorStop(1, '#08111f');
+    c.fillStyle = housing;
+    c.fill();
+    c.strokeStyle = 'rgba(165, 198, 235, 0.25)';
+    c.lineWidth = 1;
+    c.stroke();
+
+    // Inner vertical slot
+    rr(c, tx - 3.5, topY, 7, botY - topY, 3.5);
+    c.fillStyle = '#060c16';
+    c.fill();
+
+    // Active power bar from neutral (zeroY) to current engine output (thrY)
+    if (Math.abs(thrY - zeroY) > 0.8) {
+      const y0 = Math.min(zeroY, thrY), hBar = Math.abs(thrY - zeroY);
+      rr(c, tx - 2.5, y0, 5, hBar, 2.5);
+      if (thr >= 0) {
+        const fg = c.createLinearGradient(0, zeroY, 0, topY);
+        fg.addColorStop(0, '#3ab6c8');
+        fg.addColorStop(0.65, '#68d391');
+        fg.addColorStop(1, '#ffcf5c');
+        c.fillStyle = fg;
+      } else {
+        c.fillStyle = '#e85a50';
+      }
+      c.fill();
+    }
+
+    // Nautical detent ticks and gear labels
+    const notches = [
+      { v: 1.0, lbl: 'FULL', col: '#ffcf5c' },
+      { v: 0.5, lbl: 'HALF', col: '#86e6ff' },
+      { v: 0.25, lbl: 'SLOW', col: '#86e6ff' },
+      { v: 0.0, lbl: 'STOP', col: '#e8eef8', major: true },
+      { v: -0.45, lbl: 'REV', col: '#ff7b72' },
+    ];
+    let activeIdx = 3, bestD = 9;
+    notches.forEach((n, i) => { const d = Math.abs(lev - n.v); if (d < bestD) { bestD = d; activeIdx = i; } });
+
+    c.textAlign = 'left';
+    notches.forEach((n, i) => {
+      const ny = yOf(n.v), on = i === activeIdx;
+      c.strokeStyle = on ? n.col : n.major ? 'rgba(220, 234, 248, 0.55)' : 'rgba(155, 185, 220, 0.32)';
+      c.lineWidth = n.major || on ? 1.8 : 1;
+      c.beginPath();
+      c.moveTo(tx + 11, ny);
+      c.lineTo(tx + (n.major ? 21 : 17), ny);
+      c.stroke();
+      c.font = (on ? '800' : '700') + ' 10px system-ui, -apple-system, sans-serif';
+      c.fillStyle = on ? n.col : 'rgba(176, 198, 224, 0.62)';
+      c.fillText(n.lbl, tx + 24, ny + 3.5);
+    });
+
+    // Lever shaft & 3D marine T-handle knob at levY
+    c.save();
+    c.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    c.shadowBlur = 5;
+    c.shadowOffsetY = 2;
+    // Brass arm collar in slot
+    rr(c, tx - 5, levY - 3, 10, 6, 3);
+    c.fillStyle = '#c89e4b';
+    c.fill();
+    // Horizontal marine T-grip handle
+    rr(c, tx - 21, levY - 5.5, 34, 11, 5.5);
+    const grip = c.createLinearGradient(0, levY - 5.5, 0, levY + 5.5);
+    if (lev < -0.02) {
+      grip.addColorStop(0, '#ff8e84');
+      grip.addColorStop(0.5, '#d6453d');
+      grip.addColorStop(1, '#7d1e1a');
+    } else if (lev > 0.88) {
+      grip.addColorStop(0, '#ffe394');
+      grip.addColorStop(0.5, '#e2a93b');
+      grip.addColorStop(1, '#8c5d16');
+    } else {
+      grip.addColorStop(0, '#f2f6fb');
+      grip.addColorStop(0.45, '#b6c7dc');
+      grip.addColorStop(1, '#586d88');
+    }
+    c.fillStyle = grip;
+    c.fill();
+    c.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+
+    // Brass end cap on handle
+    disc(c, tx - 16, levY, 2.5, '#f6d478');
+    disc(c, tx + 8, levY, 2.2, '#24354c');
+
+    // Bottom readout: knots + W/S key hint
+    c.strokeStyle = 'rgba(155, 190, 230, 0.16)';
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(8, 124); c.lineTo(W - 8, 124); c.stroke();
+
+    c.textAlign = 'left';
+    c.font = '800 13px system-ui, -apple-system, sans-serif';
+    c.fillStyle = lev < -0.02 ? '#ff8b82' : lev > 0.02 ? '#f3f7fc' : 'rgba(195, 212, 232, 0.72)';
+    c.fillText(`${kts.toFixed(1)} kt`, 10, 143);
+
+    c.textAlign = 'right';
+    c.font = '700 10px system-ui, -apple-system, sans-serif';
+    c.fillStyle = 'rgba(170, 195, 224, 0.65)';
+    c.fillText(cruise ? 'F helm' : 'W / S', W - 10, 142);
   }
 
   setPrompt(html) {
