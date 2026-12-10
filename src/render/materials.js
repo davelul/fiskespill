@@ -568,39 +568,42 @@ export function extendToon(mat) {
 
 // Living window glass: subtle sky glint by day; varied warm hearth/oil-lamp
 // tones, interior curtain shading, gentle flicker and dark upper rooms by night.
+// Builder bakes each window's exact centroid (surf.xyz) and vertical fraction (surf.w)
+// so lighting and dark/lit decisions never split a window pane across triangles.
 function extendWindow(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WORLD_U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLPos;\nvarying vec3 vWPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvLPos = position;\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+      .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nvarying vec3 vLPos;\nvarying vec4 vWin;\nvarying float vWinY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvLPos = position;\nvWin = surf;\n#ifdef USE_INSTANCING\nvWinY = (modelMatrix * instanceMatrix * vec4(surf.xyz, 1.0)).y;\n#else\nvWinY = (modelMatrix * vec4(surf.xyz, 1.0)).y;\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\nuniform float uNight;\nuniform float uHour;\nuniform float uWTime;\nuniform vec3 uSkyRef;\nvarying vec3 vLPos;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\nuniform float uNight;\nuniform float uHour;\nuniform float uWTime;\nuniform vec3 uSkyRef;\nvarying vec3 vLPos;\nvarying vec4 vWin;\nvarying float vWinY;')
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         {
-          // Object-space cell keeps boat cabin windows steady while sailing; merged town uses world coords.
-          vec3 cell = floor(vLPos * vec3(0.72, 0.45, 0.72) + 0.12);
+          // Quantized pane centroid is identical across all vertices/triangles of a window.
+          vec3 cell = floor(vWin.xyz * 8.0 + 0.5);
           float h1 = sH(cell.xz + cell.y * 19.3);
           float h2 = sH(cell.zx * 1.7 + cell.y * 37.1 + 11.0);
-          float gy = fract(vLPos.y * 0.75 + 0.15);
-          // Daytime glass: deeper teal interior + crisp diagonal sky glint
-          float glint = smoothstep(0.55, 0.85, fract((vLPos.x + vLPos.z) * 0.9 - vLPos.y * 1.1 + h1));
+          float gy = clamp(vWin.w, 0.0, 1.0);
+          // Daytime glass: deeper teal interior + crisp diagonal sky glint anchored to the pane
+          vec3 loc = vLPos - vWin.xyz;
+          float glint = smoothstep(0.45, 0.85, fract((loc.x + loc.z) * 0.75 - gy * 0.95 + h1));
           vec3 dayGlass = mix(vec3(0.11, 0.24, 0.34), mix(vec3(0.24, 0.44, 0.58), uSkyRef * 0.9, 0.55), 0.35 + 0.55 * glint);
-          dayGlass *= mix(0.76, 1.08, gy);
+          dayGlass *= mix(0.78, 1.08, gy);
           // Thumbnail renderer forces MAT.window.color to cool blue (r < b); respect that automatically.
           float nightAmt = clamp((diffuseColor.r - diffuseColor.b) * 2.5, 0.0, 1.0) * smoothstep(0.04, 0.7, uNight);
           if (nightAmt > 0.005) {
-            // Ground-floor shops & boat cabins stay warmly lit; upper bedrooms turn off progressively at night
+            // Ground-floor shops & boat cabins stay warmly lit; upper bedrooms turn off cleanly as whole panes
             float late = smoothstep(21.0, 23.5, uHour) + (1.0 - smoothstep(1.0, 4.5, uHour));
-            float offChance = vWPos.y > 5.2 ? mix(0.26, 0.44, clamp(late, 0.0, 1.0)) : 0.0;
-            float isLit = offChance > 0.001 ? smoothstep(offChance - 0.04, offChance + 0.06, h1) : 1.0;
+            float offChance = vWinY > 5.2 ? mix(0.26, 0.44, clamp(late, 0.0, 1.0)) : 0.0;
+            float isLit = offChance > 0.001 ? step(offChance, h1) : 1.0;
             vec3 warm = h2 < 0.28 ? vec3(1.18, 0.62, 0.22)
                       : h2 < 0.62 ? vec3(1.14, 0.84, 0.38)
                       : h2 < 0.86 ? vec3(1.12, 0.95, 0.62)
                       : vec3(1.16, 0.74, 0.44);
             // Warmer & brighter lower down (lamp/table), softly shaded near top lintel/curtain
-            float roomGrad = mix(1.16, 0.68, smoothstep(0.2, 0.92, gy));
-            float flick = h1 > 0.62 ? (0.93 + 0.07 * sin(uWTime * (4.6 + h2 * 3.8) + h1 * 41.0)) : 1.0;
+            float roomGrad = mix(1.15, 0.70, smoothstep(0.22, 0.95, gy));
+            float flick = h1 > 0.62 ? (0.94 + 0.06 * sin(uWTime * (4.6 + h2 * 3.8) + h1 * 41.0)) : 1.0;
             float boost = 1.0 + 0.85 * nightAmt;
             vec3 darkNight = vec3(0.06, 0.10, 0.19) + uSkyRef * (0.08 * glint);
             vec3 litCol = warm * roomGrad * flick * boost;
@@ -610,7 +613,7 @@ function extendWindow(mat) {
           }
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-window-1';
+  mat.customProgramCacheKey = () => 'saltwhistle-window-2';
   return mat;
 }
 

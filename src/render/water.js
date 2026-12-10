@@ -29,7 +29,7 @@ export const WATER = {
   buoyancyStiffness: 36,  // how hard a hull is pushed back to its water line
   buoyancyDamping: 6.5,   // how quickly its bobbing settles: lower is livelier, higher is heavier
   sway: 1,                // how much a hull is carried to and fro by each passing wave (1 = as the water moves)
-  rideHigh: 0.6,          // 0 = a hull sits at the mean of the water under it, 1 = on the highest of it
+  rideHigh: 0.15,         // 0 = a hull sits at the mean of the water under it, 1 = on the highest of it
 };
 
 // The sea is a sum of travelling waves, longest first, all running within a few degrees of the wind so that a
@@ -119,8 +119,8 @@ void main() {
     float nz = lz / max(hb.x, 0.2);
     if (abs(nz) < 1.05 && abs(lx) < hb.y * 1.15) {
       float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
-      float inside = 1.0 - smoothstep(0.7, 0.96, length(vec2(lx / max(wid, 0.05), nz)));
-      P.y -= inside * (1.1 + hb.y * 0.25) * hb.w;
+      float inside = 1.0 - smoothstep(0.62, 0.90, length(vec2(lx / max(wid, 0.05), nz)));
+      P.y -= inside * (1.35 + hb.y * 0.35) * hb.w;
     }
   }
   vP0 = p0; vWorld = P;
@@ -150,6 +150,7 @@ uniform vec3 uSunDir;
 uniform vec3 uSunCol;
 uniform vec3 uAmbient;
 uniform vec3 uSkyCol;
+uniform vec3 uViewDir;
 uniform float uNight;
 uniform vec2 uWind;
 // Patterns that run with the wind (ripples, whitecaps, cloud shadows) are drawn in the wind's own frame:
@@ -282,13 +283,14 @@ void main() {
     if (sOcean > 0.5 || sPaint > 0.5 || uSparkle > 0.001) {
       float rs = mix(1.0, 0.3, sMid);                        // ripple speed
       vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
-      float e = 0.18;
+      float e = max(0.18, uPix * 1.45);
       float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
       vec2 g1 = vec2(rx - r0, rz - r0) / e;
       vec2 rb = pw * 2.3 + vec2(uTime * 0.71 * rs, 0.0) + 11.0;
-      float q0 = sN(rb), qx = sN(rb + vec2(0.08, 0.0)), qz = sN(rb + vec2(0.0, 0.08));
-      vec2 g2 = vec2(qx - q0, qz - q0) / 0.08;
-      vec2 gw = g1 * 0.07 + g2 * 0.02;
+      float e2 = max(0.08, uPix * 0.85);
+      float q0 = sN(rb), qx = sN(rb + vec2(e2, 0.0)), qz = sN(rb + vec2(0.0, e2));
+      vec2 g2 = vec2(qx - q0, qz - q0) / e2;
+      vec2 gw = g1 * 0.07 + g2 * 0.02 * (1.0 - smoothstep(0.06, 0.18, uPix));
       vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);      // back to world axes (roughly)
       vec2 gr = gl * (1.0 + uTune.w);
       Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
@@ -313,17 +315,18 @@ void main() {
     }
   }
   vec3 col;
+  vec3 V = normalize(uViewDir);
   if (sPaint > 0.5) {
     // uStyle 6: organic wind-rippled wave bands, translucent emerald subsurface glow on thin crests,
-    // and dynamic sky Fresnel so golden hour, noon and moonlit night each tint the sea naturally.
-    vec3 V = normalize(cameraPosition - vWorld);
-    vec3 Nmix = normalize(mix(N, Nd, 0.58));
+    // and true orthographic sky Fresnel so zoomed-out swells keep crisp 45-deg isometric 3D relief.
+    float ripMix = mix(0.48, 0.14, smoothstep(0.05, 0.22, uPix));
+    vec3 Nmix = normalize(mix(N, Nd, ripMix));
     float fR = clamp(dot(Nmix.xz / max(Nmix.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);
-    float waveTone = floor(clamp(fR * 0.36 + 0.5, 0.0, 0.999) * 5.0 + dth) / 5.0;
+    float waveTone = floor(clamp(fR * 0.42 + 0.5, 0.0, 0.999) * 5.0 + dth) / 5.0;
     float pq = floor(patchy * 5.0 + dth) / 5.0;
-    float trough = mix(0.86, 1.08, smoothstep(-1.2, 1.2, hS));
+    float trough = mix(0.82, 1.10, smoothstep(-1.15, 1.15, hS));
     vec3 base = mix(uDeep * 0.82, uMid, 0.26 + 0.54 * pq) * trough;
-    col = mix(mix(uDeep * 0.76, base, smoothstep(0.0, 0.55, waveTone)), mix(base, uLight, 0.52), smoothstep(0.45, 1.0, waveTone));
+    col = mix(mix(uDeep * 0.74, base, smoothstep(0.0, 0.55, waveTone)), mix(base, uLight, 0.54), smoothstep(0.45, 1.0, waveTone));
     // Subsurface scattering: sunlit thin crests glow translucent turquoise-emerald from within
     float sss = smoothstep(0.2, 1.55, hS) * (0.4 + 0.6 * clamp(fold * 1.5, 0.0, 1.0)) * (1.0 - uNight * 0.85) * (1.0 - uCloud * 0.45);
     col += mix(uLight, uShallow, 0.58) * (sss * 0.34);
@@ -332,7 +335,7 @@ void main() {
     float fresQ = floor(fres * 6.0 + dth) / 6.0;
     col = mix(col, mix(uLight, uSkyCol, 0.72), fresQ * (0.28 + 0.22 * (1.0 - uNight * 0.3)));
     // Organic rippled crest highlight
-    float rGlint = edge(1.12, fR) * edge(mix(0.35, 0.24, storm), fold);
+    float rGlint = edge(1.08, fR) * edge(mix(0.33, 0.22, storm), fold);
     col = mix(col, mix(uLight, uFoam, 0.55), rGlint * 0.82);
   } else if (uStyle > 4.5) {
     // the old crisp bands, painted over the bright fields of look 2
@@ -341,7 +344,6 @@ void main() {
     col = mix(mix(base, uLight, 0.36 * lit), uDeep * 0.95, 0.38 * shade);
     col = mix(col, mix(uLight, uFoam, 0.5), glint);
   } else if (sOcean > 0.5) {
-    vec3 V = normalize(cameraPosition - vWorld);
     float fres = pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 3.0);
     float bright = step(1.5, uStyle);
     float dif = clamp(dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003), -2.5, 2.5);
@@ -435,12 +437,15 @@ void main() {
     hullShade = max(hullShade, (1.0 - smoothstep(0.0, 0.5 + hb.y * 0.5, d)) * hb.w);
     float hs = clamp(hb.y * 0.55, 0.22, 1.0);                       // small boats make a small fuss
     wob *= hs;
-    // the froth round the hull, piled thick at the stem when she drives into the water
+    // breaking water along the hull only when moving (or lightly lapping in heavy storm chop)
+    float moveK = smoothstep(0.06, 0.42, sp);
+    float chopLap = smoothstep(0.8, 1.45, uAmp) * 0.25;
+    float hullAct = clamp(moveK + chopLap, 0.0, 1.0);
     float bowPile = smoothstep(0.2, 1.0, nz) * sp * fwd;
-    float ringW = hs * (0.2 + 0.45 * sp + 0.9 * bowPile) + uAmp * 0.1;
+    float ringW = hs * (0.14 * hullAct + 0.48 * sp + 0.9 * bowPile) + uAmp * 0.08 * hullAct;
     d += max(nz - 1.0, 0.0) * hb.x * 0.7 * fwd;                       // the piled water spreads to the sides more than ahead
-    float fr = step(d + wob, ringW) * step(-0.35, d);
-    rim = max(rim, step(d + wob, ringW + 0.4 * hs) * step(-0.35, d) * hb.w * 0.7);
+    float fr = step(d + wob, ringW) * step(-0.35, d) * hullAct;
+    rim = max(rim, step(d + wob, ringW + 0.36 * hs) * step(-0.35, d) * hb.w * 0.65 * moveK);
     foam = max(foam, fr * lace(p * 1.6, uTime * 1.7) * hb.w);
     foam = max(foam, step(d + wob, ringW * 0.6) * step(-0.35, d) * bowPile * hb.w);   // solid white right at the stem
     // the water pushed up ahead and beside the bow (a lit ridge), and drawn down along her middle (a dark trough)
@@ -523,20 +528,19 @@ void main() {
   col = mix(col, uFoam * max(uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
   if (spark > 0.0) col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
-  // --- golden sun & silver-blue moon shimmer bars across the waves (uStyle 6) ---
+  // --- golden sun & silver-blue moon shimmer along 3D wave crests (uStyle 6) ---
   if (sPaint > 0.5) {
     vec3 sDir = normalize(uSunDir);
-    // Tilt specular lobe slightly toward vertical for our 38-deg orthographic camera so crests catch sunset gold & moonlight silver
-    vec3 sAim = normalize(vec3(sDir.x * 0.45, 0.9, sDir.z * 0.45));
-    float rowH = max(uPix * 2.1, 0.14);
-    float rId = floor(r.y / rowH);
-    float rGate = smoothstep(0.45, 0.72, sN(vec2(rId * 2.7 + 4.1, uTime * 1.45 + r.x * 0.55)));
-    float ndh = max(dot(Nd, sAim), 0.0);
-    float spec = smoothstep(0.978, 0.997, ndh) * smoothstep(-0.1, 1.1, hS);
-    float lowF = 1.0 - smoothstep(0.28, 0.78, sDir.y);
-    float shim = spec * rGate * mix(0.32, 1.15, lowF) * (1.0 - uCloud * 0.7) * (1.0 - foam);
-    vec3 shimCol = mix(uSunCol * 1.45, vec3(0.75, 0.9, 1.25), uNight);
-    col += shimCol * (shim * mix(0.65, 0.42, uNight)) * mix(0.35, 1.0, shadow);
+    vec3 sHalf = normalize(sDir + V);
+    vec3 sAim = normalize(mix(sHalf, vec3(sDir.x * 0.45, 0.9, sDir.z * 0.45), 0.45));
+    float ndh = max(dot(normalize(mix(N, Nd, 0.55)), sAim), 0.0);
+    // Align shimmer texture with the 3D wave field (pw) rather than flat screen scanlines
+    float crestTex = smoothstep(0.48, 0.78, sN(vec2(pw.x * 0.55 + uTime * 0.35, pw.y * 0.32 - uTime * 0.12)));
+    float spec = smoothstep(0.968, 0.996, ndh) * smoothstep(0.05, 1.15, hS) * (0.45 + 0.55 * crestTex);
+    float lowF = 1.0 - smoothstep(0.26, 0.72, sDir.y);
+    float shim = spec * mix(0.14, 1.05, lowF) * (1.0 - uCloud * 0.7) * (1.0 - foam);
+    vec3 shimCol = mix(uSunCol * 1.4, vec3(0.75, 0.9, 1.25), uNight);
+    col += shimCol * (shim * mix(0.58, 0.42, uNight)) * mix(0.35, 1.0, shadow);
   }
 
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
@@ -635,7 +639,7 @@ void main() {
 const _o = { y: 0, dx: 0, dz: 0 };
 
 export class Sea {
-  constructor(size = 300, cell = 0.7, fine = 70) {
+  constructor(size = 340, cell = 0.72, fine = 84) {
     this.size = size;
     this.cell = cell;
     this.time = 0;
@@ -689,6 +693,7 @@ export class Sea {
         uSunCol: { value: new THREE.Color(0xffffff) },
         uAmbient: { value: new THREE.Color(0x666666) },
         uSkyCol: { value: new THREE.Color(0x9ed2f5) },
+        uViewDir: { value: new THREE.Vector3(0.557, 0.616, 0.557) },
         uNight: { value: 0 },
         uWind: { value: new THREE.Vector2(1, 0) },
         uWF: { value: new THREE.Vector4(1, 0, 0, 0) }, uDrift: { value: new THREE.Vector2(0, 0) },

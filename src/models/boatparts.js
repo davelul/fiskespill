@@ -315,7 +315,7 @@ function lamp(c, x, y, z, r, col = 0xffe9a8, range = 7) {
 }
 const LIGHTS = [
   null,
-  (c) => { const p = c.lay.lightPos, b = c.b; b.beam([p.x, p.y, p.z], [p.x, p.y + 1.3, p.z], 0.035, WOOD, 4); b.beam([p.x, p.y + 1.3, p.z], [p.x + 0.3, p.y + 1.3, p.z], 0.025, WOOD, 4); b.box(p.x + 0.3, p.y + 0.92, p.z, 0.16, 0.06, 0.16, IRON); b.box(p.x + 0.3, p.y + 1.2, p.z, 0.16, 0.05, 0.16, IRON); lamp(c, p.x + 0.3, p.y + 1.08, p.z, 0.09, 0xffc76a, 9); },
+  (c) => { const p = c.lay.lightPos, b = c.b; b.cyl(p.x, c.deckY, p.z, 0.07, 0.055, 0.1, IRON, 6); b.beam([p.x, c.deckY, p.z], [p.x, p.y + 1.3, p.z], 0.035, WOOD, 4); b.beam([p.x, p.y + 1.3, p.z], [p.x + 0.3, p.y + 1.3, p.z], 0.025, WOOD, 4); b.box(p.x + 0.3, p.y + 0.92, p.z, 0.16, 0.06, 0.16, IRON); b.box(p.x + 0.3, p.y + 1.2, p.z, 0.16, 0.05, 0.16, IRON); lamp(c, p.x + 0.3, p.y + 1.08, p.z, 0.09, 0xffc76a, 9); },
   (c) => {
     LIGHTS[1](c);
     const r = c.lay.roof, b = c.b;
@@ -325,7 +325,7 @@ const LIGHTS = [
   (c) => { LIGHTS[2](c); spot(c, 0, 0.26); },
   (c) => {
     LIGHTS[2](c);
-    const r = c.lay.roof ?? { x: 0, y: c.deckY + 1.6, z: 0, w: 1.2, l: 1 }, b = c.b, k = c.k;
+    const r = c.lay.roof ?? { x: c.lay.pole.x, y: c.lay.pole.y, z: c.lay.pole.z, w: 0.78, l: 0.38 }, b = c.b, k = c.k;
     const y = r.y + 0.75 * k, z = r.z + r.l * 0.2;
     for (const sg of [1, -1]) b.beam([r.x + sg * r.w * 0.4, r.y, z], [r.x + sg * r.w * 0.4, y, z], 0.04 * k, IRON, 4);
     b.box(r.x, y, z, r.w * 0.95, 0.08 * k, 0.1 * k, IRON);
@@ -336,7 +336,9 @@ const LIGHTS = [
   },
   (c) => {
     LIGHTS[4](c);
-    const p = c.lay.top ?? { x: 0, y: c.deckY + 2, z: 0 }, b = c.b, k = c.k;
+    const b = c.b, k = c.k;
+    const p = c.lay.top ?? { x: c.lay.pole.x, y: c.lay.pole.y + 1.55 * k, z: c.lay.pole.z };
+    if (!c.lay.top) b.beam([p.x, c.lay.pole.y, p.z], [p.x, p.y - 0.85 * k, p.z], 0.045 * k, IRON, 5);
     b.cyl(p.x, p.y - 0.9 * k, p.z, 0.2 * k, 0.2 * k, 0.12 * k, BRASS, 8);
     b.layer('glow').cyl(p.x, p.y - 0.78 * k, p.z, 0.16 * k, 0.16 * k, 0.5 * k, 0xbfe9ff, 8).layer('main');
     b.cyl(p.x, p.y - 0.28 * k, p.z, 0.22 * k, 0.05, 0.16 * k, BRASS, 8);
@@ -344,7 +346,7 @@ const LIGHTS = [
   },
 ];
 function spot(c, dx, r) {
-  const rf = c.lay.roof ?? { x: c.lay.pole.x, y: c.lay.pole.y + 0.2, z: c.lay.pole.z, w: 0.6, l: 0.6 }, b = c.b, k = c.k;
+  const rf = c.lay.roof ?? { x: c.lay.pole.x, y: c.lay.pole.y, z: c.lay.pole.z, w: 0.6, l: 0.6 }, b = c.b, k = c.k;
   const x = rf.x + dx - rf.w * 0.3, z = rf.z + rf.l * 0.35;
   b.beam([x, rf.y, z], [x, rf.y + 0.3 * k, z], 0.04 * k, IRON, 4);
   b.push().move(x, rf.y + 0.42 * k, z).rotX(Math.PI / 2 - 0.35);

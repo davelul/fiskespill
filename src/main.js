@@ -554,6 +554,7 @@ class Game {
     if (sea.hulls[0] !== ph && !sea.hulls.includes(ph)) sea.hulls.push(ph);
     sea.follow(this.gfx.target.x, this.gfx.target.z);
     sea.uniforms.uPix.value = this.gfx.texel;
+    sea.uniforms.uViewDir.value.copy(this.gfx.viewDir);
     weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'));
     const u = this.gfx.post.uniforms;
     this.flashHold = Math.max(0, this.flashHold - dtReal * 1.6);

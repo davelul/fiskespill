@@ -172,18 +172,19 @@ export class PlayerShip {
       const hp = sea.height(qx + px_ * hb, qz + pz_ * hb), hs = sea.height(qx - px_ * hb, qz - pz_ * hb), hm = q === 0 ? c.h : sea.height(qx, qz);
       hPort += hp / 3; hStbd += hs / 3; hTop = Math.max(hTop, hp, hs, hm);
     }
-    // a hull floats on the water it displaces: it is lifted by the highest water under it, not left standing in it
+    // a hull floats on the water it displaces and tracks passing crests in phase without spring overshoot
     const mean = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
-    const tgtY = lerp(mean, hTop, WATER.rideHigh) + 0.03;
-    const stiff = WATER.buoyancyStiffness / (0.6 + this.mass * 0.25), dampK = WATER.buoyancyDamping;
-    this.vy += ((tgtY - this.y) * stiff - this.vy * dampK) * dt; this.y += this.vy * dt;
+    const tgtY = lerp(mean, hTop, WATER.rideHigh);
+    const track = clamp(16 / (0.55 + this.mass * 0.14), 5.5, 18);
+    this.y = damp(this.y, tgtY, track, dt);
     const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
     const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
-    this.vPitch += ((tgtPitch - this.pitch) * stiff - this.vPitch * dampK) * dt; this.pitch += this.vPitch * dt;
-    this.vRoll += ((tgtRoll - this.roll) * stiff * 1.2 - this.vRoll * dampK) * dt; this.roll += this.vRoll * dt;
+    this.vRoll = damp(this.vRoll, 0, 5.5, dt);
+    this.pitch = damp(this.pitch, tgtPitch, track, dt);
+    this.roll = damp(this.roll, tgtRoll + this.vRoll * 0.25, track * 1.15, dt);
     // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
     const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
-    this.swayX = damp(this.swayX || 0, dr_.x * carry, 5, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, 5, dt);
+    this.swayX = damp(this.swayX || 0, dr_.x * carry, track * 0.85, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, track * 0.85, dt);
 
     // waves shove the hull around; wind nudges it
     const push = 9.81 * 0.22 / (0.5 + this.mass * 0.5);

@@ -212,24 +212,38 @@ function inStairs(x, z) {
 function buildPaving(g) {
   const jit = g.jit; g.jit = 0.012;
   const tone = (x, z) => mixHex(0x9d988c, 0xaea999, clamp(noise2(x * 0.11 + 3, z * 0.11 + 8, 21) * 1.5 - 0.25, 0, 1));
+  const emitSlab = (xa, xb, z0) => {
+    if (xb - xa < 0.25) return;
+    const cx = (xa + xb) / 2, cz = z0 + 0.5;
+    if (cx > Q - 0.3 && cz > Q - 0.3) return;
+    const dq = Math.max(Q - cx, Q - cz);
+    const plaza = cx < Q && cz < Q;
+    if (!plaza && dq > 8) return;
+    if (cx > 43 && cz < Q) return; // shipyard yard is bare earth
+    if (plaza && inStairs(cx, cz)) return;
+    if (terrainH(cx, cz) < QY - 0.01) return;
+    let col = tone(cx, cz);
+    if (plaza) col = mixHex(col, 0xd2bd98, 0.55);
+    const y = QY + 0.03;
+    g.surf(plaza ? SURF.FLAG : SURF.COBBLE).quad([xa, y, z0], [xa, y, z0 + 1], [xb, y, z0 + 1], [xb, y, z0], col);
+  };
   for (let iz = -4; iz < 57; iz++) {
     const off = iz & 1 ? 1 : 0;
     for (let x0 = -4 - off; x0 < 57; x0 += 2) {
-      const xa = Math.max(x0, -4), xb = Math.min(x0 + 2, 57), z0 = iz;
-      if (xb - xa < 0.5) continue;
-      const cx = (xa + xb) / 2, cz = z0 + 0.5;
-      if (cx > Q - 0.3 && cz > Q - 0.3) continue;
-      const dq = Math.max(Q - cx, Q - cz);
-      const plaza = cx < Q && cz < Q;
-      if (!plaza && dq > 8) continue;
-      if (cx > 43 && cz < Q) continue; // shipyard yard is bare earth
-      if (plaza && inStairs(cx, cz)) continue;
-      if (terrainH(cx, cz) < QY - 0.01) continue;
-      let col = tone(cx, cz);
-      if (plaza) col = mixHex(col, 0xd2bd98, 0.55);
-      const y = QY + 0.03, m = 0;
-      g.surf(plaza ? SURF.FLAG : SURF.COBBLE).quad([xa + m, y, z0 + m], [xa + m, y, z0 + 1 - m], [xb - m, y, z0 + 1 - m], [xb - m, y, z0 + m], col);
+      const xa = Math.max(x0, -4), xb = Math.min(x0 + 2, 57);
+      // Clip cleanly at the plaza edge (x = Q) and shipyard earth edge (x = 43) so no staggered teeth overhang.
+      if (xa < Q && xb > Q) { emitSlab(xa, Q, iz); emitSlab(Q, xb, iz); }
+      else if (xa < 43 && xb > 43) { emitSlab(xa, 43, iz); emitSlab(43, xb, iz); }
+      else emitSlab(xa, xb, iz);
     }
+  }
+  // Dressed-stone curb framing the plaza where flagstones meet the quay cobblestones
+  const cy = QY + 0.042, cw = 0.17;
+  g.surf(SURF.MASON);
+  for (let i = -4; i < Q; i++) {
+    const c = i + 0.5, col = i % 2 ? C.cap : shade(C.cap, 0.94);
+    if (terrainH(Q, c) >= QY - 0.01) g.quad([Q - cw, cy, i], [Q - cw, cy, i + 1], [Q + cw, cy, i + 1], [Q + cw, cy, i], col);
+    if (terrainH(c, Q) >= QY - 0.01) g.quad([i, cy, Q - cw], [i, cy, Q + cw], [i + 1, cy, Q + cw], [i + 1, cy, Q - cw], col);
   }
   // terrace street
   for (let i = -18; i < 56; i += 2) for (let j = 0; j < 2; j++) {
@@ -421,7 +435,8 @@ function bunting(b, p0, p1, sag = 0.5, sp = 0.62) {
   for (let i = 0; i < n; i++) {
     const a = at(i / n), c = at((i + 1) / n);
     b.beam(a, c, 0.022, 0x4a4038, 3);
-    if (i > 0 || n > 3) { const q = at((i + 0.15) / n), r = at((i + 0.85) / n), m = at((i + 0.5) / n); b.tri(q, r, [m[0], m[1] - 0.5, m[2]], PENNANTS[i % PENNANTS.length]); }
+    const midD = ((i + 0.5) / n) * len;
+    if (midD > 0.48 && len - midD > 0.48) { const q = at((i + 0.15) / n), r = at((i + 0.85) / n), m = at((i + 0.5) / n); b.tri(q, r, [m[0], m[1] - 0.5, m[2]], PENNANTS[i % PENNANTS.length]); }
   }
 }
 // Side-view fish silhouette in the local XY plane, nose toward +X.
@@ -685,15 +700,14 @@ function harbourOffice(b, ctx) {
   b.cyl(0, 13.0, 0, 0.09, 0.06, 3.4, white, 5);
   b.sphere(0, 16.45, 0, 0.11, C.brass, 5);
   ctx.flagAt.push({ p: wp(b, 0, 15.2, 0), w: 1.7, h: 1.0, c1: C.red, c2: 0xf4efe2 });
-  // life ring + barometer on the wall, bench, notice board
+  // life ring + barometer on the wall, notice board (clear of the neighbouring townhouse & hanging sign)
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, a2 = (i + 1) / 8 * 6.283; b.beam([2.72, 1.9 + Math.sin(a) * 0.3, -1.2 + Math.cos(a) * 0.3], [2.72, 1.9 + Math.sin(a2) * 0.3, -1.2 + Math.cos(a2) * 0.3], 0.08, i % 2 ? 0xf2f2ee : 0xe8502e, 4); }
-  bench(b, 1.2, 0, 3.15, 0, navy);
-  b.push().move(4.1, 0, 3.2).rotY(PI / 4);
-  for (const s of [-1, 1]) b.box(s * 0.95, 0, 0, 0.12, 2.3, 0.12, C.dark);
-  b.box(0, 0.9, 0, 1.9, 1.2, 0.08, 0x6e5236); b.box(0, 0.98, 0.03, 1.7, 1.04, 0.06, 0xcbb48a);
+  b.push().move(1.45, 0, 3.35);
+  for (const s of [-1, 1]) b.box(s * 0.85, 0, 0, 0.12, 2.3, 0.12, C.dark);
+  b.box(0, 0.9, 0, 1.72, 1.2, 0.08, 0x6e5236); b.box(0, 0.98, 0.03, 1.54, 1.04, 0.06, 0xcbb48a);
   const notes = [0xfbf7ea, 0xf2c230, 0xfbf7ea, 0xf08ab0, 0xa8d8f0, 0xfbf7ea];
-  for (let i = 0; i < 6; i++) b.box(-0.55 + (i % 3) * 0.55, 1.1 + Math.floor(i / 3) * 0.48, 0.07, 0.36 + (i % 2) * 0.08, 0.36, 0.02, notes[i]);
-  b.push().move(0, 2.2, 0).rotY(HP); gable(b, 0.5, 0.3, 2.2, 0x8c3a30, 0.1, 1, 0x8c3a30, 0x8c3a30); b.pop();
+  for (let i = 0; i < 6; i++) b.box(-0.5 + (i % 3) * 0.5, 1.1 + Math.floor(i / 3) * 0.48, 0.07, 0.34 + (i % 2) * 0.06, 0.36, 0.02, notes[i]);
+  b.push().move(0, 2.2, 0).rotY(HP); gable(b, 0.48, 0.28, 2.0, 0x8c3a30, 0.1, 1, 0x8c3a30, 0x8c3a30); b.pop();
   b.pop();
   ctx.gullSpots.push(wp(b, 2.65, 9.4, 2.65));
   b.pop();
@@ -799,11 +813,11 @@ function shipyard(b, ctx) {
   // timber stacks, sawhorse, tar barrels, anchor
   b.surf(SURF.WOOD);
   // (the stack lies along the quay edge and the logs against the shed, so the way from the quay to the slip stays open)
-  for (let l = 0; l < 4; l++) for (let i = 0; i < 4 - (l > 2 ? 1 : 0); i++) b.box(44.6, QY + l * 0.22, 11.55 + i * 0.46, 2.8 - l * 0.24, 0.2, 0.42, (i + l) % 2 ? C.pale : 0xcba868, { noBottom: true });
+  for (let l = 0; l < 4; l++) for (let i = 0; i < 4 - (l > 2 ? 1 : 0); i++) b.box(44.6, QY + l * 0.22, 10.95 + i * 0.43, 2.8 - l * 0.24, 0.2, 0.4, (i + l) % 2 ? C.pale : 0xcba868, { noBottom: true });
   for (let i = 0; i < 3; i++) { b.push().move(47.9, QY + 0.24 + (i > 1 ? 0.42 : 0), i > 1 ? 7.6 : 7.35 + i * 0.5).rotZ(HP); b.cyl(0, -1.0, 0, 0.24, 0.22, 2.0, 0x8a6a46, 6, { topColor: 0xd9b77a }); b.pop(); }
-  b.push().move(56.0, QY, 7.6).rotY(0.3);
-  for (const s of [-1, 1]) { b.beam([s * 0.9, 0, -0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); b.beam([s * 0.9, 0, 0.3], [s * 0.9, 0.8, 0], 0.05, C.woodB, 4); }
-  b.box(0, 0.8, 0, 2.2, 0.1, 0.14, C.woodB); b.box(0.2, 0.9, 0, 3.0, 0.06, 0.3, C.pale);
+  b.push().move(56.45, QY, 8.2).rotY(1.48);
+  for (const s of [-1, 1]) { b.beam([s * 0.72, 0, -0.3], [s * 0.72, 0.8, 0], 0.05, C.woodB, 4); b.beam([s * 0.72, 0, 0.3], [s * 0.72, 0.8, 0], 0.05, C.woodB, 4); }
+  b.box(0, 0.8, 0, 1.8, 0.1, 0.14, C.woodB); b.box(0.05, 0.9, 0, 2.1, 0.06, 0.28, C.pale);
   b.pop();
   b.surf(0);
   barrel(b, 45.0, QY, 4.6, 0.36, 0.95, 0x2a2a2e); barrel(b, 45.3, QY, 3.7, 0.36, 0.95, 0x3a2e26);
@@ -947,7 +961,12 @@ function chapel(b, ctx) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.2, H - 0.3, 0.2, 0xdcd4c0, { noBottom: true });
   b.push().move(0, H, 0); gable(b, w, rh, d, roofC, 0.35, 5, wall, C.white, SURF.PLASTER); b.pop();
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => {
-    for (const x of [-2.4, 0, 2.4]) { win(b, x, 2.1, 0, 0.7, 1.9, { plain: true }); b.layer('window').tri([x - 0.35, 3.05, 0.07], [x + 0.35, 3.05, 0.07], [x, 3.5, 0.07], 0xffffff).layer('main'); }
+    for (const x of [-2.4, 0, 2.4]) {
+      b.withWindowGroup(x, 2.3, 0.07, 1.15, 3.5, () => {
+        win(b, x, 2.1, 0, 0.7, 1.9, { plain: true });
+        b.layer('window').tri([x - 0.35, 3.05, 0.07], [x + 0.35, 3.05, 0.07], [x, 3.5, 0.07], 0xffffff).layer('main');
+      });
+    }
   });
   // tower + spire at the front
   const tz = d / 2 + 0.7, tw = 2.9, th = 8.6;
@@ -1336,31 +1355,31 @@ export function buildHarbor() {
   stall(b, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
   roundTree(b, -1.2, QY, -1.2, 1.15, 2);
   b.with(SURF.MASON, () => b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 }));
-  bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a);
+  bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a); bench(b, 34.2, QY, 12.15, PI, 0x34506b);
   planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
-  roundTree(b, 30.2, QY, 4.5, 0.75, 2);
+  roundTree(b, 11.2, T2, -10.8, 0.85, 2);
   // street lamps
   // the ten along the edge of the basin are the quay lamps of "Lamps Before Dark"
   for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [42.8, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54]]) lampPost(b, ctx, x, QY, z, 3.3, true);
   for (const [x, z] of [[-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
   for (const c of [12, 22, 32.5, 43]) { lampPost(b, ctx, c, T2, -5, 3.0); lampPost(b, ctx, -5, T2, c, 3.0); }
-  // bunting
-  bunting(b, [13.2, QY + 3.7, 13.2], [20, QY + 3.7, 12.9]); bunting(b, [13.2, QY + 3.7, 13.2], [12.9, QY + 3.7, 20]);
-  bunting(b, [13.2, QY + 3.7, 13.2], [13, QY + 3.7, -2.8], 0.9); bunting(b, [13.2, QY + 3.7, 13.2], [-2.8, QY + 3.7, 13], 0.9);
-  bunting(b, [12.9, QY + 3.7, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b, [12.9, QY + 3.7, 28], [6.4, QY + 5.6, 26.5], 0.5);
-  bunting(b, [31, QY + 3.7, 12.9], [36.5, QY + 3.7, 12.9], 0.4); bunting(b, [36.5, QY + 3.7, 12.9], [35.9, QY + 8.4, 6.0], 0.6);
-  bunting(b, [12.9, QY + 3.7, 33], [12.9, QY + 3.7, 44], 0.7);
-  bunting(b, [12, T2 + 3.4, -5], [22, T2 + 3.4, -5], 0.6); bunting(b, [-5, T2 + 3.4, 12], [-5, T2 + 3.4, 22], 0.6);
+  // bunting (tied to the iron posts cleanly below each lantern base collar)
+  bunting(b, [13.2, QY + 3.16, 13.2], [20, QY + 3.16, 12.9]); bunting(b, [13.2, QY + 3.16, 13.2], [12.9, QY + 3.16, 20]);
+  bunting(b, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.9); bunting(b, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.9);
+  bunting(b, [12.9, QY + 3.16, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b, [12.9, QY + 3.16, 28], [6.4, QY + 5.6, 26.5], 0.5);
+  bunting(b, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
+  bunting(b, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);
+  bunting(b, [12, T2 + 2.86, -5], [22, T2 + 2.86, -5], 0.6); bunting(b, [-5, T2 + 2.86, 12], [-5, T2 + 2.86, 22], 0.6);
   // --- working waterfront clutter ---
   nettingRack(b, 9.5, QY, 52.6, HP, 5.5);
   dryingRack(b, 2.5, terrainH(2.5, 54.5), 54.5, 0, 5.5);
-  dryingRack(b, -4.5, terrainH(-4.5, 52.5), 52.5, 0.25, 5);
+  dryingRack(b, -5.2, terrainH(-5.2, 55.8), 55.8, 0.18, 4.8);
   crabPots(b, 12.3, QY, 48.6, HP); crabPots(b, 18.5, QY, 12.6, 0); lobsterPot(b, 12.4, QY, 39.5, 0.4); lobsterPot(b, 12.5, QY, 40.6, 0.1);
   for (let i = 0; i < 4; i++) fishCrate(b, 28.2 + (i % 2) * 0.8, QY + Math.floor(i / 2) * 0.36, 12.6, i);
   barrel(b, 37.3, QY, 12.7); barrel(b, 43.4, QY, 13.0, 0.33, 0.85, 0x7a5a3a); crate(b, 12.6, QY, 23.5, 0.7); crate(b, 12.7, QY, 24.3, 0.55, 0x9a7a4a);
   ropeCoil(b, 12.7, QY, 36.6, 0.36); ropeCoil(b, 33.5, QY, 12.9, 0.36); sack(b, 12.5, QY, 16.5);
   upturnedBoat(b, 6.5, terrainH(6.5, 59.2) + 0.02, 59.2, 0.5, 0xc4573a); upturnedBoat(b, 59.5, terrainH(59.5, 1) + 0.02, 1, -0.3);
-  upturnedBoat(b, 10.5, QY + 0.03, 55.5, HP + 0.15, 0x2f8f5a);
+  upturnedBoat(b, 9.6, QY + 0.03, 55.2, HP + 0.12, 0x2f8f5a);
   // boulders hiding the ends of the quay walls
   for (let i = 0; i < 9; i++) { rock(b, 58 + rng.range(-0.6, 3.5), rng.range(-0.3, 0.6), Q + rng.range(-2.5, 0.8), rng.range(0.7, 1.4), rng); rock(b, Q + rng.range(-2.5, 0.8), rng.range(-0.3, 0.6), 58 + rng.range(-0.6, 3.5), rng.range(0.7, 1.4), rng); }
   // rocks in the water (also colliders)
@@ -1634,13 +1653,19 @@ export function buildHarbor() {
     }
 
     for (let i = 0; i < moored.length; i++) {
-      const m = moored[i], half = m.L * 0.4;
-      let h0, hb, hs;
-      if (sea) { h0 = sea.height(m.x, m.z); hb = sea.height(m.x + m.sh * half, m.z + m.ch * half); hs = sea.height(m.x - m.sh * half, m.z - m.ch * half); } else { h0 = Math.sin(t * 0.9 + m.ph) * 0.08; hb = hs = h0; }
-      const y = (h0 * 2 + hb + hs) / 4;
+      const m = moored[i], half = m.L * 0.4, hbw = m.ship.B * 0.42;
+      let h0, hb, hs, hp, hst;
+      if (sea) {
+        h0 = sea.height(m.x, m.z);
+        hb = sea.height(m.x + m.sh * half, m.z + m.ch * half);
+        hs = sea.height(m.x - m.sh * half, m.z - m.ch * half);
+        hp = sea.height(m.x + m.ch * hbw, m.z - m.sh * hbw);
+        hst = sea.height(m.x - m.ch * hbw, m.z + m.sh * hbw);
+      } else { h0 = Math.sin(t * 0.9 + m.ph) * 0.08; hb = hs = hp = hst = h0; }
+      const y = (h0 * 2 + hb + hs + hp + hst) / 6;
       m.group.position.y = y;
-      m.group.rotation.x = clamp((hs - hb) / (half * 2), -0.2, 0.2);
-      m.group.rotation.z = Math.sin(t * 0.9 + m.ph) * 0.035;
+      m.group.rotation.x = clamp(-Math.atan2(hb - hs, half * 2), -0.22, 0.22);
+      m.group.rotation.z = clamp(Math.atan2(hp - hst, hbw * 2), -0.22, 0.22);
       if (m.parts.flag) waveFlag(m.parts.flag, t + m.ph, windDir - m.h, wind);
       for (let k = 0; k < 2; k++) {
         const lz = (k ? -1 : 1) * m.L * 0.36, o = i * 12 + k * 6, tie = m.tie[k];
@@ -1720,10 +1745,10 @@ export function buildHarbor() {
   const flameGeo = fl.build({ castShadow: false }).children[0].geometry;
   const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y, p.z); m.castShadow = false; group.add(m); return m; });
   const flameOn = flames.map(() => true);
-  // town stage 2: pennants strung down the long pier from lamp to lamp
+  // town stage 2: pennants strung down the long pier from lamp to lamp (tied below the lantern collars)
   const pierLamps = ctx.lamps.filter((p) => p.x > 37 && p.x < 43.5 && p.z > 15).sort((a, b) => a.z - b.z);
   const b2 = new Builder();
-  for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.1, a.z], [c.x, c.y - 0.1, c.z], 0.45); }
+  for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.45); }
   const stage2 = b2.build({ castShadow: false }); group.add(stage2);
   const lights = [];
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.

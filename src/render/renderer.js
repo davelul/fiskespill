@@ -261,6 +261,7 @@ export class Gfx {
     // Isometric camera: yaw 45 deg, looking down.
     this.yaw = Math.PI / 4;
     this.pitch = THREE.MathUtils.degToRad(38);
+    this.viewDir = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     this.viewH = 34;
     this.viewHTarget = 34;
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 700);
@@ -391,6 +392,7 @@ export class Gfx {
     const c = this.camera;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dir = _v0.set(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
+    this.viewDir.copy(dir);
     const t = _v1.copy(this.target);
     if (this.shake > 0) {
       const s = this.shake * this.shake;

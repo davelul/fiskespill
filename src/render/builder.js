@@ -67,11 +67,25 @@ export class Builder {
     this._seed = 1;
     this.sid = 0;      // current surface type (SURF.*)
     this.sscale = 1;   // pattern scale: 2 = pattern twice as large
+    this._winGroup = null; // optional [cx, cy, cz, minY, spanY] to unify multi-face window primitives
   }
 
   layer(name) {
     if (!this.layers[name]) this.layers[name] = { p: [], c: [], s: [], n: null };
     this.cur = this.layers[name];
+    return this;
+  }
+
+  // Group multiple faces emitted on the 'window' layer under one shared centroid & vertical gradient.
+  withWindowGroup(cx, cy, cz, minY, maxY, fn) {
+    const prev = this._winGroup;
+    const c = _v.set(cx, cy, cz).applyMatrix4(this.m).clone();
+    const p0 = _a.set(cx, minY, cz).applyMatrix4(this.m).y;
+    const p1 = _b.set(cx, maxY, cz).applyMatrix4(this.m).y;
+    const yLo = Math.min(p0, p1), ySpan = Math.max(Math.abs(p1 - p0), 0.05);
+    this._winGroup = [c.x, c.y, c.z, yLo, ySpan];
+    fn(this);
+    this._winGroup = prev;
     return this;
   }
 
@@ -108,9 +122,26 @@ export class Builder {
     _c.setHex(color);
     const j = 1 + (this._rand() - 0.5) * 2 * this.jit;
     const r = _c.r * j, g = _c.g * j, bl = _c.b * j;
+    const isWin = this.layers.window && L === this.layers.window;
+    let wcx = 0, wcy = 0, wcz = 0, wMinY = 0, wSpanY = 1;
+    if (isWin) {
+      if (this._winGroup) {
+        [wcx, wcy, wcz, wMinY, wSpanY] = this._winGroup;
+      } else {
+        let minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < n; i++) {
+          const p = _P[i];
+          wcx += p.x; wcy += p.y; wcz += p.z;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        wcx /= n; wcy /= n; wcz /= n;
+        wMinY = minY; wSpanY = Math.max(maxY - minY, 0.05);
+      }
+    }
     const id = this.sid;
     let tx = 1, ty = 0, tz = 0, bx = 0, by = 0, bz = 1;
-    if (id && !PLANAR.has(id)) {
+    if (!isWin && id && !PLANAR.has(id)) {
       _n.subVectors(_P[1], _P[0]); _e.subVectors(_P[2], _P[0]); _n.cross(_e);
       const nl = _n.length();
       if (nl > 1e-9) {
@@ -138,7 +169,8 @@ export class Builder {
       const p = _P[order[i]];
       L.p.push(p.x, p.y, p.z);
       L.c.push(r, g, bl);
-      L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id, this.sscale);
+      if (isWin) L.s.push(wcx, wcy, wcz, (p.y - wMinY) / wSpanY);
+      else L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id, this.sscale);
       if (L.n) L.n.push(NaN, NaN, NaN);
     }
   }
@@ -197,6 +229,9 @@ export class Builder {
   // Axis-aligned box. (x, y, z) is the centre of the BOTTOM face.
   // opts.top / opts.bottom scale the top/bottom footprint for tapered shapes.
   box(x, y, z, w, h, d, color, opts = {}) {
+    if (this.layers.window && this.cur === this.layers.window && !this._winGroup) {
+      return this.withWindowGroup(x, y + h * 0.5, z, y, y + h, () => this.box(x, y, z, w, h, d, color, opts));
+    }
     const tw = (opts.top ?? 1) * w / 2, td = (opts.topD ?? opts.top ?? 1) * d / 2;
     const bw = (opts.bot ?? 1) * w / 2, bd = (opts.botD ?? opts.bot ?? 1) * d / 2;
     const sx = opts.shiftX ?? 0, sz = opts.shiftZ ?? 0; // shear top
@@ -217,6 +252,10 @@ export class Builder {
 
   // Cylinder / frustum along Y. (x,y,z) is the centre of the bottom cap.
   cyl(x, y, z, rBot, rTop, h, color, seg = 8, opts = {}) {
+    if (this.layers.window && this.cur === this.layers.window && !this._winGroup) {
+      const rMax = Math.max(rBot, rTop);
+      return this.withWindowGroup(x, y + h * 0.5, z, y - rMax, y + h + rMax, () => this.cyl(x, y, z, rBot, rTop, h, color, seg, opts));
+    }
     const cTop = opts.topColor ?? color;
     const a0 = opts.phase ?? Math.PI / seg;
     for (let i = 0; i < seg; i++) {
@@ -248,6 +287,9 @@ export class Builder {
 
   // Low-poly sphere / ellipsoid centred at (x,y,z).
   sphere(x, y, z, rx, color, seg = 6, ry = rx, rz = rx, opts = {}) {
+    if (this.layers.window && this.cur === this.layers.window && !this._winGroup) {
+      return this.withWindowGroup(x, y, z, y - ry, y + ry, () => this.sphere(x, y, z, rx, color, seg, ry, rz, opts));
+    }
     const rings = opts.rings ?? Math.max(3, Math.floor(seg * 0.7));
     const cBot = opts.botColor ?? color;
     for (let j = 0; j < rings; j++) {
@@ -314,7 +356,7 @@ export class Builder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(L.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(L.c, 3));
-    if (name === 'main' || L.s.some((v, i) => i % 4 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 4)); // u, v, type, scale
+    if (name === 'main' || name === 'window' || L.s.some((v, i) => i % 4 === 2 && v)) g.setAttribute('surf', new THREE.Float32BufferAttribute(L.s, 4)); // u, v, type, scale (or window centroid + fy)
     g.computeVertexNormals(); // non-indexed => flat normals
     if (L.n) { // explicit normals from vtri / vquad
       const na = g.attributes.normal.array, n = L.n;

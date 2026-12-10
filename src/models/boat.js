@@ -263,7 +263,7 @@ const STRUCT = {
       obstacles: [], helm: { x: 0, z: -1.25, face: 0 }, roof: null, top: null,
       stack: { x: 0, y: y, z: -1.6 }, bow: { x: 0, y: y + 0.25, z: 1.45 }, stern: { x: 0, y, z: -1.75 },
       holdPos: { x: -0.45, y, z: -0.2 }, rodPos: { x: 0.55, z: 0.1, side: 1 }, lightPos: { x: -0.6, y: s.free, z: -1.7 },
-      sonarPos: { x: 0.62, y: s.free, z: -1.2 }, pole: { x: 0, y, z: 1.2 }, crew: [], seated: true,
+      sonarPos: { x: 0.77, y: stationAt(st, (-1.2 + s.L / 2) / s.L).sheer, z: -1.2 }, pole: { x: 0, y, z: 1.2 }, crew: [], seated: true,
       bucket2: { x: 0.5, z: -0.15 },                     // a second fish bucket across the boat
       floor: [{ x: 0.14, z: 0.98, w: 0.56, l: 0.5 }],   // where the catch lies once the buckets are full
     };
@@ -273,12 +273,12 @@ const STRUCT = {
     const c = s.col;
     // centre console with windscreen
     b.box(0, y, -0.2, 0.9, 0.95, 0.6, c.cabin, { top: 0.9 });
-    b.box(0, y + 0.95, -0.1, 0.9, 0.5, 0.05, 0x9fd4e8, { shiftZ: -0.15 });
-    b.box(0, y + 0.9, -0.42, 0.5, 0.06, 0.12, c.trim);
+    b.box(0, y + 0.95, -0.1, 0.81, 0.5, 0.05, 0x9fd4e8, { shiftZ: -0.15 });
+    b.box(0, y + 0.88, -0.44, 0.48, 0.06, 0.14, c.trim);
     b.box(0, y, -1.25, 1.3, 0.42, 0.45, c.stripe); // bench
     b.with(WOOD, () => b.box(0, y + 0.42, -1.25, 1.34, 0.06, 0.49, shade(c.stripe, 0.8)));
     b.with(PLANK_H, () => b.box(0, y, 1.7, 0.9, 0.3, 0.7, shade(c.deck, 0.85))); // bow locker
-    cleat(b, 0, s.free * 1.3, 2.45);
+    cleat(b, 0, y + 0.3, 1.92);
     ropeCoil(b, 0.5, y, 1.0);
     railing(b, st, 0.62, 0.96, 0.4, 0xc9d2d8, 5);
     return {
@@ -555,7 +555,7 @@ export function buildBoat(ship, up = {}) {
 
   const group = b.build();
   group.name = 'boat:' + ship.id;
-  group.add(waterMask(ship, st));
+  // Waves are depressed beneath open hulls in water.js VERT so we keep tDepth true to the real deck & fittings.
   const parts = ctx.parts;
 
   // --- animated parts ---
@@ -611,7 +611,12 @@ export function buildBoat(ship, up = {}) {
   group.add(parts.rodRest);
   // pennant
   const fp = lay.top ?? { x: lay.stern.x, y: ship.free + 1.5, z: lay.stern.z + 0.15 };
-  if (!lay.top) group.add(new Builder().beam([fp.x, ship.free, fp.z], [fp.x, fp.y + 0.35, fp.z], 0.03, 0xe8e4d8, 4).mesh());
+  if (!lay.top) {
+    const fb = new Builder();
+    fb.cyl(fp.x, deckY, fp.z, 0.075, 0.055, 0.12, 0x3b3f45, 6);
+    fb.beam([fp.x, deckY, fp.z], [fp.x, fp.y + 0.35, fp.z], 0.03, 0xe8e4d8, 4);
+    group.add(fb.mesh());
+  }
   parts.flag = makeFlag(0.9 * Math.max(0.8, k), 0.5 * Math.max(0.8, k), ship.col.stripe === 0xf5f5f0 ? ship.col.hull : ship.col.roof, 0xf5f0e0);
   parts.flag.position.set(fp.x, fp.y + 0.05, fp.z);
   group.add(parts.flag);

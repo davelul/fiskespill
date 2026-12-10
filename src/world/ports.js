@@ -62,7 +62,7 @@ function buildIsland(rnd) {
   b.push().move(-3.4, 0, 9.2).rotY(0.2); stall(b, 0, 0, 0, 0xf2c230, 0xf4efe2, 0); b.pop();
   for (let i = 0; i < 4; i++) b.with(SURF.PLANK_H, () => b.box(4.6, QY + i * 0.22, 8.2 + (i % 2) * 0.1, 2.6, 0.2, 1.2, shade(0xc9a66b, 0.92 + (i % 3) * 0.05)), 0.6);  // timber
   for (let i = 0; i < 5; i++) b.with(SURF.STONE, () => b.box(6.4 + (i % 2) * 0.7, QY + Math.floor(i / 2) * 0.45, 9.8 - (i % 3) * 0.5, 0.65, 0.45, 0.6, shade(C.stoneC, 0.9 + (i % 3) * 0.06)), 0.8);  // stone
-  barrel(b, -6.6, QY, 9.6); barrel(b, -6.0, QY, 10.3, 0.3, 0.8, 0x7a5236); sack(b, -1.2, QY, 10.6, 0xe8d070); crate(b, 1.5, QY, 8.7, 0.6, 0xe0a83a);
+  barrel(b, -6.9, QY, 9.1); barrel(b, -6.5, QY, 10.0, 0.3, 0.8, 0x7a5236); sack(b, -1.2, QY, 10.6, 0xe8d070); crate(b, 1.5, QY, 8.7, 0.6, 0xe0a83a);
   lampPost(b, ctx, -7.2, QY, 11.2); lampPost(b, ctx, 7.2, QY, 11.2); lampPost(b, ctx, JETTY.hw - 0.2, QY, JETTY.z1 - 0.6, 2.8);
   // lemon trees behind the houses, with the fruit on
   for (const [x, z, s] of [[-9.5, -4.5, 0.85], [-3, -7.5, 1], [4, -8, 0.9], [9.5, -3.5, 0.8], [-10.5, 3.5, 0.7]]) {
@@ -124,7 +124,7 @@ export class Ports {
 
     // the people who stand on the quay
     this.people = {};
-    const spots = { marlow: [-1.4, 11.1, 0.25, 'idle'], wren: [-5.6, 10.2, 0.7, 'idle'], dory: [-0.5, 19.5, -1.4, 'idle'] };
+    const spots = { marlow: [-1.4, 11.1, 0.25, 'idle'], wren: [-5.1, 10.9, 0.55, 'idle'], dory: [-0.5, 19.5, -1.4, 'idle'] };
     for (const [id, [x, z, face, pose]] of Object.entries(spots)) {
       const ch = buildCharacter(NPCS[id].outfit, NPCS[id].scale ?? 1);
       ch.group.position.set(p.x + x, QY, p.z + z); ch.group.rotation.y = face;
