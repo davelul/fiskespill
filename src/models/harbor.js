@@ -120,6 +120,12 @@ function stageY(x, z) {
 // Town stage 3: the loading quay east of the shipyard, with the warehouse and the crane (Warehouse Row, quest 22).
 const ROW = { x0: 56.8, x1: 71, z0: -4.4, z1: 13, on: false };
 
+// Town stage 2: a third jetty off the quay along x = Q (the "new jetty"). Town stage 4: the long breakwater, a
+// stone mole running out from the end of the loading quay with a big quay along its inner side and a harbour
+// light at its head. Both are given to the sea as quay boxes while they stand, like the old piers.
+const J3 = { x0: Q, x1: 27, z: 53.5, hw: 1.1, y: 1.0, on: false };
+const MOLE = { x0: 64, x1: 68.5, z0: 12.5, z1: 44, on: false };
+
 // Height people stand at (terrain, piers, jetties, stairs, the landing stage).
 function groundY(x, z) {
   const sy = stageY(x, z);
@@ -131,6 +137,8 @@ function groundY(x, z) {
     if (Math.abs(x - J2.x) <= J2.hw && z <= J2.z1 && z > Q) return lerp(QY, J2.y, clamp((z - Q) / 3, 0, 1));
   }
   if (x > Q && Math.abs(z - J1.z) <= J1.hw && x <= J1.x1) return lerp(QY, J1.y, clamp((x - Q) / 3, 0, 1));
+  if (J3.on && x > Q && Math.abs(z - J3.z) <= J3.hw && x <= J3.x1) return lerp(QY, J3.y, clamp((x - Q) / 3, 0, 1));
+  if (MOLE.on && x >= MOLE.x0 && x <= MOLE.x1 - 0.7 && z >= MOLE.z0 && z <= MOLE.z1) return QY;
   const s = STAIRS;
   if (x >= s.a0 && x <= s.a1 && z <= s.lo && z >= s.hi) return Math.min(T2, QY + s.rise * Math.ceil((s.lo - z) / s.run));
   if (z >= s.a0 && z <= s.a1 && x <= s.lo && x >= s.hi) return Math.min(T2, QY + s.rise * Math.ceil((s.lo - x) / s.run));
@@ -1433,6 +1441,36 @@ function dryDock(b, ctx) {
   shopSign(b, ctx, 'SALTWHISTLE DRY DOCK', xc, top + 0.45, z + 0.52, 7.6, 0.66, { bg: 0x2f5f6a });
 }
 
+// The breakwater (town stage 4): dressed stone like the loading quay, a parapet and armour rock on the sea side,
+// bollards and tyres along the inner quay, lamps, and a green harbour light on a little tower at the head.
+function mole(b, ctx, rng) {
+  const { x0, x1, z0, z1 } = MOLE, xc = (x0 + x1) / 2, zc = (z0 + z1) / 2;
+  b.with(SURF.STONE, () => b.box(xc, -3, zc, x1 - x0, QY + 3, z1 - z0, C.stoneA, { noBottom: true }), 0.8);
+  b.with(SURF.STONE, () => b.box(xc, QY - 0.02, zc, x1 - x0 + 0.1, 0.06, z1 - z0 + 0.1, 0xb4ab98), 0.8);
+  b.box(x0 + 0.25, QY, zc, 0.5, 0.12, z1 - z0, C.cap); b.box(xc, QY, z1 - 0.25, x1 - x0, 0.12, 0.5, C.cap);
+  // the parapet on the sea side
+  b.with(SURF.STONE, () => b.box(x1 - 0.35, QY, zc, 0.7, 1.05, z1 - z0, C.stoneB, { topColor: C.cap }), 0.8);
+  for (let z = z0 + 4; z < z1 - 1; z += 3.4) { bollard(b, x0 + 0.45, QY + 0.12, z); tyre(b, x0 - 0.05, QY - 0.7, z + 1.5, HP); }
+  for (let z = z0 + 5; z < z1; z += 2.6) b.box(x0 - 0.02, -0.6, z, 0.06, 0.55, 2.4, C.algae);
+  ladder(b, x0 - 0.1, -0.5, QY, 30, -HP);
+  // armour rock heaped against the sea side and round the head
+  for (let z = z0 + 1; z < z1 + 2; z += 1.6) rock(b, x1 + rng.range(0.4, 1.6), rng.range(-0.6, 0.2), z + rng.range(-0.5, 0.5), rng.range(0.8, 1.5), rng);
+  for (let x = x0 + 0.5; x < x1 + 1.5; x += 1.6) rock(b, x + rng.range(-0.4, 0.4), rng.range(-0.6, 0.1), z1 + rng.range(0.5, 1.4), rng.range(0.7, 1.3), rng);
+  // goods on the big quay
+  crate(b, x0 + 1.6, QY, 21.5, 0.75); crate(b, x0 + 1.5, QY + 0.6, 21.6, 0.6, 0xe0a83a); barrel(b, x0 + 2.4, QY, 22.4); barrel(b, x0 + 2.0, QY, 30.6, 0.3, 0.8, 0x7a5236);
+  ropeCoil(b, x0 + 1.4, QY, 27.2, 0.4); fishCrate(b, x0 + 1.5, QY, 36.2, 0); fishCrate(b, x0 + 1.5, QY + 0.3, 36.2, 1);
+  for (const z of [18, 28, 38]) lampPost(b, ctx, x1 - 1.3, QY, z, 3.2);
+  // the harbour light at the head
+  const hz = z1 - 1.6, hx = xc - 0.2;
+  b.with(SURF.STONE, () => b.cyl(hx, QY, hz, 1.05, 1.2, 0.5, C.stoneC, 10), 0.8);
+  b.cyl(hx, QY + 0.5, hz, 0.62, 0.78, 3.1, C.white, 10);
+  for (const y of [1.3, 2.5]) b.cyl(hx, QY + 0.5 + y, hz, 0.7, 0.7, 0.28, 0x2f8f5a, 10);
+  b.cyl(hx, QY + 3.6, hz, 0.85, 0.85, 0.12, C.iron, 10);
+  b.layer('window').cyl(hx, QY + 3.72, hz, 0.42, 0.42, 0.62, 0xffffff, 8).layer('main');
+  b.cyl(hx, QY + 4.34, hz, 0.06, 0.6, 0.48, 0x2f8f5a, 8);
+  ctx.moleLight = { x: hx, y: QY + 4.0, z: hz };
+}
+
 // ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
@@ -1557,11 +1595,13 @@ export function buildHarbor() {
   const rowColliders = [{ x: 61, z: -1, r: 5.2 }, { x: 67, z: -1, r: 5.2 }, { x: 61.5, z: 7.5, r: 6.2 }, { x: 67.5, z: 7, r: 6.2 }, { x: 66, z: 11.5, r: 3.4 }, { x: 69.5, z: 11.5, r: 3.4 }];
   // town stage 4: the dry dock gantry over the slip
   const ctx4 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] }, b4 = new Builder();
-  dryDock(b4, ctx4);
+  dryDock(b4, ctx4); mole(b4, ctx4, makeRng(4404));
   const stage4 = b4.build(); stage4.visible = false; town.add(stage4);
   if (typeof document !== 'undefined') for (const sg of ctx4.signs) stage4.add(signMesh(sg));
   const dryColliders = [{ x: DRY.x0, z: DRY.z, r: 1.2 }, { x: DRY.x1, z: DRY.z, r: 1.2 }, { x: 44.0, z: 11.4, r: 1.0 }, { x: 56.6, z: 6.8, r: 1.3 }];
   const dryLights = [DRY.x0, DRY.x1].map((x) => ({ x, y: +(DRY.top + 0.5).toFixed(2), z: DRY.z + 0.7, color: 0xffd9a0, range: 12, power: 0.9 }));
+  for (const p of ctx4.lamps) dryLights.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1 });
+  { const m = ctx4.moleLight; dryLights.push({ x: +m.x.toFixed(2), y: +m.y.toFixed(2), z: +m.z.toFixed(2), color: 0x6cff9a, range: 10, power: 1.2 }); }
   let dryOn = false;
   const rowLights = ctx3.lamps.map((p, i) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1, st: 3 }));
   let townRev = 0;
@@ -1913,17 +1953,41 @@ export function buildHarbor() {
   const b2 = new Builder();
   for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.45); }
   const stage2 = b2.build({ castShadow: false }); group.add(stage2);
+  const ctxJ = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [], gullSpots: [] }, bj = new Builder();
+  bj.push().move(J3.x0, 0, J3.z).rotY(HP); jetty(bj, ctxJ, J3.x1 - J3.x0, 2); bj.pop();
+  const stage2j = bj.build(); stage2j.visible = false; town.add(stage2j);
+  const j3Colliders = []; for (let x = 15.5; x <= J3.x1 - 0.5; x += 3) j3Colliders.push({ x, z: J3.z, r: 1.7 });
+  // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
+  const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });
+  const quays = [
+    // the two quay legs: only their basin-side edge touches water, the other three lie inland
+    box(-8, 57.5, -8, Q),                                        // land behind the quay leg along z = Q
+    box(-8, Q, Q, 57.5),                                         // land behind the quay leg along x = Q
+    box(PIER.x0, PIER.x1, Q, PIER.z1),                           // main pier
+    box(PIER.hx0, PIER.x1, PIER.hz0, PIER.z1),                   // pier head
+    box(J1.x0, J1.x1, J1.z - J1.hw, J1.z + J1.hw),               // side jetty along +X
+    box(J2.x - J2.hw, J2.x + J2.hw, J2.z0, J2.z1),               // side jetty along +Z
+    box(SLIP.x0, SLIP.x1, Q, 19.6),                              // slipway, down to where it meets the water
+  ];
+  // the parts of later town stages, handed to the sea only while they stand
+  const rowQuay = box(ROW.x0, ROW.x1, ROW.z0, ROW.z1), j3Quay = box(J3.x0, J3.x1, J3.z - J3.hw, J3.z + J3.hw), moleQuay = box(MOLE.x0, MOLE.x1, MOLE.z0, MOLE.z1);
+  const setQuay = (q, on) => { const i = quays.indexOf(q); if (on && i < 0) quays.push(q); else if (!on && i >= 0) quays.splice(i, 1); };
+
   const lights = [];
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
   function setStage(n = 9, lit = null) {
     lights.length = 0;
     stage2.visible = n >= 2;
+    if (J3.on !== n >= 2) {
+      J3.on = stage2j.visible = n >= 2; townRev++; setQuay(j3Quay, J3.on);
+      for (const c of j3Colliders) { const i = colliders.indexOf(c); if (J3.on && i < 0) colliders.push(c); else if (!J3.on && i >= 0) colliders.splice(i, 1); }
+    }
     if (ROW.on !== n >= 3) {
-      ROW.on = stage3.visible = n >= 3; townRev++;
+      ROW.on = stage3.visible = n >= 3; townRev++; setQuay(rowQuay, ROW.on);
       for (const c of rowColliders) { const i = colliders.indexOf(c); if (ROW.on && i < 0) colliders.push(c); else if (!ROW.on && i >= 0) colliders.splice(i, 1); }
     }
     if (dryOn !== n >= 4) {
-      dryOn = stage4.visible = n >= 4; townRev++;
+      dryOn = MOLE.on = stage4.visible = n >= 4; townRev++; setQuay(moleQuay, dryOn);
       for (const c of dryColliders) { const i = colliders.indexOf(c); if (dryOn && i < 0) colliders.push(c); else if (!dryOn && i >= 0) colliders.splice(i, 1); }
     }
     if (ROW.on) for (const l of rowLights) lights.push(l);
@@ -1938,18 +2002,6 @@ export function buildHarbor() {
   // Moored hulls (waterline size) so the sea can draw froth and a contact shadow around them.
   const hulls = moored.map((m) => ({ x: m.x, z: m.z, heading: m.h, L: r2(m.ship.L * 0.96), B: r2(m.ship.B * 0.92), speed: 0 }));
 
-  // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
-  const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });
-  const quays = [
-    // the two quay legs: only their basin-side edge touches water, the other three lie inland
-    box(-8, 57.5, -8, Q),                                        // land behind the quay leg along z = Q
-    box(-8, Q, Q, 57.5),                                         // land behind the quay leg along x = Q
-    box(PIER.x0, PIER.x1, Q, PIER.z1),                           // main pier
-    box(PIER.hx0, PIER.x1, PIER.hz0, PIER.z1),                   // pier head
-    box(J1.x0, J1.x1, J1.z - J1.hw, J1.z + J1.hw),               // side jetty along +X
-    box(J2.x - J2.hw, J2.x + J2.hw, J2.z0, J2.z1),               // side jetty along +Z
-    box(SLIP.x0, SLIP.x1, Q, 19.6),                              // slipway, down to where it meets the water
-  ];
 
   const pl = ctx.places;
   const P2 = (v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2) });

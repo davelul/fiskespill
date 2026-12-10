@@ -246,8 +246,9 @@ verdenskart med tåke (M), og nødrop på radioen etter oppdrag 20. Andre del er
 bygd samme dag: dampvinsj fra Hattie, trofévegg i vertshuset, to livbåter å slepe inn fra Storm Reach,
 Boltnose Sailfish og Stormglass, kjempeskyggen tegnet to ganger, tre vrak med Marigold, og by-trinn 4.
 
-Avvik i kapittel 5: by-trinn 4 er en tørrdokk (portalkran over slippen), ikke lang molo og stor kai, fordi
-moloen ville endret vannet og skummet ved kaia. Navigatøren Ruth Gale blir med gratis som belønning.
+By-trinn 4 er tørrdokk (portalkran over slippen), lang molo med stor kai og grønt havnelys. By-trinn 2 har
+fått den nye brygga. Vannet slår mot dem på samme måte som mot de gamle bryggene. Navigatøren Ruth Gale blir
+med gratis som belønning.
 
 Avvik fra tabellen: The One That Sings krever skumring, ikke tåke i tillegg (det ble for sjeldent).
 Harbour Lights tenner et nytt ytre fyr, fordi det store fyret allerede lyser.

@@ -17,7 +17,7 @@ const NW = 6; // wave components
 const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
-const NQ = 8; // straight quay walls / piers the water laps against
+const NQ = 12; // straight quay walls / piers the water laps against
 const NR = 16; // interactive 2D wave-equation ripple impulses per frame
 const NS = 8; // swimming animals (ducks, swan, turtle) continuously parting the water
 

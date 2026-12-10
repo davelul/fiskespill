@@ -209,7 +209,11 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
   town stage 4 and the Tempest Seiner).
 - **Town stage 4** is the dry dock: a steel gantry over the top of the slip with a hoist, keel blocks, plate
   and a "SALTWHISTLE DRY DOCK" sign (`dryDock()` in `harbor.js`, shown by `setStage(n >= 4)`). It is land only.
-  The long breakwater from the plan was left out because it would change the water and quay foam.
+  Stage 4 also builds the long breakwater (`MOLE`, `mole()`): a stone mole from the end of the loading quay out
+  to z = 44, with a parapet, armour rock, a walkable inner quay and a green harbour light. Stage 2 adds a third
+  jetty (`J3`, z = 53.5). Like the old piers, both are quay boxes for the sea (`harbor.quays`, pushed and taken
+  out by `setStage`, together with the stage 3 loading quay), so the water laps and stops at them the same way.
+  The sea takes up to 12 quay boxes now (`NQ` in `water.js`, was 8).
 - Not done: host-driven story in co-op (each player still has their own story).
 - Tests: the chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
   they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–4.
