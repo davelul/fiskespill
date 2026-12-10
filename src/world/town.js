@@ -44,7 +44,7 @@ function buildIslandGrid(prop) {
   const gy = new Float32Array(n).fill(-9);
   const block = new Uint8Array(n);
   const tris = [];
-  const isPort = prop.place === 'coralQuay';
+  const isPort = !!prop.port;
 
   // Pass 1: find ground / beach / quay / jetty surface elevation
   prop.group.traverseVisible((o) => {
@@ -383,8 +383,8 @@ export class Town {
     if (!this.site) {
       for (const id in this.boards) { const b = this.boards[id]; if (b.m.visible && Math.hypot(x - b.x, z - b.z) < 0.78) return false; }
       for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.46) return false; }
-    } else if (this.site.place === 'coralQuay' && this.g.ports) {
-      for (const id in this.g.ports.people) { const p = this.g.ports.people[id]; if (p.ch.group.visible && Math.hypot(x - p.x, z - p.z) < 0.46) return false; }
+    } else if (this._port()) {
+      for (const id in this._port().people) { const p = this._port().people[id]; if (p.ch.group.visible && Math.hypot(x - p.x, z - p.z) < 0.46) return false; }
     }
     return true;
   }
@@ -442,7 +442,7 @@ export class Town {
     let best = null, bestDist = 4.3;
     const checkProp = (p) => {
       if (!p || p.isle == null || p.isle < 0.8 || !p.group) return;
-      const bound = p.place === 'coralQuay' ? 42 : (p.isleR ?? p.r ?? 10) + 12;
+      const bound = p.port ? 42 : (p.isleR ?? p.r ?? 10) + 12;
       if (Math.hypot(ship.x - p.x, ship.z - p.z) > bound) return;
       const gr = buildIslandGrid(p);
       const hit = this._nearestLandingOnGrid(ship, gr.ok, gr.x0, gr.z0, gr.nx, gr.nz, gr.cell, bestDist);
@@ -473,6 +473,8 @@ export class Town {
     this.refresh();
   }
   leave() { this.me.group.visible = false; this.near = null; this.site = null; }
+  // The port you are standing on (Coral Quay, Ironholm), if any.
+  _port() { return this.site ? this.g.portBy?.[this.site.place] ?? null : null; }
 
   refreshRod() {
     const key = G.s.up.rod + '/' + G.s.up.line;
@@ -510,7 +512,7 @@ export class Town {
   // The dialogue box tells us who is talking, so they can turn to you.
   speaking(id) {
     this.speaker = id;
-    if (id && (this.npcs[id]?.here || (this.site?.place === 'coralQuay' && this.g.ports?.people[id]?.ch.group.visible))) this.talkTo = id;
+    if (id && (this.npcs[id]?.here || this._port()?.people[id]?.ch.group.visible)) this.talkTo = id;
     else if (!this.g.dialogue.open) this.talkTo = null;
   }
 
@@ -602,7 +604,7 @@ export class Town {
       }
     }
     if (g.dialogue.open && this.talkTo) {
-      const n = this.site?.place === 'coralQuay' ? g.ports?.people[this.talkTo] : this.npcs[this.talkTo];
+      const n = this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo];
       if (n) pl.face += angDiff(pl.face, Math.atan2(n.x - pl.x, n.z - pl.z)) * Math.min(1, dt * 8);
     }
     pl.y = damp(pl.y, this.gyNow(pl.x, pl.z), 16, dt);
@@ -631,21 +633,21 @@ export class Town {
           if (sp.auto) continue;
           if (sp.onFoot && sp.place === this.site.place) {
             pickBest({ ...sp, pri: -1.5 }, Math.hypot(sp.x - pl.x, sp.z - pl.z));
-          } else if (this.site.place === 'coralQuay' && sp.place === 'coralQuay') {
+          } else if (this._port() && sp.place === this.site.place) {
             pickBest({ ...sp, r: 22, pri: -1 }, Math.hypot(sp.x - pl.x, sp.z - pl.z));
           }
         }
-        // Coral Quay NPCs and Marlow's trade stall while ashore on Coral Quay
-        if (this.site.place === 'coralQuay' && g.ports) {
-          const pAt = g.ports.at;
-          for (const id in g.ports.people) {
-            const pp = g.ports.people[id];
+        // the people on a port's quay, and its trade counter, while ashore there
+        const port = this._port();
+        if (port) {
+          for (const id in port.people) {
+            const pp = port.people[id];
             if (!pp.ch.group.visible) continue;
             pickBest({ x: pp.x, z: pp.z, r: 2.5, pri: -0.3, label: `Talk to ${NPCS[id].short}`, act: () => { this.talkTo = id; g.quests.talk(id); } }, Math.hypot(pp.x - pl.x, pp.z - pl.z));
           }
-          if (g.ports.open) {
-            const sx = pAt.x - 3.4, sz = pAt.z + 9.2;
-            pickBest({ x: sx, z: sz, r: 2.8, pri: 0.2, label: "Trade at Marlow's stall", act: () => g.ports.openTrade() }, Math.hypot(sx - pl.x, sz - pl.z));
+          if (port.open) {
+            const { x: sx, z: sz, label } = port.stall;
+            pickBest({ x: sx, z: sz, r: 2.8, pri: 0.2, label, act: () => port.openTrade() }, Math.hypot(sx - pl.x, sz - pl.z));
           }
         }
       }
@@ -662,7 +664,7 @@ export class Town {
     const pl = this.pl;
     out.x = pl.x; out.y = pl.y; out.z = pl.z; out.vh = 23;
     if (this.g.dialogue.open && this.talkTo) {
-      const n = this.site?.place === 'coralQuay' ? this.g.ports?.people[this.talkTo] : this.npcs[this.talkTo];
+      const n = this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo];
       if (n) { out.x = (pl.x + n.x) / 2; out.z = (pl.z + n.z) / 2; out.vh = 15; }
     }
     return out;

@@ -14,6 +14,9 @@ import { Salvage } from './world/salvage.js';
 import { Landmarks } from './world/landmarks.js';
 import { Observe } from './game/observe.js';
 import { Ports } from './world/ports.js';
+import { Ironholm } from './world/ironholm.js';
+import { Rescue } from './world/rescue.js';
+import { WorldMap } from './ui/worldmap.js';
 import { Town } from './world/town.js';
 import { Quests } from './game/quests.js';
 import { Dialogue } from './ui/dialogue.js';
@@ -59,6 +62,9 @@ class Game {
     this.world.fixed = this.landmarks.props;
     this.observe = new Observe(this);
     this.ports = new Ports(this);
+    this.iron = new Ironholm(this);
+    this.portBy = { coralQuay: this.ports, ironholm: this.iron };   // the ports at sea, by their place on the map
+    this.rescue = new Rescue(this);
     this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
     this.hunt = new Hunt(this);
@@ -66,6 +72,7 @@ class Game {
     this.hud = new Hud(this);
     this.panels = new Panels(this);
     this.dialogue = new Dialogue(this);
+    this.worldmap = new WorldMap(this);
     this.quests = new Quests(this);
     this.town = new Town(this);
     this.ship.group.visible = !!G.s.boat;
@@ -417,6 +424,7 @@ class Game {
       if (code === 'KeyP') { panels.togglePause(); continue; }
       if (panels.pause) continue;
       if (code === 'KeyJ') { if (panels.journal) panels.closeJournal(); else panels.openJournal(); continue; }
+      if (code === 'KeyM') { if (this.mode !== 'title' && (!panels.open || panels.mapEl)) this.worldmap.toggle(); continue; }
       if (code === 'Tab') { if (this.mode !== 'title') panels.toggleCargo(); continue; }
       if (panels.open || this.sinking) continue;
       if (this.mode === 'town') {
@@ -500,7 +508,7 @@ class Game {
     this._pollInput();
     this._keys();
     const coop = this.coop;
-    const paused = !coop.active && (!!panels.pause || !!panels.journal || !!panels.cargo); // a shared sea never stops
+    const paused = !coop.active && (!!panels.pause || !!panels.journal || !!panels.cargo || !!panels.mapEl); // a shared sea never stops
     const dt = paused ? 0 : dtReal;
     this.time += dt;
     if (this._timers) for (let i = this._timers.length - 1; i >= 0; i--) { const tm = this._timers[i]; tm.t -= dt; if (tm.t <= 0) { this._timers.splice(i, 1); tm.fn(); } }
@@ -581,6 +589,9 @@ class Game {
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
       this.ports.update(dt, this.time);
+      this.iron.update(dt, this.time);
+      this.rescue.update(dt);
+      this.worldmap.update(dt);
       this.observe.update(dt);
     }
     this.dialogue.update(dtReal);

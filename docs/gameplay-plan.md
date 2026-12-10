@@ -237,6 +237,17 @@ Utsatt til senere milepæler:
 - By-trinnene endrer foreløpig lykter, folk og skilt på dørene, ikke selve husene.
 - Ingen nye lyder og ingen stemmer.
 
+**Milepæl 2 og 3 er lagt ut** (oppdrag 8–22).
+
+**Milepæl 4 deles i to.** Første del er kapittel 4, «Deep Green» (oppdrag 23–29), bygd 10. desember 2026:
+Ironholm med Hattie Flint (jern, lampeolje, handelsrute og pristavle), revne garn og den første haien,
+harpunen låses opp, tareskoger på kartet, Singing Ling og Tobias's Whistle, det ytre fyret på Marrow Rock,
+verdenskart med tåke (M), og nødrop på radioen etter oppdrag 20. Andre del er kapittel 5 (oppdrag 30–36):
+berging med vinsj, trofévegg, storm, kjempeskyggen og by-trinn 4.
+
+Avvik fra tabellen: The One That Sings krever skumring, ikke tåke i tillegg (det ble for sjeldent).
+Harbour Lights tenner et nytt ytre fyr, fordi det store fyret allerede lyser.
+
 ## 8. Risiko
 
 - **Byen i trinn.** Havna er i dag én sammenslått modell. Den må deles opp så deler kan skjules og legges til.

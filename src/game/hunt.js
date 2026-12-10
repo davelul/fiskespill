@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Builder, disposeObject } from '../render/builder.js';
 import { buildFish, buildFishShadow, fishLength, animateFish } from '../models/fishmodel.js';
+import { FISH_BY_ID } from '../data/fish.js';
 import { G, rollSpecies, rollWeight, addCatch, fishLevel, speciesIn, crewLevel } from './state.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
@@ -96,8 +97,11 @@ export class Hunt {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       const cap = zone.danger >= 4 ? 2 : 1;
-      this.spawnT = rand(35, 70) * (zone.danger >= 5 ? 0.8 : 1);
-      if (!ship.frozen && distHome > 230 && this.creatures.length < cap && speciesIn(zone.id, 'harpoon').length) this._spawn();
+      // the creature a quest sends you to hunt turns up sooner, in its own waters
+      const want = g.quests?.wantedFish, wsp = want ? FISH_BY_ID[want] : null;
+      const hunted = wsp && wsp.method === 'harpoon' && wsp.zone === zone.id && ship.stats.harpoon && !this.creatures.some((c) => c.sp.id === want);
+      this.spawnT = hunted ? rand(15, 25) : rand(35, 70) * (zone.danger >= 5 ? 0.8 : 1);
+      if (!ship.frozen && distHome > 230 && this.creatures.length < cap && speciesIn(zone.id, 'harpoon').length) this._spawn(hunted && Math.random() < 0.75 ? wsp : undefined);
     }
     for (let i = this.creatures.length - 1; i >= 0; i--) this._creature(this.creatures[i], dt);
 

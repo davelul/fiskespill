@@ -19,7 +19,8 @@
 //   cargo    bring `n` loads of `item` (CARGO in state.js) to `npc`; you can hand them over a few at a time
 //   netkg    land `kg` kilos of fish with the net
 //   tow      pass a line to the boat aground at `place`, and tow her to `to`
-// A `catch` step may name the `fish` it wants.
+// A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon).
+// A `survey` step may say what you `found` at each mark, and `spawn` a creature when the last is done.
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -113,6 +114,21 @@ export const NPCS = {
       ['I keep the radio on. If anyone else gets stuck out there, you will hear it.', 'Lemons for scurvy, Marlow says. I have never once had scurvy. I am starting to suspect it is the lemons.'],
     ],
   },
+  // ---- out on Ironholm, at the edge of the open blue (chapter 4) ----
+  hattie: {
+    name: 'Hattie Flint', short: 'Hattie', where: 'on Ironholm', port: 'iron', face: 0,
+    outfit: { coat: 0x4a3a32, pants: 0x2a2a2e, skin: 0xd9a070, hat: 'bandana', hatCol: 0x2a2a2e, hair: 0xb8b0a8, boots: 0x1f1f22 },
+    chat: [
+      ['A year of hammering iron for nobody. I got very good at it. Nobody noticed.', 'The rock is black, the sea is blue, and the food is limpets. Come for the view.'],
+      ['Iron by the load, oil by the barrel, and opinions for free.', 'Boats coming and going again. I had forgotten how much I like shouting at sailors.'],
+    ],
+  },
+};
+
+// The ports out at sea: the place on the map, the flag that says you have found it, and the quest that finds it.
+export const PORTS = {
+  coral: { place: 'coralQuay', flag: 'coralQuay', quest: 'q15', name: 'Coral Quay' },
+  iron: { place: 'ironholm', flag: 'ironholm', quest: 'q26', name: 'Ironholm' },
 };
 
 // Where someone is right now: 'town', a port id ('coral'), or null (not anywhere you can find them yet).
@@ -121,7 +137,8 @@ export function npcAt(id, s) {
   if (!d.port) return 'town';
   if (d.moves && s.done[d.moves]) return 'town';
   if (d.appears && !s.done[d.appears] && !(s.quest?.id === d.appears && s.quest.step > 0)) return null;
-  if (!s.flags.coralQuay && !(s.quest?.id === 'q15')) return null;
+  const pt = PORTS[d.port];
+  if (!s.flags[pt.flag] && !(s.quest?.id === pt.quest)) return null;
   return d.port;
 }
 // 'at Coral Quay', 'on the long pier', ...
@@ -144,7 +161,7 @@ export const SHOPS = {
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
-export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef' };
+export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green' };
 
 export const QUESTS = [
   {
@@ -649,6 +666,176 @@ export const QUESTS = [
     ],
     reward: { money: 0, stage: 3 },
     banner: ['CHAPTER THREE COMPLETE', 'Across the Reef', 'Saltwhistle is a trading town.'],
+  },
+  // ---- Chapter 4: Deep Green ---------------------------------------------------------------------
+  {
+    id: 'q23', ch: 4, title: 'Something Took the Nets', giver: 'nell',
+    offer: [
+      ['nell', 'Three boats came in from the Kelp Deeps this week with half a net each. Not snagged. Bitten.'],
+      ['nell', 'The skippers say it was the kelp. Kelp does not have teeth. I want to know what does.'],
+      ['nell', 'Their nets are still out there, what is left of them, floating on their corks. Find three and have a look at them for me. Carefully.'],
+    ],
+    steps: [
+      { type: 'survey', points: ['netA', 'netB', 'netC'], found: 'Torn net looked over', spawn: 'salmon_shark', text: 'Find 3 torn nets in the Kelp Deeps (sail over each)' },
+      {
+        type: 'talk', npc: 'nell', text: 'Tell Nell what took the nets',
+        lines: [
+          ['you', 'Bite marks. Big ones, in a half-moon. And something followed me out of the kelp.'],
+          ['nell', 'A shark. In the kelp. They used to keep to the open blue.'],
+          ['nell', 'First the fish go, then the things that eat the fish come in after us. Go and see Otis. If anyone has a cure for teeth, it is him.'],
+        ],
+      },
+    ],
+    reward: { money: 400 }, got: 'Something is hunting in the kelp',
+  },
+  {
+    id: 'q24', ch: 4, title: 'Teeth', giver: 'otis',
+    offer: [
+      ['otis', 'A salmon shark, by Nell\'s account. Warm-blooded, quick, and it has decided our nets are a buffet.'],
+      ['otis', 'I have a crossbow harpoon I swore I would never sell again. I am not selling it. I am lending it. It is on your bow.'],
+      ['otis', 'Go back to the kelp and land that shark. H takes up the harpoon, the mouse aims, SPACE fires. Then haul, and ease off when the rope sings.'],
+    ],
+    start: { harpoon: 2 },
+    steps: [
+      { type: 'catch', n: 1, fish: 'salmon_shark', where: 'boat', text: 'Harpoon a Salmon Shark in the Kelp Deeps (H takes up the harpoon)' },
+      {
+        type: 'talk', npc: 'otis', text: 'Tell Otis the shark is landed',
+        lines: [
+          ['otis', 'Four hundred kilos of bad temper, and you still have both arms. That is the part that impresses me.'],
+          ['otis', 'Keep the crossbow. Consider it paid for in stories. The harpoons go back on the wall, and anyone with the coin can have a better one.'],
+        ],
+      },
+    ],
+    reward: { money: 500, flag: 'harpoons' }, got: 'Harpoons at the Tackle Shop',
+  },
+  {
+    id: 'q25', ch: 4, side: true, title: 'The Otter\'s Larder', giver: 'wren',
+    offer: [
+      ['wren', 'Otters! In the Kelp Deeps, floating on their backs, holding a stone they are very proud of. I have that on good authority. Mine.'],
+      ['wren', 'Where there are otters there are urchins, where there are urchins there is kelp, and where there is kelp there are fish. It is a larder. I want to know if it is still stocked.'],
+      ['wren', 'Sketch me an otter and a humpback whale out there. Then find the three great kelp forests, and I will put them on your chart for good.'],
+    ],
+    steps: [
+      { type: 'observe', animals: ['otter', 'whale'], text: 'Sketch a sea otter and a humpback whale in the Kelp Deeps (lie still near them)' },
+      { type: 'survey', points: ['kelpWest', 'kelpNorth', 'kelpEast'], found: 'Kelp forest found', text: 'Find the 3 great kelp forests in the Kelp Deeps (sail over each)' },
+      {
+        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches and soundings',
+        lines: [
+          ['wren', 'Otters, whales, three forests and every one of them full of fish. The larder is stocked. Somebody simply moved the furniture.'],
+          ['wren', 'I have inked the forests on your chart. Fish there and you will not go home light.'],
+        ],
+      },
+    ],
+    reward: { money: 350, flag: 'kelpMap' }, got: 'The kelp forests are marked on your chart (M)',
+  },
+  {
+    id: 'q26', ch: 4, title: 'Iron Ribs', giver: 'meg',
+    offer: [
+      ['meg', 'The cutter is a good boat. The next one is a working boat: a trawler, steel-framed, with a winch that could lift a cow.'],
+      ['meg', 'Steel-framed needs iron. Before the Howl it came from Ironholm, a smelter on a black rock at the edge of the open blue. Nobody has heard a word from there since.'],
+      ['meg', 'Go out past the kelp to where the water turns dark. Chart the edge for me, find Ironholm, and if Hattie Flint is still alive, bring me fifteen loads of iron.'],
+    ],
+    steps: [
+      { type: 'survey', points: ['edgeNorth', 'edgeWest'], found: 'Edge of the Open Blue charted', text: 'Chart the edge of the Open Blue at 2 marks (sail over each)' },
+      {
+        type: 'spot', place: 'ironholm', npc: 'hattie', label: 'Come in alongside the jetty', flag: 'ironholm', text: 'There is a smoking chimney on a black rock. Find Ironholm',
+        then: { card: 'A black rock with a chimney on it, and the chimney is smoking. Somewhere a hammer is ringing, steady as a clock.' },
+        lines: [
+          ['hattie', 'Well. A boat. I had money on nobody ever coming back. Lost it to myself.'],
+          ['hattie', 'Hattie Flint. I smelt iron here, and for a year I have smelted it for nobody.'],
+          ['you', 'Meg Carver at Saltwhistle needs iron for a trawler.'],
+          ['hattie', 'Meg! Still building boats out of hope and string? Tell her the forge never went out. I sell by the load, like anyone honest.'],
+        ],
+      },
+      {
+        type: 'cargo', npc: 'meg', item: 'iron', n: 15, text: 'Carry 15 iron home to Meg at the shipyard',
+        short: [['meg', 'No iron, no frames. Hattie sells it by the load out on Ironholm.']],
+        part: [['meg', 'Good iron. Heavy as sin. Bring the rest when you have it.']],
+        lines: [
+          ['meg', 'Fifteen. I can feel the frames already.'],
+          ['meg', 'She will be the Marigold Trawler. Wide in the beam, slow to anger, and a hold you could lose a cow in. Bring the money and she is yours.'],
+        ],
+      },
+    ],
+    reward: { money: 700, hull: 1 }, got: 'The Marigold Trawler can be built',
+  },
+  {
+    id: 'q27', ch: 4, title: 'Salt Run', giver: 'molly',
+    offer: [
+      ['molly', 'Hattie Flint, alive! I thought the Howl had taken her. She has been living on limpets for a year, you say?'],
+      ['molly', 'I salted twenty barrels of fish this autumn, back when we had too much for once. That woman needs them more than my cellar does.'],
+      ['molly', 'I have had them rolled down and stowed in your hold. Take them out to Ironholm. She will pay in iron or in gossip, and I will take either.'],
+    ],
+    start: { cargo: { saltfish: 20 } },
+    steps: [
+      {
+        type: 'cargo', npc: 'hattie', item: 'saltfish', n: 20, text: 'Carry 20 barrels of salt fish to Hattie on Ironholm',
+        short: [['hattie', 'Salt fish? From Molly? Then where is it? Go back and fetch it.']],
+        part: [['hattie', 'Keep them coming. I have a smelter to feed, and the smelter is me.']],
+        lines: [
+          ['hattie', 'Molly\'s salt fish. I could weep, and I never weep. It rusts the tools.'],
+          ['hattie', 'Here is the bargain. You bring me timber and stone from that lemon fellow on the reef, and I pay better than he charges. I sell you iron and oil. Boats going back and forth, like the old days.'],
+          ['hattie', 'I have chalked the prices up on a board, so nobody can say I cheated them. Nobody would. But they could.'],
+        ],
+      },
+    ],
+    reward: { money: 600, flag: 'ironRoute' }, got: 'A trade route: Hattie buys timber and stone, and keeps a price board',
+  },
+  {
+    id: 'q28', ch: 4, side: true, title: 'The One That Sings', giver: 'tobias',
+    offer: [
+      ['tobias', 'When I was a boy there was a fish in the kelp that sang. At dusk, when the light goes copper. My father heard it. I heard it, once.'],
+      ['tobias', 'Everybody laughed at me. Then they stopped laughing, because nobody could catch one to prove me wrong.'],
+      ['tobias', 'Go out to the kelp at dusk and land me a Singing Ling. I am too old to sail out there, and too proud to die not knowing.'],
+    ],
+    steps: [
+      { type: 'catch', n: 1, fish: 'singing_ling', where: 'boat', text: 'Catch a Singing Ling in the Kelp Deeps, at dusk' },
+      {
+        type: 'talk', npc: 'tobias', text: 'Tell Old Tobias about the Singing Ling',
+        lines: [
+          ['tobias', 'It hummed? On the hook? I knew it. Sixty years I knew it.'],
+          ['tobias', 'Take my whistle. I played it to the fish every morning and they never once came. Maybe it works better on boats.'],
+        ],
+      },
+    ],
+    reward: { money: 300, relic: 'whistle' }, got: 'Relic: Tobias\'s Whistle',
+  },
+  {
+    id: 'q29', ch: 4, title: 'Harbour Lights', giver: 'amos',
+    offer: [
+      ['amos', 'My light reaches the edge of the kelp and no further. Past that, a boat coming home from Ironholm is feeling its way in the dark.'],
+      ['amos', 'There was an outer light once, on Marrow Rock, halfway out. The Howl threw the lantern into the sea. The tower still stands.'],
+      ['amos', 'Twenty loads of stone to make good the top, five of iron for a new lantern, and four barrels of oil to light it. Bring them here, and we will put her back together.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'amos', item: 'stone', n: 20, text: 'Bring Amos 20 stone for the tower',
+        short: [['amos', 'Stone first. Marlow has a whole fort of it out at Coral Quay.']],
+        part: [['amos', 'Stack it by the steps. More, when you have it.']],
+        lines: [['amos', 'That is the tower seen to. Now the lantern.']],
+      },
+      {
+        type: 'cargo', npc: 'amos', item: 'iron', n: 5, text: 'Bring Amos 5 iron for the lantern',
+        short: [['amos', 'Iron for the lantern. Hattie on Ironholm, if she still has a fire going.']],
+        part: [['amos', 'Good. A little more.']],
+        lines: [['amos', 'Hattie\'s iron. It rings when you knock it. That is how you know.']],
+      },
+      {
+        type: 'cargo', npc: 'amos', item: 'oil', n: 4, text: 'Bring Amos 4 barrels of lamp oil',
+        short: [['amos', 'Oil, four barrels. Hattie sells that too.']],
+        part: [['amos', 'Every barrel is a night of light. Bring the rest.']],
+        lines: [['amos', 'That is everything.']],
+        then: { card: 'Two days of Meg shouting up the tower and Amos shouting down it. The new lantern goes up on a rope, very slowly.' },
+        lines2: [['amos', 'She is all up there but the light. I would like you to strike it. My knees and ladders fell out years ago.']],
+      },
+      {
+        type: 'spot', place: 'outerLight', label: 'Light the Outer Light', flag: 'outerLight', text: 'Sail out to Marrow Rock and light the Outer Light',
+        then: { card: 'You climb the tower, trim the wick and strike a match. The lantern catches, and the lens throws it out across the kelp.' },
+        lines: [['you', 'There. Now they can find their way home.']],
+      },
+    ],
+    reward: { money: 800 },
+    banner: ['CHAPTER FOUR COMPLETE', 'Deep Green', 'A light at the edge of the blue.'],
   },
 ];
 

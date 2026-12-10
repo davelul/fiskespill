@@ -317,3 +317,13 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #dialogue .say { font-size: 18.5px; line-height: 1.42; color: #f2f6fc; min-height: 52px; }
 #dialogue .cont { position: absolute; right: 16px; bottom: 7px; font-size: 12px; color: var(--dim); }
 #hud .tool.hidden, #hud .stat.hidden { display: none !important; }
+
+/* The world map (M): a chart under fog */
+#worldmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: linear-gradient(180deg, #1d3150, #132137); max-height: 96%; }
+#worldmap .head { display: flex; align-items: center; gap: 10px; }
+#worldmap .head .sp { flex: 1; }
+#worldmap .head h2 { white-space: nowrap; }
+#worldmap .body { padding: 6px 14px; display: flex; justify-content: center; }
+#worldmap canvas { border-radius: 50%; width: min(720px, 74vh); height: min(720px, 74vh); box-shadow: 0 0 0 3px rgba(255, 207, 92, 0.35), 0 8px 30px rgba(0, 0, 0, 0.5); }
+#worldmap .foot { padding: 6px 16px 12px; color: var(--dim); font-size: 13px; text-align: center; }
+.item.board .right span { text-align: right; font-weight: 700; }

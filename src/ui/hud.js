@@ -73,7 +73,7 @@ export class Hud {
       h('div', { id: 'minimap', class: 'frame' }, this.mapCanvas), this.zoneName));
     this.tools = {};
     const tool = (id, key, ic, label) => (this.tools[id] = h('div', { class: 'tool frame' }, h('kbd', {}, key), icon(ic), h('span', { class: 'lbl' }, label), h('div', { class: 'fillbar hidden' }, h('i'))));
-    this.el.append(h('div', { id: 'toolbar' }, tool('rod', 'SPACE', 'rod', 'Rod'), tool('harpoon', '2', 'harpoon', 'Harpoon'), tool('net', 'N', 'net', 'Net'), tool('walk', 'F', 'walk', 'Walk'), tool('journal', 'J', 'book', 'Journal'), tool('hold', 'TAB', 'crate', 'Hold')));
+    this.el.append(h('div', { id: 'toolbar' }, tool('rod', 'SPACE', 'rod', 'Rod'), tool('harpoon', '2', 'harpoon', 'Harpoon'), tool('net', 'N', 'net', 'Net'), tool('walk', 'F', 'walk', 'Walk'), tool('journal', 'J', 'book', 'Journal'), tool('chart', 'M', 'map', 'Chart'), tool('hold', 'TAB', 'crate', 'Hold')));
     this.prompt = h('div', { id: 'prompt', class: 'frame hidden' });
     this.hint = h('div', { id: 'hint' });
     this.banner = h('div', { id: 'banner' });
@@ -644,12 +644,13 @@ export class Hud {
       if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
     }
     // ports you have found: a badge with a lemon on it
-    if (!ashore && G.s.flags.coralQuay && g.ports) {
-      const pt = g.ports.at, [x, y] = P(pt.x, pt.z), r = 6;
+    if (!ashore) for (const [port, flag, col, ic] of [[g.ports, 'coralQuay', '#e0b02a', 'lemon'], [g.iron, 'ironholm', '#8a96a6', 'ingot']]) {
+      if (!port || !G.s.flags[flag]) continue;
+      const pt = port.at, [x, y] = P(pt.x, pt.z), r = 6;
       if (x > 6 && y > 6 && x < S - 6 && y < S - 6) {
-        disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, '#e0b02a');
+        disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, col);
         c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
-        c.strokeStyle = '#fff8e6'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath('lemon'));
+        c.strokeStyle = '#fff8e6'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath(ic));
         c.restore();
       }
     }

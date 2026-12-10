@@ -134,10 +134,10 @@ src/render/               pixel pipeline and bloom, surface and lantern shaders,
 src/models/               boats, upgrade parts, fish, characters, harbour, props
 src/world/                zones and props, weather, the player's ship and physics,
                           walking around town, salvage adrift, the story's fixed places at sea,
-                          Coral Quay and the tow
+                          Coral Quay and the tow, Ironholm, calls for a tow on the radio
 src/game/                 state and economy, quests, rod fishing, harpoon and monsters, nets,
                           sketching animals
-src/ui/                   HUD, dialogue, minigames, shop panels, journal, icon set
+src/ui/                   HUD, dialogue, minigames, shop panels, journal, world map (M), icon set
 src/data/                 fish, ships, upgrades, crew, zones, story (people and quests),
                           animals, relics
 src/audio/                sound engine: sample playback, synthesised effects, ambience, music

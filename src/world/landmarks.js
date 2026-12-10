@@ -20,12 +20,26 @@ export const PLACES = {
   // chapter 3, out in Coral Gardens (built by world/ports.js)
   coralQuay: { x: 520, z: 390, name: 'Coral Quay', kind: 'port' },
   reef: { x: 372, z: 566, name: 'Pike Reef', kind: 'reef' },
+  // chapter 4: Hattie's smelter at the edge of the open blue (built by world/ironholm.js), and Amos's outer light
+  ironholm: { x: -770, z: 850, name: 'Ironholm', kind: 'port' },
+  outerLight: { x: -430, z: 735, name: 'Marrow Rock', kind: 'tower' },
 };
 // where Mayor Brine wants soundings taken (quest 15)
 export const SURVEY_SPOTS = {
   reefNorth: { x: 478, z: 262, name: 'the north edge of the reef' },
   reefEast: { x: 640, z: 268, name: 'the eastern shoals' },
   reefSouth: { x: 470, z: 520, name: 'the southern bommies' },
+  // the torn nets Nell sends you to look at (quest 23): they float there while she wants them found
+  netA: { x: 120, z: 860, name: 'the first net', net: true },
+  netB: { x: -150, z: 905, name: 'the second net', net: true },
+  netC: { x: 330, z: 820, name: 'the third net', net: true },
+  // Dr. Wren's three great kelp forests (quest 25), which stay on the chart once found
+  kelpWest: { x: -560, z: 620, name: 'the Western Forest', kelp: true },
+  kelpNorth: { x: 60, z: 1010, name: 'the Northern Forest', kelp: true },
+  kelpEast: { x: 760, z: 500, name: 'the Eastern Forest', kelp: true },
+  // where Meg wants the edge of the open blue charted (quest 26)
+  edgeNorth: { x: -330, z: 1200, name: 'the northern edge' },
+  edgeWest: { x: -1080, z: 560, name: 'the western edge' },
 };
 // where Amos wants his four buoys: round the Teeth, one on each side
 export const BUOY_SPOTS = [[-206, 130], [-184, 152], [-206, 174], [-228, 152]];
@@ -59,6 +73,44 @@ function chestMesh() {
   const m = b.mesh();
   m.userData.noWalkBlock = true;
   return m;
+}
+
+// A torn net adrift: a ring of corks round a dark, ragged patch of mesh, and a little flag on a float.
+function tornNet(rnd) {
+  const b = new Builder();
+  for (let i = 0; i < 11; i++) {
+    if (rnd() < 0.25) continue;                         // a gap where the net was bitten through
+    const a = (i / 11) * TAU, r = 3.2 + rnd() * 0.8;
+    b.sphere(Math.cos(a) * r, 0.08, Math.sin(a) * r, 0.22, i % 2 ? 0xe8a030 : 0xd9d2c0, 5, 0.16, 0.22, { rings: 3 });
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * TAU, r = rnd() * 2.6, w = 0.9 + rnd() * 1.4, d = 0.5 + rnd() * 0.9;
+    b.push().move(Math.cos(a) * r, 0.04, Math.sin(a) * r).rotY(rnd() * TAU);
+    b.quad([-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [w / 2, 0, d / 2], [-w / 2, 0, d / 2], [0x3a4a3a, 0x4a5a42, 0x2f3a30][i % 3]);
+    b.pop();
+  }
+  b.cyl(2.6, -0.1, 1.4, 0.18, 0.18, 0.5, 0xc0392b, 6); b.box(2.6, 0.4, 1.4, 0.05, 1.3, 0.05, 0x3a2a1a); b.box(2.82, 1.45, 1.4, 0.42, 0.28, 0.03, 0xf2c230);
+  const m = b.build({ castShadow: false });
+  m.userData.noWalkBlock = true;
+  return m;
+}
+
+// The outer light on Marrow Rock: a white stone tower with a red band and an iron lantern, dark until quest 29.
+const DARK_GLASS = new THREE.MeshBasicMaterial({ color: 0x23303a });
+const LIT_GLASS = new THREE.MeshBasicMaterial({ color: 0xffe2a0, toneMapped: false });
+function towerMesh() {
+  const b = new Builder();
+  b.cyl(0, 0.6, 0, 1.9, 2.3, 1.2, 0x8a8f94, 10);
+  b.cyl(0, 1.8, 0, 1.35, 1.75, 6.4, 0xeeeae0, 10);
+  b.cyl(0, 5.0, 0, 1.4, 1.55, 1.1, 0xc0392b, 10);
+  b.cyl(0, 8.2, 0, 1.75, 1.75, 0.2, 0x3b3f45, 10);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; b.box(Math.cos(a) * 1.65, 8.4, Math.sin(a) * 1.65, 0.05, 0.6, 0.05, 0x3b3f45); }
+  b.cyl(0, 9.9, 0, 0.9, 0.2, 0.8, 0x3b3f45, 8); b.sphere(0, 10.8, 0, 0.14, 0x3b3f45, 5);
+  b.box(0, 2.0, 1.52, 0.7, 1.3, 0.12, 0x34506b);
+  const group = b.build();
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.5, 8), DARK_GLASS);
+  glass.position.y = 9.1; group.add(glass);
+  return { group, glass };
 }
 
 export class Landmarks {
@@ -101,9 +153,29 @@ export class Landmarks {
         }
         pl.prop = put(def, pl.x, pl.z, { place: id });
         pl.r = def.isleR ?? def.r;
+      } else if (pl.kind === 'tower') {
+        const rock = PROPS.rock(rnd, ZONES[4]); put(rock, pl.x, pl.z, { place: id });
+        const t = towerMesh(); t.group.position.set(pl.x, 0, pl.z); game.scene.add(t.group);
+        this.tower = t; this.towerProp = { group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, isle: null, ph: 0, light: null };
+        this.props.push(this.towerProp);
+        pl.r = Math.max(rock.r, 6);
       } else if (pl.kind === 'rocks') {
         for (const [dx, dz] of [[0, 0], [5, -3], [-4, 4], [2, 6]]) { const def = PROPS.rock(rnd, zone2); def.group.rotation.y = rnd() * TAU; put(def, pl.x + dx, pl.z + dz, { place: id }); }
         pl.r = 10;
+      }
+    }
+    // the torn nets (quest 23) and the kelp forests (quest 25)
+    this.nets = {};
+    for (const [id, sp] of Object.entries(SURVEY_SPOTS)) {
+      if (sp.net) { const m = tornNet(makeRng(31 + Math.round(sp.x))); m.position.set(sp.x, 0, sp.z); m.visible = false; game.scene.add(m); this.nets[id] = m; }
+      if (sp.kelp) {
+        const kr = makeRng(500 + Math.round(sp.x * 3 + sp.z));
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * TAU + kr() * 0.6, d = i ? 9 + kr() * 10 : 0, def = PROPS.kelp(kr);
+          const x = sp.x + Math.cos(a) * d, z = sp.z + Math.sin(a) * d;
+          def.group.position.set(x, 0, z); def.group.rotation.y = kr() * TAU; game.scene.add(def.group);
+          this.props.push({ ...def, x, z, ph: kr() * 10 });
+        }
       }
     }
     // gold markers for the things to do out here (moved onto whichever spots the story wants)
@@ -124,6 +196,10 @@ export class Landmarks {
       def.group.position.set(x, 0, z); this.g.scene.add(def.group);
       this.props.push(this.buoys[i]);
     });
+    const q = G.s.quest;
+    for (const id in this.nets) this.nets[id].visible = q?.id === 'q23' && q.step === 0 && !q.got[id];
+    const lit = !!G.s.flags?.outerLight;
+    if (this.tower) { this.tower.glass.material = lit ? LIT_GLASS : DARK_GLASS; this.towerProp.light = lit ? { y: 10.6, color: 0xffd98a, range: 34 } : null; }
     const dug = !!G.s.done?.q11 || !!G.s.flags?.chest;
     if (this.digMark) this.digMark.visible = !dug;
     if (this.chest) this.chest.visible = dug;

@@ -2,7 +2,7 @@
 
 Read this first, then `README.md` (features and code map) and `docs/gameplay-plan.md` (the approved plan, in
 Norwegian). This file says what the game is, what is done, what comes next, and how the owner likes to work.
-Last updated 9 December 2026, at commit `28d03aa`.
+Last updated 10 December 2026 (milestone 4, part 1).
 
 ## 1. What this is
 
@@ -65,7 +65,8 @@ away. The story ends with a choice: kill it or let it sleep.
 ## 3. Deploying
 
 - The live site is built by `.github/workflows/pages.yml`. **Only the repository's default branch can
-  deploy**, and today that is `claude/sharp-gauss-dx6ws3`, not `main`. Check with
+  deploy**. Since 10 December 2026 that is `main` (the owner switched it); the notes below about
+  `claude/sharp-gauss-dx6ws3` are history. Check with
   `gh api repos/davelul/fiskespill --jq .default_branch`.
 - So far every change was pushed to `claude/sharp-gauss-dx6ws3` (which deploys) and also to `main`
   (`git push origin HEAD:refs/heads/main`). Runs on `main` always fail with an environment-protection
@@ -169,6 +170,37 @@ play-test:
 - Tests: `tools/m2kit.js` still works for these quests; the chapter 3 flow test lives in the thread
   (`/tmp/m3/flow.js`, not kept). Two-player tests use `?net=local` and two pages in one browser context.
 
+**Milestone 4, part 1: chapter 4, "Deep Green" (quests 23–29), is built** (10 December 2026) on top of the
+owner's own performance and graphics work from 10 December (made with Gemini, pushed straight to `main`):
+
+- **Ironholm** (`src/world/ironholm.js`, `PLACES.ironholm` at -770, 850, on the edge of the open blue): a black
+  rock with Hattie Flint's smelter (smoking chimney, furnace glow), her cottage, a quay and jetty laid out like
+  Coral Quay's. Step ashore from the jetty; her counter is harbour panel tab `iron`: she buys 10 fish a day,
+  sells iron and lamp oil (20 loads a day each), and after quest 27 (`flags.ironRoute`) buys timber and stone
+  dearer than Marlow sells them, with a price board. Ports at sea are found through `game.portBy[place]`
+  (`coralQuay`, `ironholm`); each has `people`, `present()`, `open`, `stall` and `openTrade()`. `PORTS` in
+  `story.js` says which flag and quest find each port; `npcAt` uses it.
+- **Cargo:** `iron`, `oil` (sold on Ironholm) and `saltfish` (Molly's barrels, not for sale). `CARGO[id].port`
+  says who sells it.
+- **Quests 23–29:** torn nets (survey marks with floating nets; the last one `spawn`s a Salmon Shark),
+  Teeth (Otis lends the crossbow harpoon with `start: { harpoon: 2 }`; the hunted fish spawns sooner when a
+  quest wants it), The Otter's Larder (otter, whale, three fixed kelp forests; `flags.kelpMap` inks them on the
+  chart), Iron Ribs (chart the edge, find Ironholm, 15 iron; then the Marigold Trawler can be bought), Salt Run,
+  The One That Sings (new legendary `singing_ling`, zone 4, at dusk; relic Tobias's Whistle, +5% speed), and
+  Harbour Lights (stone, iron and oil to Amos, then light the Outer Light on Marrow Rock, -430, 735; it glows
+  at night once `flags.outerLight`). The owner's lighthouse beam was not touched.
+- **Gates:** harpoons at the Tackle Shop after quest 24; the trawler after quest 26. Relics in the sea chest
+  can be swapped in from the journal (click one).
+- **World map** (`src/ui/worldmap.js`, key M): the sea turned like the screen, under fog that lifts 160 m
+  round wherever you sail (`G.s.chart`, a bit per 100 m square, base64). Zones, ports, fixed places, kelp
+  forests and quest marks.
+- **Calls for a tow** (`src/world/rescue.js`): after quest 20, at most once a day at sea, Dory radios about a
+  boat with a dead engine 170–260 m away. E passes a line; towing her into the nearest known harbour pays
+  60 + 5 × the zone's value. An unanswered call ends after a day. Not in co-op.
+- Not done: host-driven story in co-op (each player still has their own story), and chapter 5.
+- Tests: the chapter 4 flow test lived in the thread (`/tmp/m4/flow.js`, not kept); it uses `tools/m2kit.js`
+  and walks quests 23–29 in order.
+
 ## 5. What comes next
 
 1. **Ask the owner how milestone 1 plays now**, and fix what they report.
@@ -188,7 +220,9 @@ play-test:
    The full table is in `docs/gameplay-plan.md`, section 4, chapter 2.
 3. **Later milestones:**
    - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
-   - **Milestone 4:** Ironholm, predators as quests, salvage, trophy wall, world map with fog, town stage 4.
+   - **Milestone 4:** part 1 (chapter 4, quests 23–29) built, see section 4. Part 2 is chapter 5
+     (quests 30–36): the steam winch and salvage from wrecks, the trophy wall, the storm quests, the big
+     shadow, and town stage 4.
    - **Milestone 5:** Frostfang Station, ice-breaking, the lightship, the final fight, town stage 5.
    - **After quest 50:** the maelstrom and an underwater map.
 4. **Owner decisions already made (plan section 9):**

@@ -5,6 +5,7 @@ import { G } from '../game/state.js';
 export const RELICS = {
   bobber: { name: 'Lucky Bobber', icon: 'lure', desc: 'A painted cork float on a brass swivel, from a sea chest on Bottle Isle.', perk: 'Fish bite 8% sooner', bite: 1.08 },
   pearl: { name: 'Pearl Lure', icon: 'lure', desc: 'Cut from a pearl shell by a diver on the reef, who says it never brought her any luck.', perk: 'Rare fish come up a little more often', luck: 0.06 },
+  whistle: { name: 'Tobias\'s Whistle', icon: 'wind', desc: 'A tin whistle Tobias played to the fish for sixty years. The boat seems to like the tune.', perk: 'Your boat runs 5% faster', speed: 1.05 },
 };
 // The second slot opens with The Pearl Diver's Debt (quest 21).
 export const relicSlots = (s = G.s) => 1 + (s.done?.q21 ? 1 : 0);

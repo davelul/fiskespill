@@ -119,6 +119,7 @@ const ROWS = [
   ['Leopard Shark', 4, 2, 'r', 'shark', 5, 18, 0xb8a888, 0x2a2a2a, 'spots', { when: 'dusk' }, 'Saddled and spotted. Harmless unless you are a clam.'],
   ['Monkfish', 4, 3, 'r', 'angler', 5, 40, 0x5a4a3a, 0xc9b89a, 'spots', { when: 'night' }, 'A mouth with a fish loosely attached.'],
   ['Giant Sea Bass', 4, 3, 'r', 'fish', 50, 250, 0x3a3a3f, 0x8a8a90, 'spots', { weather: 'fog' }, 'A boulder that swims. Older than most captains.'],
+  ['Singing Ling', 4, 4, 'r', 'eel', 6, 22, 0x4a6a78, 0xd9e8ee, 'glow', { when: 'dusk', colC: 0x9af0e0 }, 'Hums through its gills at dusk. Old fishers swear it knows the tune.'],
   ['Kelpmane Seadragon', 4, 4, 'r', 'horse', 8, 20, 0x2f9a4a, 0xe8d94a, 'glow', { when: 'dawn', colC: 0xa8f07a }, 'Wears a mane of living kelp. Vanishes if you blink.'],
   ['Pacific Herring', 4, 0, 'n', 'slim', 0.05, 0.2, 0x7fa8c0, 0xe9f2f5, 'belly', {}, 'The silver currency of the cold sea.'],
   ['Northern Kelp Crab', 4, 0, 'n', 'crab', 0.1, 0.5, 0x7a6a1f, 0xc9401f, 'belly', {}, 'Olive shell, red belly, lives upside down on kelp.'],

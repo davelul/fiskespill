@@ -103,13 +103,15 @@ export class Ports {
     this.near = false;        // close enough to the jetty to tie up
     this.docked = false;      // tied up at Coral Quay with the counter open
     this.props = game.landmarks.props;
+    this.place = 'coralQuay'; this.port = 'coral';
     const p = PLACES.coralQuay, rnd = makeRng(4242);
     this.at = p;
     // the island and its colliders (the jetty's piles too, so you cannot sail through it)
     const isl = buildIsland(rnd);
     isl.group.position.set(p.x, 0, p.z); isl.group.rotation.y = 0;
     game.scene.add(isl.group);
-    const prop = { group: isl.group, x: p.x, z: p.z, r: R * 0.84, isle: 1, isleR: R, ph: 0, place: 'coralQuay' };
+    const prop = { group: isl.group, x: p.x, z: p.z, r: R * 0.84, isle: 1, isleR: R, ph: 0, place: 'coralQuay', port: 'coral' };
+    this.stall = { x: p.x - 3.4, z: p.z + 9.2, label: 'Trade at Marlow\'s stall' };
     // flamingos wading off the beach on the east side: Dr. Wren's problem
     const d6 = makeRng(99), birds = [];
     for (let i = 0; i < 4; i++) { const f = flamingo(d6), a = -0.45 + i * 0.16; f.group.position.set(Math.cos(a) * (R * 0.88), 0.12, Math.sin(a) * (R * 0.88)); f.group.rotation.y = d6() * TAU; birds.push(f); }

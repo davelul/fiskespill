@@ -9,6 +9,9 @@ import {
   CARGO, addCargo, holdFree, tradeToday,
 } from '../game/state.js';
 import { NPCS } from '../data/story.js';
+
+// What Hattie pays for a load on Ironholm once the salt run is done (quest 27): more than Marlow asks for it.
+const HATTIE_BUYS = { timber: 22, stone: 31 };
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { MAX_CREW_LEVEL } from '../data/crew.js';
 import { RARITY, ZONES, ZONE_COUNT } from '../data/zones.js';
@@ -29,7 +32,7 @@ const condBits = (f, only = ' only') => [[METHOD_IC[f.method], f.method], f.when
   .filter(Boolean).map(([ic, t], i) => [i ? ' · ' : '', icon(ic), ' ' + t]);
 const pct = (v) => Math.round(v * 100) + '%';
 const KEYS = [['W A S D', 'walk / row / steer'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'cast, hook, reel'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'],
-  ['J', 'journal'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
+  ['J', 'journal'], ['M', 'chart of the sea'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
 const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('span', {}, h('kbd', {}, k), t)));
 
 // One-line summary of what a tier of an upgrade track does.
@@ -62,13 +65,14 @@ export class Panels {
     this.jzone = 1;
   }
 
-  get open() { return !!(this.harbor || this.journal || this.pause || this.titleEl || this.cargo || this.fading); }
-  get modal() { return !!(this.journal || this.pause || this.titleEl || this.cargo || this.fading); }
+  get open() { return !!(this.harbor || this.journal || this.pause || this.titleEl || this.cargo || this.fading || this.mapEl); }
+  get modal() { return !!(this.journal || this.pause || this.titleEl || this.cargo || this.fading || this.mapEl); }
 
   // Esc handling. Returns true if something was closed.
   back() {
     if (this.fading || this.titleEl) return true;
     if (this.pause) { this.closePause(); return true; }
+    if (this.mapEl) { this.g.worldmap.close(); return true; }
     if (this.journal) { this.closeJournal(); return true; }
     if (this.cargo) { this.closeCargo(); return true; }
     if (this.harbor) { this.closeHarbor(); audio.play('close'); return true; }
@@ -196,8 +200,8 @@ export class Panels {
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
     // one counter at a time: you walked up to this door
-    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], coral: ['lemon', 'Coral Quay'] }[this.tab];
-    const port = this.tab === 'coral';
+    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'] }[this.tab];
+    const port = (this.tab === 'coral' || this.tab === 'iron') && g.mode === 'sea';
     el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
     el.append(body);
@@ -284,19 +288,75 @@ export class Panels {
     // timber and stone, by the load
     body.append(h('div', { class: 'sec' }, 'TIMBER AND STONE'));
     if (!trader) { body.append(h('div', { class: 'note' }, 'Stacked on the quay, and not for sale. Yet.')); return; }
-    const LOADS_A_DAY = 24, free = Math.floor(holdFree());
-    body.append(h('div', { class: 'note' }, `Each load takes one place in your hold (${Math.max(0, free)} free). Marlow buys it back at half price.`));
+    this._cargoRows(body, 'coral', 'Marlow', 24);
+    if (s.flags.ironRoute) this._priceBoard(body);
+  }
+
+  // Cargo a port sells by the load: buy a load, fill the hold, sell one back at half price.
+  _cargoRows(body, port, who, perDay) {
+    const s = G.s, g = this.g, day = tradeToday(port), free = Math.floor(holdFree());
+    body.append(h('div', { class: 'note' }, `Each load takes one place in your hold (${Math.max(0, free)} free). ${who} buys it back at half price.`));
     for (const [id, c] of Object.entries(CARGO)) {
-      const have = s.cargo[id] ?? 0, stock = Math.max(0, LOADS_A_DAY - day[id]), most = Math.min(stock, free, Math.floor(s.money / c.price));
-      const buy = (n) => { if (n <= 0) { audio.play('error'); return; } s.money -= n * c.price; day[id] += n; addCargo(id, n); audio.play('buy'); audio.play('crunch', { delay: 0.15, volume: 0.35 }); g.hud.toast(`${ico(c.icon)} ${n} ${c.one} into the hold`, 2.5); this._refresh(); };
+      if (c.port !== port) continue;
+      const have = s.cargo[id] ?? 0, stock = Math.max(0, perDay - (day[id] ?? 0)), most = Math.min(stock, free, Math.floor(s.money / c.price));
+      const buy = (n) => { if (n <= 0) { audio.play('error'); return; } s.money -= n * c.price; day[id] = (day[id] ?? 0) + n; addCargo(id, n); audio.play('buy'); audio.play('crunch', { delay: 0.15, volume: 0.35 }); g.hud.toast(`${ico(c.icon)} ${n} ${c.one} into the hold`, 2.5); this._refresh(); };
       const sellBack = () => { if (!have) return; const v = Math.round(c.price / 2); s.money += v; addCargo(id, -1); audio.play('sell'); this._refresh(); };
       body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(c.icon)),
-        h('div', { class: 'mid' }, h('div', { class: 't' }, `${c.name} · ${fmtMoney(c.price)} a load`), h('div', { class: 'd' }, `In your hold: ${have} · Marlow has ${stock} more today`)),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, `${c.name} · ${fmtMoney(c.price)} a load`), h('div', { class: 'd' }, `In your hold: ${have} · ${who} has ${stock} more today`)),
         h('div', { class: 'right' },
           this._btn('Buy 1', () => buy(Math.min(1, most)), 'small', most < 1),
           this._btn(most > 1 ? `Buy ${most} · ${fmtMoney(most * c.price)}` : 'Fill the hold', () => buy(most), 'gold', most < 1),
           have ? this._btn('Sell 1 back', sellBack, 'small') : null)));
     }
+  }
+
+  // Hattie's chalk board (after the salt run): what each port sells and buys, so a trader can plan a run.
+  _priceBoard(body) {
+    body.append(h('div', { class: 'sec' }, 'THE PRICE BOARD'));
+    const row = (a, b, c2, d) => h('div', { class: 'item board' }, h('div', { class: 'mid' }, h('div', { class: 't' }, a)), h('div', { class: 'right', style: { gap: '18px' } }, h('span', { style: { minWidth: '92px' } }, b), h('span', { style: { minWidth: '92px' } }, c2), h('span', { style: { minWidth: '92px' } }, d)));
+    body.append(row('', h('small', {}, 'Coral Quay sells'), h('small', {}, 'Ironholm sells'), h('small', {}, 'Ironholm buys')));
+    for (const id of ['timber', 'stone', 'iron', 'oil']) {
+      const c = CARGO[id];
+      body.append(row([icon(c.icon), ' ', c.name], c.port === 'coral' ? fmtMoney(c.price) : '—', c.port === 'iron' ? fmtMoney(c.price) : '—', HATTIE_BUYS[id] ? fmtMoney(HATTIE_BUYS[id]) : '—'));
+    }
+    body.append(h('div', { class: 'note' }, 'Fish fetch Nell\'s prices at every port. Each port only eats so much a day.'));
+  }
+
+  // ---- Ironholm: Hattie's counter at the edge of the open blue ------------------------------------
+  _iron(body) {
+    const s = G.s, g = this.g, day = tradeToday('iron');
+    body.append(h('div', { class: 'sec' }, 'ON THE QUAY'));
+    for (const id of g.iron.present()) {
+      const d = NPCS[id], mk = g.quests.marker(id);
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('chat')),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, d.name), h('div', { class: 'd' }, mk ? (mk.ch === '!' ? 'Has something to ask you.' : 'Waiting to hear from you.') : 'Hammering something that does not need hammering.')),
+        h('div', { class: 'right' }, this._btn(mk ? `${mk.ch}  Talk` : 'Talk', () => g.iron.talk(id), mk ? 'gold' : ''))));
+    }
+    // fish
+    const FISH_A_DAY = 10, left = Math.max(0, FISH_A_DAY - day.fish), groups = this._groups();
+    body.append(h('div', { class: 'sec' }, 'HATTIE BUYS FISH'));
+    body.append(h('div', { class: 'note' }, `Nell's prices, paid in coin: ${left ? `she takes ${left} more today` : 'she has had all she can eat today. Come back tomorrow'}.`));
+    const sell = (items) => { items = items.slice(0, left); if (!items.length) { audio.play('error'); return; } day.fish += items.length; this._sell(items); };
+    if (groups.length && left) body.append(h('div', { class: 'actions' }, this._btn(`Sell ${Math.min(left, s.hold.length)} fish, best first`, () => sell(s.hold.slice().sort((a, b) => salePrice(b) - salePrice(a))), 'gold')));
+    for (const gr of groups) body.append(h('div', { class: 'fishrow' },
+      loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
+      h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`)),
+      h('span', { class: 'w' }, fmtWeight(gr.kg)), h('span', { class: 'v money' }, fmtMoney(gr.val)),
+      this._btn('Sell', () => sell(gr.items), 'small', !left)));
+    // iron and oil
+    body.append(h('div', { class: 'sec' }, 'IRON AND OIL'));
+    this._cargoRows(body, 'iron', 'Hattie', 20);
+    // the trade route: timber and stone from the reef
+    body.append(h('div', { class: 'sec' }, 'HATTIE BUYS TIMBER AND STONE'));
+    if (!s.flags.ironRoute) { body.append(h('div', { class: 'note' }, '"Bring me something worth the trip and we will talk." Molly may know what she means.')); return; }
+    for (const id of ['timber', 'stone']) {
+      const c = CARGO[id], have = s.cargo[id] ?? 0, took = day.sold[id] ?? 0, room = Math.max(0, 12 - took), n = Math.min(have, room), price = HATTIE_BUYS[id];
+      const sellTo = () => { if (n <= 0) { audio.play('error'); return; } addCargo(id, -n); day.sold[id] = took + n; s.money += n * price; s.stats.earned += n * price; audio.play('sell'); for (let i = 0; i < 3; i++) audio.play('coin', { delay: 0.08 + i * 0.07 }); g.hud.toast(`${ico(c.icon)} Sold ${n} ${c.one} for <span class="money">${fmtMoney(n * price)}</span>`, 3); this._refresh(); };
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(c.icon)),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, `${c.name} · ${fmtMoney(price)} a load`), h('div', { class: 'd' }, `In your hold: ${have} · she takes ${room} more today`)),
+        h('div', { class: 'right' }, this._btn(n ? `Sell ${n} · ${fmtMoney(n * price)}` : 'Sell', sellTo, 'gold', n < 1))));
+    }
+    this._priceBoard(body);
   }
 
   // ---- Upgrade rows ----------------------------------------------------------------
@@ -313,6 +373,7 @@ export class Panels {
       mid.append(h('div', { class: 'next' }, icon('up'), ` ${o.next.name} — ${tierStats(id, o.next)}`), h('div', { class: 'd' }, o.next.desc));
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
       else if (id === 'lights' && !G.s.done.q12 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Amos has the know-how'));
+      else if (id === 'harpoon' && !G.s.done.q24 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Otis keeps the harpoons under the counter. For now.'));
       else if (id === 'net' && !G.s.done.q18 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'The net loft is shut. Otis is working on it.'));
       else {
         if (o.half) right.append(h('div', { class: 'req', style: { textAlign: 'right' } }, 'Half price, as promised'));
@@ -543,7 +604,14 @@ export class Panels {
       detail.append(h('span', { style: { color: 'var(--dim)' } }, `You carry ${relicSlots()} relic${relicSlots() > 1 ? 's' : ''}. More slots open up as the story goes on.`));
       s.relics.forEach((id, i) => {
         const r = RELICS[id]; if (!r) return;
-        grid.append(cell(r.icon, r.name, i < relicSlots() ? r.perk : 'In your sea chest', true, () => [h('div', {}, h('b', {}, r.name), ' · ', r.perk), h('div', { style: { color: 'var(--dim)' } }, r.desc)]));
+        const c = cell(r.icon, r.name, i < relicSlots() ? r.perk : 'In your sea chest · click to carry', true, () => [h('div', {}, h('b', {}, r.name), ' · ', r.perk), h('div', { style: { color: 'var(--dim)' } }, r.desc)]);
+        // one in the sea chest swaps places with the last one carried
+        if (i >= relicSlots()) c.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const k = relicSlots() - 1; [s.relics[k], s.relics[i]] = [s.relics[i], s.relics[k]];
+          G.dirty = true; saveGame(); this.g.onBoatChanged(); audio.play('equip'); this._renderJournal();
+        });
+        grid.append(c);
       });
     }
     body.append(grid);

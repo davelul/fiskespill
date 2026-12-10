@@ -2,7 +2,7 @@
 // short list of steps; the people in town start and finish them.
 
 import { G, saveGame, CARGO, addCargo, fitEngine } from './state.js';
-import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, npcAt, npcWhere } from '../data/story.js';
+import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, PORTS, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
 import { PLACES, BUOY_SPOTS, SURVEY_SPOTS } from '../world/landmarks.js';
 import { ANIMAL_BY_ID } from '../data/animals.js';
@@ -148,6 +148,8 @@ export class Quests {
     G.s.quest = { id: q.id, step: 0, n: 0, got: {} };
     if (q.start?.crew) this._joinCrew(q.start.crew);
     if (q.start?.net && !G.s.up.net) { G.s.up.net = q.start.net; this.g.onBoatChanged(); this.g.hud.toast(`${ico('net')} Otis lent you his old <b>hand trawl</b>. <kbd>N</kbd> lets it out at sea`, 6); }
+    if (q.start?.harpoon && G.s.up.harpoon < q.start.harpoon) { G.s.up.harpoon = q.start.harpoon; this.g.onBoatChanged(); this.g.hud.toast(`${ico('harpoon')} Otis lent you his <b>crossbow harpoon</b>. <kbd>H</kbd> takes it up at sea`, 6); }
+    for (const [id, n] of Object.entries(q.start?.cargo ?? {})) { addCargo(id, n); this.g.hud.toast(`${ico(CARGO[id].icon)} ${n} ${CARGO[id].name.toLowerCase()} stowed in your hold`, 5); }
     audio.play('quest');
     this.g.hud.questPop('NEW QUEST', q.title);
     this.rev++; G.dirty = true; saveGame();
@@ -263,6 +265,7 @@ export class Quests {
     if (this.finished || ship.tier <= 1) return null;
     if (ship.tier === 2) return G.s.done.q9 ? null : 'Being built on the slip. Meg needs timber.';
     if (ship.tier === 3) return G.s.done.q17 ? null : 'Meg needs twelve lengths of timber to lay her keel.';
+    if (ship.tier === 4) return G.s.done.q26 ? null : 'Steel frames need iron, and nobody has any.';
     return 'Meg will lay her down once the town has grown.';
   }
 
@@ -270,6 +273,7 @@ export class Quests {
   // What the current step wants done at a fixed place out there: [{ x, z, r, label, act }]
   seaSpots() {
     const st = this.step, s = G.s, out = [];
+    this.g.rescue?.spots(out);           // a boat calling for a tow
     if (!st) return out;
     if (st.type === 'spot') {
       const p = PLACES[st.place];
@@ -290,7 +294,7 @@ export class Quests {
     }
     // someone out at a port is waiting for you: point the way there
     const who = this.target(), port = who ? npcAt(who, s) : null;
-    if (port && port !== 'town' && !(st.type === 'spot' && st.place === 'coralQuay')) { const p = PLACES.coralQuay; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); }
+    if (port && port !== 'town' && PORTS[port] && !(st.type === 'spot' && st.place === PORTS[port].place)) { const p = PLACES[PORTS[port].place]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); }
     return out;
   }
   _survey(st, id) {
@@ -299,8 +303,12 @@ export class Quests {
     s.quest.got[id] = true; this.rev++; G.dirty = true;
     audio.play('splash', { volume: 0.4 }); audio.play('equip', { delay: 0.3 });
     const n = st.points.filter((p) => s.quest.got[p]).length;
-    this.g.hud.toast(`${ico('map')} Sounding taken at ${SURVEY_SPOTS[id].name}: <b>${n} of ${st.points.length}</b>`, 3.5);
-    if (n >= st.points.length) this._advance();
+    this.g.hud.toast(`${ico('map')} ${st.found ? `${st.found}: ${SURVEY_SPOTS[id].name}` : `Sounding taken at ${SURVEY_SPOTS[id].name}`} · <b>${n} of ${st.points.length}</b>`, 3.5);
+    if (n >= st.points.length) {
+      // something comes out of the kelp to see who is poking at its larder
+      if (st.spawn && FISH_BY_ID[st.spawn] && this.g.mode === 'sea') { const c = this.g.hunt._spawn(FISH_BY_ID[st.spawn]); if (c) { c.life = 70; this.g.hud.showBanner('', 'Something is circling the boat', 'Get clear of it, and tell Nell.', 4); } }
+      this._advance();
+    }
   }
   async _spot(st) {
     if (this.busy) return;
@@ -309,7 +317,7 @@ export class Quests {
       if (st.then) await this._card(st.then);
       if (st.lines) await this.g.dialogue.say(st.lines);
       if (st.flag) G.s.flags[st.flag] = true;
-      this.g.landmarks.refresh(); this.g.ports?.refresh();
+      this.g.landmarks.refresh(); this.g.ports?.refresh(); this.g.iron?.refresh();
       await this._advance(st.npc ?? null);
     } finally { this.busy = false; this.rev++; }
   }
