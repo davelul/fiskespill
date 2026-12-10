@@ -82,8 +82,8 @@ export class Fx {
     });
     this.foam = new Pool(scene, foamGeo, foamMat, 420);
     this.foam.mesh.renderOrder = 2;
-    const ring = new THREE.RingGeometry(0.455, 0.5, 28); ring.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.RingGeometry(0.46, 0.5, 28); ring.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     this.rings = new Pool(scene, ring, ringMat, 40);
     this.rings.mesh.renderOrder = 2;
     this.spray = new Pool(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 420, true);
@@ -135,7 +135,7 @@ export class Fx {
   }
   ringAt(x, z, size = 1.5, life = 1.1, emitSim = true) {
     this.rings.add({ x, z, size, life });
-    if (emitSim) this.sea?.ripple?.(x, z, clamp(0.42 + size * 0.22, 0.38, 1.15), clamp(0.45 + size * 0.22, 0.48, 1.4));
+    if (emitSim) this.sea?.ripple?.(x, z, clamp(0.11 + size * 0.08, 0.10, 0.42), clamp(0.36 + size * 0.14, 0.38, 0.95));
   }
   splash(x, y, z, n = 10, power = 3, color = 0xeaf6ff, size = 0.14) {
     for (let i = 0; i < n; i++) {
@@ -143,7 +143,7 @@ export class Fx {
       this.spray.add({ x, y, z, vx: Math.cos(a) * sp * 0.6, vy: rand(0.6, 1.3) * power, vz: Math.sin(a) * sp * 0.6, size: size * rand(0.6, 1.4), life: rand(0.5, 1.2), color, grav: 12 });
     }
     this.ringAt(x, z, 1 + power * 0.5, 0.9, false);
-    this.sea?.ripple?.(x, z, -clamp(0.55 + power * 0.24, 0.55, 1.55), clamp(0.55 + power * 0.16, 0.55, 1.45));
+    this.sea?.ripple?.(x, z, -clamp(0.16 + power * 0.095, 0.16, 0.68), clamp(0.42 + power * 0.11, 0.42, 1.15));
     for (let i = 0; i < Math.min(6, n / 2); i++) this.foamAt(x + rand(-0.5, 0.5) * power * 0.3, z + rand(-0.5, 0.5) * power * 0.3, rand(0.4, 0.9) * (0.6 + power * 0.15), rand(1, 2));
   }
   // directional spray (bow slamming into a wave)
