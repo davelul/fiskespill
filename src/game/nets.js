@@ -122,7 +122,7 @@ export class Nets {
     if (this.state === 'out') {
       const sp = Math.abs(ship.speed);
       const eff = clamp((sp - 1) / 2.5, 0, 1);
-      const T = 125 / (1 + (net.rate - 1) * 0.3);
+      const T = 70 / (1 + (net.rate - 1) * 0.3);   // seconds to fill at trawling speed (was 125: far too slow)
       if (this.fill < net.cap) {
         this.fill = Math.min(net.cap, this.fill + (net.cap / T) * eff * dt);
         // dragging the net through a hotspot scoops it up
