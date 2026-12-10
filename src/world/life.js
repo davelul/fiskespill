@@ -680,7 +680,12 @@ export class Life {
       // crew, oars, flag, smoke, wake
       b.ch.animate(dt, b.pose, 1);
       const parts = b.model.parts;
-      if (parts.oars) { b.oar += dt * (2.5 + b.v * 0.45); strokeOars(parts.oars, b.oar, 1, 0); b.ch.stroke = b.oar; }
+      if (parts.oars) {
+        const rowing = b.v > 0.1 && b.pose === 'row';
+        if (rowing) b.oar += dt * (2.5 + b.v * 0.45);
+        strokeOars(parts.oars, b.oar, rowing ? 1 : 0, 0);
+        b.ch.stroke = b.oar;
+      }
       if (parts.flag) waveFlag(parts.flag, t + b.ph, angDiff(b.h, c.windDir), clamp(c.wind + b.v * 0.03, 0.1, 1));
       if (parts.radar) parts.radar.rotation.y += dt * 2.4;
       b.fxT -= dt;

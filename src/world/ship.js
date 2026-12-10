@@ -7,7 +7,7 @@ import { buildRod } from '../models/boatparts.js';
 import { CatchPile } from '../models/catchpile.js';
 import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
-import { G, boatStats, crewLevel } from '../game/state.js';
+import { G, boatStats, crewLevel, holdUsed } from '../game/state.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { WORLD_EDGE } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
@@ -495,10 +495,11 @@ export class PlayerShip {
     const sp = Math.abs(this.speed);
     const active = !!c && this.group.visible && !this.frozen;
     const tooFast = sp > 1.35 || (Math.abs(this.throttle) > 0.28 && sp > 0.85);
+    const holdFull = holdUsed() >= this.stats.holdCap - 0.4;
 
     // Pick a rail that faces open water — never cast into a pier, quay, island, rock, or moored boat
     let blocked = false;
-    if (active) {
+    if (active && !holdFull) {
       if (a.seated && this._castSideClear(prefSide, c.spot.z, 0.8)) a.side = prefSide;
       if (!this._castSideClear(a.side, c.spot.z, 0.6)) {
         const alt = -a.side;
@@ -513,9 +514,9 @@ export class PlayerShip {
       }
     }
 
-    if (!active || tooFast || blocked) {
+    if (!active || tooFast || blocked || holdFull) {
       a.seated = true;
-      a.waitStand = tooFast ? 4.5 : Math.max(a.waitStand, blocked ? 1.2 : 1.5);
+      a.waitStand = tooFast ? 4.5 : Math.max(a.waitStand, blocked || holdFull ? 1.2 : 1.5);
     } else if (a.seated) {
       // Wait for steady calm/slow water before standing back up, so brief throttle changes never cause fidgeting
       if (sp <= 1.05 && Math.abs(this.throttle) < 0.22) a.waitStand = Math.max(0, a.waitStand - dt);
