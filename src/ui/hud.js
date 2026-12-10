@@ -106,6 +106,7 @@ export class Hud {
     bus.on('catch', (c) => this.queueCard(c));
     bus.on('crewCatch', (c) => this.showCrewCatch(c));
     bus.on('netHaul', (r) => this.showHaul(r));
+    bus.on('netIn', (f) => this.showCrewCatch({ sp: f.sp, kg: f.kg, label: `Into the net · ${f.n} / ${f.cap}` }, 2.8));
     bus.on('bite', () => { this.biteT = 1.2; });
     bus.on('fishState', (s) => { if (s !== 'bite') this.biteT = 0; });
   }
@@ -134,7 +135,7 @@ export class Hud {
     const pop = h('div', { class: 'crew-pop frame', style: { '--rc': r.color } },
       h('div', { class: 'thumb' }, img),
       h('div', { class: 'meta' },
-        h('div', { class: 'who' }, `${c.who} caught`, badge),
+        h('div', { class: 'who' }, c.label ?? `${c.who} caught`, badge),
         h('div', { class: `sp ${rarClass(c.sp.rarity)}` }, c.sp.name),
         h('div', { class: 'stats' }, h('span', {}, fmtWeight(c.kg)), val > 0 ? h('span', { class: 'val' }, fmtMoney(val)) : null)));
     this.crewPops.append(pop);
