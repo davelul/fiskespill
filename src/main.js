@@ -493,10 +493,14 @@ class Game {
     const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
     sea.amp = damp(sea.amp, ampT, 0.45, dt);
     sea.chop = lerp(0.75, 1, smoothstep(40, 200, distHome));     // the harbour is sheltered, never still
-    // Near the island the swell always runs in toward land, whatever the wind: it breaks on the shore and in the
-    // harbour, never runs out from it. Far out it follows the wind.
-    const toLand = Math.atan2(-at.x, -at.z), landK = 1 - smoothstep(180, 450, distHome);
-    sea.setWind(weather.windDir + angDiff(weather.windDir, toLand) * landK, weather.windTarget + angDiff(weather.windTarget, toLand) * landK);
+    // Near the island the swell always runs in toward land, whatever the wind: inside the harbour basin it stays
+    // locked to the SE harbour mouth so walking around town never spins the water texture; far out it follows the wind.
+    const harborDir = -Math.PI * 0.75;
+    const radial = Math.atan2(-at.x, -at.z);
+    const toLand = harborDir + angDiff(harborDir, radial) * smoothstep(105, 220, distHome);
+    const landK = 1 - smoothstep(180, 450, distHome);
+    const swellGoal = weather.windTarget + angDiff(weather.windTarget, toLand) * landK;
+    sea.setWind(weather.windDir, swellGoal);
     sea.setPalette(zonePalette(info), 1 - Math.exp(-dt * 1.5));
     sea.update(dt);
 

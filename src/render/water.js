@@ -244,9 +244,10 @@ void main() {
   // Snap shading coordinates to the world-size of one screen pixel so that
   // patterns stay crisp instead of crawling.
   vec2 p = floor(vWorld.xz / uPix) * uPix;
-  float dth = bayer4(gl_FragCoord.xy);
   // screen-aligned coordinates: r.x runs right, r.y runs toward the camera
   vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
+  // World-anchored 4x4 dither (sin(38 deg) ≈ 0.6157) so dither bands stay glued to the sea while walking/sailing.
+  float dth = bayer4(floor(vec2(r.x, r.y * 0.6157) / uPix));
 
   // --- the surface under this pixel, worked out exactly: height, lean, and how hard it is pinched ---
   vec3 tx, tz; float pkE;
