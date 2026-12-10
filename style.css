@@ -327,3 +327,6 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #worldmap canvas { border-radius: 50%; width: min(720px, 74vh); height: min(720px, 74vh); box-shadow: 0 0 0 3px rgba(255, 207, 92, 0.35), 0 8px 30px rgba(0, 0, 0, 0.5); }
 #worldmap .foot { padding: 6px 16px 12px; color: var(--dim); font-size: 13px; text-align: center; }
 .item.board .right span { text-align: right; font-weight: 700; }
+/* sketching an animal: the bar fills while you lie still */
+.sketchbar { display: inline-block; vertical-align: middle; width: 150px; height: 12px; margin-left: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); overflow: hidden; }
+.sketchbar i { display: block; height: 100%; background: linear-gradient(90deg, #e8b84a, #ffcf5c); border-radius: 6px; transition: width 0.12s linear; }

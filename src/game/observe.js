@@ -64,7 +64,8 @@ export class Observe {
 
   get prompt() {
     if (!this.target) return null;
-    const a = ANIMAL_BY_ID[this.target.animal], bars = Math.round(this.k * 8);
-    return `${ico('book')} Sketching the ${a.name.toLowerCase()}… <span style="letter-spacing:1px">${'▮'.repeat(bars)}${'▯'.repeat(8 - bars)}</span>`;
+    // a real bar that fills while you lie still (in 2% steps, so the prompt is not rebuilt every frame)
+    const a = ANIMAL_BY_ID[this.target.animal], pct = Math.min(100, Math.round(this.k * 50) * 2);
+    return `${ico('book')} Sketching the ${a.name.toLowerCase()}… <span class="sketchbar"><i style="width:${pct}%"></i></span>`;
   }
 }
