@@ -9,7 +9,7 @@
 // their own boat and simply tells the others where it is ("ghosts").
 //
 // The story belongs to the host: a crew sees the host's quests, town and ports while aboard, and cannot move
-// them on; each finished quest pays the crew half its coin. Your own story is kept aside (G.own) and saved,
+// them on; each finished quest pays the crew its full coin too. Your own story is kept aside (G.own) and saved,
 // and comes back when you leave.
 //
 // Sharing a boat: come alongside a friend who is lying still and E climbs aboard. Your own boat is left
@@ -424,12 +424,12 @@ export class Coop {
       if (d < 90 && p.ghost.group.visible) { p.ghost.group.localToWorld(_v.set(0, 3, 0)); const s = g.gfx.worldToScreen(_v); g.hud.floater(sp.name, s.x, s.y, RARITY[sp.rarity]?.color ?? '#fff'); }
     } else if (e.k === 'sunk') g.hud.toast(`${ico('warn')} ${nm} was wrecked and towed home`, 6);
     else if (e.k === 'mon') { const sp = FISH_BY_ID[e.sp]; if (sp) g.hud.toast(`${ico('warn')} Something is hunting ${nm}: <b class="${rarClass(sp.rarity)}">${esc(sp.name)}</b>`, 5); }
-    else if (e.k === 'quest' && p.id === 0 && !this.isHost) { // the host finished a quest: the crew's share
-      const q = QUEST_BY_ID[e.id], share = Math.round((+e.money || 0) / 2);
+    else if (e.k === 'quest' && p.id === 0 && !this.isHost) { // the host finished a quest: the crew is paid in full too
+      const q = QUEST_BY_ID[e.id], share = Math.round(+e.money || 0);
       if (!q) return;
       if (share > 0) { G.s.money += share; G.s.stats.earned += share; G.dirty = true; saveGame(); }
       audio.play('levelup');
-      g.hud.toast(`${ico('check')} ${nm} finished <b>${esc(q.title)}</b>${share > 0 ? `<br>Your share: <span class="money">${fmtMoney(share)}</span>` : ''}`, 6);
+      g.hud.toast(`${ico('check')} ${nm} finished <b>${esc(q.title)}</b>${share > 0 ? `<br>Your pay: <span class="money">${fmtMoney(share)}</span>` : ''}`, 6);
       if (q.banner) g.hud.showBanner(q.banner[0], q.banner[1], q.banner[2], 6);
     }
     else if (e.k === 'pk') { // a rogue breaker someone else spotted

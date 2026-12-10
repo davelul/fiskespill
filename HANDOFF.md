@@ -253,8 +253,8 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
 - **Co-op story belongs to the host** (`net/coop.js`): the host sends `STORY_KEYS` (state.js: done, quest,
   flags, stage, open, buoys, lamps, lane, hull, trophies) whenever they change; a crew member swaps them in and
   keeps their own in `G.own`, which is what `saveGame` writes. While following (`quests.follower`) you see the
-  host's quests, town and ports but cannot move them on; each quest the host finishes pays the crew half its
-  coin. Ship gates still follow your own story. Leaving the crew puts your own story back.
+  host's quests, town and ports but cannot move them on; each quest the host finishes pays the crew its full
+  coin too (into their own save). Ship gates still follow your own story. Leaving the crew puts your own story back.
 - Not done: the maelstrom after quest 50.
 - Tests: the chapter 7 flow test lived in the thread (`/tmp/t7.js`, not kept). The chapter 6 flow test lived in the thread (`/tmp/t6.js`, not kept). The chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
   they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–5.
