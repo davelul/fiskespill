@@ -33,23 +33,56 @@ function palm(b, x, y, z, h, rnd) {
   b.surf(SURF.WOOD);
   for (let i = 0; i < 4; i++) {
     const nx = px + lean * h * 0.12 * (i + 1) * 0.5, nz = pz + lz * h * 0.12 * (i + 1) * 0.5;
-    b.beam([px, y + (h * i) / 4, pz], [nx, y + (h * (i + 1)) / 4, nz], 0.16 - i * 0.02, i % 2 ? 0x8c6a3c : 0x7a5a30, 5, 0.14 - i * 0.02);
+    b.beam([px, y + (h * i) / 4, pz], [nx, y + (h * (i + 1)) / 4, nz], 0.17 - i * 0.022, i % 2 ? 0x8c6a3c : 0x7a5a30, 5, 0.15 - i * 0.022);
     px = nx; pz = nz;
   }
-  b.surf(SURF.LEAF);
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU + rnd();
-    const dx = Math.cos(a), dz = Math.sin(a), L = 1.6 + rnd() * 0.6;
-    const m = [px + dx * L * 0.55, y + h + 0.25, pz + dz * L * 0.55], e = [px + dx * L, y + h - 0.5, pz + dz * L];
-    const w = 0.32;
-    b.quad([px, y + h, pz], [m[0] - dz * w, m[1], m[2] + dx * w], e, [m[0] + dz * w, m[1], m[2] - dx * w], i % 2 ? 0x3f9a4a : 0x2f8a3f);
-  }
+  b.withTree(x, y, z, h + 0.6, () => {
+    b.surf(SURF.LEAF);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + rnd() * 0.35;
+      const dx = Math.cos(a), dz = Math.sin(a), rx = -dz, rz = dx;
+      const L = 1.65 + rnd() * 0.65, w1 = 0.34, w2 = 0.24;
+      const p0 = [px, y + h, pz];
+      const p1 = [px + dx * L * 0.45, y + h + 0.38, pz + dz * L * 0.45];
+      const p2 = [px + dx * L * 0.82, y + h + 0.04, pz + dz * L * 0.82];
+      const tip = [px + dx * L, y + h - 0.58, pz + dz * L];
+      const cA = i % 2 ? 0x45a34e : 0x338e42, cB = shade(cA, 0.86);
+      // Two-segment arched frond with a raised central midrib so each leaf catches sunlight naturally
+      b.tri(p0, [p1[0] + rx * w1, p1[1] - 0.09, p1[2] + rz * w1], p1, cA);
+      b.tri(p0, p1, [p1[0] - rx * w1, p1[1] - 0.09, p1[2] - rz * w1], cB);
+      b.quad(p1, [p1[0] + rx * w1, p1[1] - 0.09, p1[2] + rz * w1], [p2[0] + rx * w2, p2[1] - 0.12, p2[2] + rz * w2], p2, shade(cA, 1.06));
+      b.quad(p1, p2, [p2[0] - rx * w2, p2[1] - 0.12, p2[2] - rz * w2], [p1[0] - rx * w1, p1[1] - 0.09, p1[2] - rz * w1], shade(cB, 1.04));
+      b.tri(p2, [p2[0] + rx * w2, p2[1] - 0.12, p2[2] + rz * w2], tip, shade(cA, 1.1));
+      b.tri(p2, tip, [p2[0] - rx * w2, p2[1] - 0.12, p2[2] - rz * w2], shade(cB, 0.96));
+    }
+  });
   b.surf(s0, s1);
-  b.sphere(px + 0.15, y + h - 0.15, pz, 0.14, 0x6e4a2e, 4);
+  b.sphere(px + 0.14, y + h - 0.16, pz + 0.06, 0.14, 0x6e4a2e, 4);
+  b.sphere(px - 0.12, y + h - 0.18, pz - 0.08, 0.13, 0x5c3e24, 4);
 }
 function pine(b, x, y, z, h, col = 0x2f6f4f) {
-  b.with(SURF.WOOD, () => b.cyl(x, y, z, 0.14, 0.1, h * 0.3, 0x6e4a2e, 5));
-  b.with(SURF.LEAF, () => { for (let i = 0; i < 3; i++) b.cyl(x, y + h * (0.22 + i * 0.24), z, h * (0.3 - i * 0.07), 0, h * 0.4, shade(col, 0.9 + i * 0.12), 6); });
+  b.with(SURF.WOOD, () => {
+    b.cyl(x, y, z, 0.16, 0.07, h * 0.72, 0x6e4a2e, 5);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU + 0.4;
+      b.beam([x, y + h * 0.26, z], [x + Math.cos(a) * h * 0.22, y + h * 0.22, z + Math.sin(a) * h * 0.22], 0.05, 0x5c3e26, 4, 0.025);
+    }
+  });
+  b.withTree(x, y, z, h, () => b.with(SURF.LEAF, () => {
+    for (let i = 0; i < 3; i++) {
+      const ty = y + h * (0.24 + i * 0.24), rad = h * (0.31 - i * 0.07), c = shade(col, 0.9 + i * 0.12);
+      b.cyl(x, ty, z, rad * 0.65, 0.04, h * 0.36, shade(c, 0.92), 5, { phase: i * 0.6 });
+      for (let k = 0; k < 5; k++) {
+        const a = i * 0.7 + (k / 5) * TAU, dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+        const root = [x + dx * rad * 0.15, ty + h * 0.12, z + dz * rad * 0.15];
+        const mid = [x + dx * rad * 0.62, ty + h * 0.03, z + dz * rad * 0.62];
+        const tip = [x + dx * rad * 1.05, ty - h * 0.07, z + dz * rad * 1.05];
+        const w = rad * 0.26;
+        b.tri(root, [mid[0] + px * w, mid[1], mid[2] + pz * w], tip, c);
+        b.tri(root, tip, [mid[0] - px * w, mid[1], mid[2] - pz * w], shade(c, 0.86));
+      }
+    }
+  }));
 }
 
 export const PROPS = {

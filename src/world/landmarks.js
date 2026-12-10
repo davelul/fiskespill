@@ -36,6 +36,19 @@ function marker() {
   const b = new Builder();
   b.cyl(0, 0, 0, 0.03, 0.55, 0.7, 0xc9a24a, 4); b.cyl(0, 0.7, 0, 0.55, 0.03, 0.7, GOLD, 4);
   const m = b.mesh(MARK_MAT, false); m.renderOrder = 10; m.visible = false; m.scale.setScalar(1.8);
+  m.layers.set(2);
+  return m;
+}
+function digMarkMesh() {
+  const b = new Builder();
+  // Subtle sandy mound + two crossed weathered planks / crimson painted X on the ground
+  b.sphere(0, -0.02, 0, 0.78, 0xd8be82, 7, 0.16, 0.78, { rings: 2 });
+  b.push().rotY(Math.PI / 4);
+  b.box(0, 0.06, 0, 1.25, 0.08, 0.22, 0xc43b2e);
+  b.box(0, 0.06, 0, 0.22, 0.08, 1.25, 0xc43b2e);
+  b.pop();
+  const m = b.mesh();
+  m.userData.noWalkBlock = true;
   return m;
 }
 function chestMesh() {
@@ -43,7 +56,9 @@ function chestMesh() {
   b.box(0, 0, 0, 0.9, 0.5, 0.6, 0x7a4a26); b.box(0, 0.5, 0, 0.94, 0.16, 0.64, 0x8c5a2e);
   for (const x of [-0.3, 0.3]) b.box(x, 0, 0, 0.08, 0.68, 0.66, 0x3b3f45);
   b.box(0, 0.36, 0.31, 0.14, 0.16, 0.04, 0xe8c15a);
-  return b.mesh();
+  const m = b.mesh();
+  m.userData.noWalkBlock = true;
+  return m;
 }
 
 export class Landmarks {
@@ -66,8 +81,17 @@ export class Landmarks {
         const def = PROPS.islet(rnd, zone2);
         def.group.rotation.y = 0.6;
         pl.prop = put(def, pl.x, pl.z, { place: id });
-        this.chest = chestMesh(); this.chest.position.set(1.5, 1.45, 2.2); this.chest.rotation.y = 0.4;
-        def.group.add(this.chest);
+        def.group.updateMatrixWorld(true);
+        const wp0 = new THREE.Vector3(1.5, 6.0, 2.2).applyMatrix4(def.group.matrixWorld);
+        const hits = new THREE.Raycaster(wp0, new THREE.Vector3(0, -1, 0)).intersectObject(def.group, true);
+        const groundY = hits.length ? hits[0].point.y : 1.72;
+        this.digMark = digMarkMesh(); this.digMark.position.set(1.5, groundY + 0.02, 2.2);
+        this.chest = chestMesh(); this.chest.position.set(1.5, groundY, 2.2); this.chest.rotation.y = 0.4;
+        def.group.add(this.digMark, this.chest);
+        def.group.updateMatrixWorld(true);
+        const wp = new THREE.Vector3();
+        this.digMark.getWorldPosition(wp);
+        this.chestPos = { x: wp.x, y: wp.y, z: wp.z };
         pl.r = def.isleR ?? def.r;
       } else if (pl.kind === 'sandbar') {
         const def = PROPS.sandbar(rnd, zone2);
@@ -100,7 +124,9 @@ export class Landmarks {
       def.group.position.set(x, 0, z); this.g.scene.add(def.group);
       this.props.push(this.buoys[i]);
     });
-    if (this.chest) this.chest.visible = !G.s.done?.q11 && !G.s.flags?.chest;
+    const dug = !!G.s.done?.q11 || !!G.s.flags?.chest;
+    if (this.digMark) this.digMark.visible = !dug;
+    if (this.chest) this.chest.visible = dug;
   }
 
   // The places the current quest step sends you at sea: [{ x, z, r, label, act }]
@@ -108,17 +134,23 @@ export class Landmarks {
 
   update(dt, t) {
     const g = this.g, ship = g.ship, sea = g.mode === 'sea' && !g.sinking;
-    const list = sea ? this.spots() : [];
+    const onIsle = g.mode === 'town' && !!g.town?.site;
+    const list = (sea || onIsle) ? this.spots() : [];
     this.marks.forEach((m, i) => {
       const sp = list[i];
       m.visible = !!sp;
-      if (sp) { m.position.set(sp.x, 4.5 + Math.sin(t * 2.4 + i) * 0.3, sp.z); m.rotation.y = t * 1.3; }
+      if (sp) {
+        const y0 = sp.onFoot ? (sp.y ?? 1.6) + 2.2 : 4.5;
+        m.position.set(sp.x, y0 + Math.sin(t * 2.4 + i) * 0.25, sp.z);
+        m.scale.setScalar(sp.onFoot ? 1.15 : 1.8);
+        m.rotation.y = t * 1.3;
+      }
     });
     this.near = null;
     // some marks only need you to pass over them
     if (sea && ship.pl.mode !== 'auto') for (const sp of list) if (sp.auto && Math.hypot(sp.x - ship.x, sp.z - ship.z) < sp.r) { sp.act(); break; }
     if (!sea || Math.abs(ship.speed) > 2.4 || ship.pl.mode === 'auto') return;
     let best = 1e9;
-    for (const sp of list) { if (sp.auto) continue; const d = Math.hypot(sp.x - ship.x, sp.z - ship.z); if (d < sp.r && d < best) { best = d; this.near = sp; } }
+    for (const sp of list) { if (sp.auto || sp.onFoot) continue; const d = Math.hypot(sp.x - ship.x, sp.z - ship.z); if (d < sp.r && d < best) { best = d; this.near = sp; } }
   }
 }

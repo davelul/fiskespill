@@ -21,7 +21,6 @@ import { buildHarbor } from './models/harbor.js';
 import { Fishing } from './game/fishing.js';
 import { Hunt } from './game/hunt.js';
 import { Nets } from './game/nets.js';
-import { planDock } from './game/autodock.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { audio } from './audio/audio.js';
@@ -117,7 +116,7 @@ class Game {
   // Input
   // ---------------------------------------------------------------------------
   _input() {
-    const inp = this.input = { up: false, down: false, left: false, right: false, action: false, actionDown: false, qteLeft: false, qteRight: false, aim: new THREE.Vector3(), locked: false };
+    const inp = this.input = { up: false, down: false, left: false, right: false, sprint: false, action: false, actionDown: false, qteLeft: false, qteRight: false, aim: new THREE.Vector3(), locked: false };
     this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false };
     this.pressed = []; this.swallow = false;
     addEventListener('keydown', (e) => {
@@ -143,6 +142,7 @@ class Game {
     const k = this.keys, inp = this.input, p = this.pressed;
     inp.up = k.has('KeyW') || k.has('ArrowUp'); inp.down = k.has('KeyS') || k.has('ArrowDown');
     inp.left = k.has('KeyA') || k.has('ArrowLeft'); inp.right = k.has('KeyD') || k.has('ArrowRight');
+    inp.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
     const held = k.has('Space') || this.mouse.down;
     if (!held) this.swallow = false;
     inp.action = held && !this.swallow;
@@ -204,11 +204,14 @@ class Game {
       this.ship.place(s.pos.x, s.pos.z, s.pos.h);
       this._toSea(true);
     } else {
+      if (!isNew && s.boat && s.boatPos) {
+        this.ship.place(s.boatPos.x, s.boatPos.z, s.boatPos.h);
+      }
       this._ashore(isNew ? null : s.tpos);
       if (isNew) {
         // the story opens on a black card, then the mayor meets you on the quay
         this.panels.fade('<h2 style="color:#cfe6ff">Saltwhistle</h2>Three weeks ago a storm came down on the harbour. The old hands call it the Howl.<br>It took the fleet. Then the fish stopped coming.<br><br>You step off the mail boat with one bag and no plan.', 4.6, null,
-          () => this._later(0.5, () => { this.hud.showHint('<b>W A S D</b> to walk. <b>E</b> to talk to people and open doors.', 9); this.town.talkTo = 'brine'; this.quests.talk('brine'); }));
+          () => this._later(0.5, () => { this.hud.showHint('<b>W A S D</b> to walk · hold <b>SHIFT</b> to sprint · <b>E</b> to talk and interact.', 9); this.town.talkTo = 'brine'; this.quests.talk('brine'); }));
       }
     }
     saveGame();
@@ -226,21 +229,31 @@ class Game {
     catch (e) { this.hud.toast(`${ico('warn')} ${e.message}`, 7); throw e; }
   }
 
-  // Bring her in alongside by herself, then tie up and step ashore.
-  _autoDock() {
-    const ship = this.ship, d = this.harbor.dock;
-    if (ship.auto || this.docking || this.sinking) return;
+  // Step off the boat right where it is moored (no scripted autopilot path), onto Saltwhistle or any walkable island.
+  _stepAshore(landing) {
+    const ship = this.ship;
+    if (!landing || this.sinking) return;
     this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
     if (this.nets.state === 'hauling') this.nets._finish(1); else if (this.nets.state === 'out') this.nets.haul(true);
     ship.toHelm(true);
-    const plan = planDock(this.world, ship, d);
-    if (!plan) { this._dock(); return; }
-    const cruise = clamp(ship.stats.speed * 0.7, 2.4, 7);
-    this.docking = true;
-    ship.startAuto(plan, cruise, () => this._later(0.45, () => { this.docking = false; if (this.mode === 'sea' && !this.sinking) this._dock(); }));
+    ship.speed = 0; ship.vx = 0; ship.vz = 0; ship.throttle = 0; ship.rudder = 0;
+    ship.frozen = true; ship.anchored = true;
+    this.hud.hintT = Math.min(this.hud.hintT, 0.01);
+    if (!landing.site) {
+      G.s.stats.trips++;
+      this._critWarned = false;
+      G.s.pos = null;
+      G.s.boatPos = { x: ship.x, z: ship.z, h: ship.heading };
+      audio.play('dock'); audio.play('bell', { delay: 0.5, volume: 0.45 });
+    } else {
+      audio.play('step', { volume: 0.5 });
+    }
+    this._ashore({ x: landing.x, z: landing.z, face: landing.face }, landing.site);
+    if (!landing.site && G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('The catch stays in the hold while you are ashore. Nell buys it at the fish market on the quay.', 8); }
+    saveGame();
   }
 
-  // Tie the boat up at the berth. Unless silent, you step off onto the landing stage.
+  // Place the boat at the default Saltwhistle berth (title screen, new game, wreck recovery, or buying a new ship).
   _dock(silent = false) {
     const d = this.harbor.dock, ship = this.ship;
     this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
@@ -250,7 +263,7 @@ class Game {
     this.harbor.setDockBeam?.(ship.B);
     this.hud.hintT = Math.min(this.hud.hintT, 0.01);
     ship.frozen = true; ship.anchored = true;
-    G.s.pos = null;
+    G.s.pos = null; G.s.boatPos = null;
     if (silent) return;
     G.s.stats.trips++;
     this._critWarned = false;
@@ -260,13 +273,13 @@ class Game {
     saveGame();
   }
 
-  // On foot in town, at `at` ({x, z}) or by the boat.
-  _ashore(at = null) {
+  // On foot ashore, at `at` ({x, z, face}) on Saltwhistle (`site = null`) or an outer island (`site = prop`).
+  _ashore(at = null, site = null) {
     this.mode = 'town';
     this.ship.frozen = true; this.ship.anchored = true;
     this.ship.player.group.visible = false;
     this.ship.group.visible = !!G.s.boat;
-    this.town.enter(at?.x, at?.z);
+    this.town.enter(at?.x, at?.z, at?.face, site);
     this._camera(0, true);
   }
 
@@ -297,8 +310,15 @@ class Game {
   }
 
   _storePos() {
+    if (this.mode === 'town' && this.town.site) {
+      // Save boat position when ashore on an outer island so reload resumes safely beside the island
+      G.s.pos = { x: this.ship.x, z: this.ship.z, h: this.ship.heading };
+      G.s.tpos = null;
+      return;
+    }
     G.s.pos = this.mode === 'sea' && !this.sinking ? { x: this.ship.x, z: this.ship.z, h: this.ship.heading } : null;
     G.s.tpos = this.mode === 'town' ? { x: +this.town.pl.x.toFixed(1), z: +this.town.pl.z.toFixed(1) } : null;
+    G.s.boatPos = this.mode === 'town' && G.s.boat ? { x: this.ship.x, z: this.ship.z, h: this.ship.heading } : null;
   }
 
   _sink(kind) {
@@ -352,7 +372,8 @@ class Game {
     this.ship.group.visible = !!G.s.boat || this.mode === 'sea';
     this.ship.player.group.visible = this.mode !== 'town';
     this.town?.refresh();
-    if (this.mode !== 'sea') { const d = this.harbor.dock; this.ship.place(d.x, d.z, d.heading); this.harbor.setDockBeam?.(this.ship.B); }
+    // Only move the boat to the default shipyard berth when spawning/buying a brand-new hull
+    if (this.mode !== 'sea' && (newShip || !G.s.boatPos)) { const d = this.harbor.dock; this.ship.place(d.x, d.z, d.heading); this.harbor.setDockBeam?.(this.ship.B); }
     G.s.hp = clamp(G.s.hp, 0, 1);
   }
 
@@ -420,13 +441,13 @@ class Game {
           this.nets.toggle();
           break;
         case 'KeyE': {
-          const d = this.harbor.dock;
           if (this.coop.aboard != null) { if (!fightBusy) this.coop.leaveBoat(null); break; }
           if (this.coop.boardable && !fightBusy) { this.coop.board(); break; }
           if (this.salvage.near && !fightBusy) { this.salvage.haul(); break; }
           if (this.landmarks.near && !fightBusy && !this.quests.busy) { this.landmarks.near.act(); break; }
           if (this.ports.near && !fightBusy && !this.quests.busy) { this.ports.tieUp(); break; }
-          if (Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18) { if (fightBusy) break; this._autoDock(); }
+          const land = this.town.landingNear(ship);
+          if (land && !fightBusy) { this._stepAshore(land); }
           break;
         }
       }
@@ -539,7 +560,7 @@ class Game {
       }
       this.town.update(dt, input, this.time);
       this.quests.update();
-      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore, dist: distHome });
+      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, ashore: this.ashore && !this.town.site, dist: distHome });
       this.life.update(dt, this.time);
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
@@ -688,7 +709,7 @@ class Game {
       return;
     }
     if (this.mode !== 'sea') { hud.setPrompt(''); return; }
-    const d = this.harbor.dock, nearDock = Math.hypot(ship.x - d.x, ship.z - d.z) < d.r + 18;
+    const landing = this.town.landingNear(ship);
     let p = '';
     if (this.nets.mg) p = '';
     else if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
@@ -697,17 +718,16 @@ class Game {
     else if (f.state === 'ready') p = 'Aim with the mouse · hold <kbd>SPACE</kbd> to cast · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
-    else if (ship.auto || this.docking) p = 'Bringing her in alongside…';
     else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';
     else if (this.coop.boardable) p = `<kbd>E</kbd> Climb aboard ${this.coop.boardable.name.replace(/[<>&]/g, '')}'s boat`;
     else if (this.salvage.near) p = `<kbd>E</kbd> ${this.salvage.prompt}`;
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
-    else if (nearDock) p = '<kbd>E</kbd> Tie up at Saltwhistle Harbour';
+    else if (landing) p = `<kbd>E</kbd> ${landing.label}`;
     else if (this.observe.target) p = this.observe.prompt;
     else if (ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
-    if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !nearDock) p = ico('crate') + ' Hold full — sail home to sell';
+    if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !landing) p = ico('crate') + ' Hold full — sail home to sell';
     hud.setPrompt(p);
   }
 }

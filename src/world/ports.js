@@ -207,6 +207,15 @@ export class Ports {
     this._counter();
     saveGame();
   }
+  // Open Marlow's trade counter while standing ashore on Coral Quay.
+  openTrade() {
+    const g = this.g, p = g.panels;
+    g.fishing.stop(true);
+    if (!G.s.flags.tCoral) { G.s.flags.tCoral = true; g.hud.showHint('Marlow trades fish, timber and stone here. Your cargo rides in the hold.', 8); }
+    p.onHarborClose = null;
+    p.openHarbor('coral');
+    saveGame();
+  }
   _counter() {
     const p = this.g.panels;
     p.openHarbor('coral');
@@ -259,11 +268,13 @@ export class Ports {
   update(dt, t) {
     const g = this.g, ship = g.ship, sea = g.sea;
     if (g.quests.rev !== this._rev) this.refresh();
-    const nearPort = Math.hypot(ship.x - this.at.x, ship.z - this.at.z) < 180;
+    const nearPort = Math.hypot(g.at.x - this.at.x, g.at.z - this.at.z) < 180;
     if (nearPort) {
       for (const id in this.people) {
         const pp = this.people[id];
         if (!pp.ch.group.visible) continue;
+        const talking = g.mode === 'town' && g.town.site?.place === 'coralQuay' && g.town.talkTo === id;
+        if (talking) pp.ch.group.rotation.y += angDiff(pp.ch.group.rotation.y, Math.atan2(g.town.pl.x - pp.x, g.town.pl.z - pp.z)) * Math.min(1, dt * 6);
         pp.ch.animate(dt, pp.pose);
         if (pp.mark) {
           pp.mark.visible = !g.dialogue.open;
@@ -272,10 +283,10 @@ export class Ports {
         }
       }
     }
-    // tying up
+    // Stepping ashore at Coral Quay is handled uniformly by town.landingNear(ship)
     const atSea = g.mode === 'sea' && !g.sinking;
     if (this.docked && (!atSea || !ship.frozen)) this.docked = false;
-    this.near = atSea && this.open && !this.docked && !ship.auto && Math.abs(ship.speed) < 2.6 && Math.hypot(ship.x - this.berth.x, ship.z - this.berth.z) < 20;
+    this.near = false;
 
     // Dory's boat
     if (!this.boatG.visible) { this.col.r = 0; return; }

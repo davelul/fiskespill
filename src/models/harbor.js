@@ -395,19 +395,121 @@ function planter(b, x, y, z, seed = 0, tub = 0x7a5236) {
   flowers(b, x, y + 0.72, z, 4, 0.36, seed);
 }
 function pine(b, x, y, z, s = 1, tint = 0) {
-  const cols = tint ? [0x2f6b4a, 0x3a7c55, 0x46905f] : [0x2a5f3f, 0x34724a, 0x3f8654];
-  b.with(SURF.WOOD, () => b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 1.5 * s + 0.4, 0x6e4a2e, 5, { noBottom: true, noTop: true }));
-  b.with(SURF.LEAF, () => { for (let i = 0; i < 4; i++) b.cyl(x, y + (1.0 + i * 1.15) * s, z, (1.75 - i * 0.36) * s, 0, 1.9 * s, cols[i % 3], 6, { phase: i * 0.5 }); });
-}
-function roundTree(b, x, y, z, s = 1, kind = 0) {
-  const lc = [[0x5aa84a, 0x478a3e], [0x6cb84f, 0x539a40], [0xf0a8c0, 0xd98aa8], [0xa8c850, 0x86a83e], [0xe0a040, 0xc07f30]][kind];
-  const trunk = kind === 3 ? 0xe8e4d8 : 0x7a5236;
-  b.with(SURF.WOOD, () => b.cyl(x, y - 0.4, z, 0.2 * s, 0.14 * s, 2.0 * s + 0.4, trunk, 5, { noBottom: true, noTop: true }));
-  b.with(SURF.LEAF, () => {
-    b.sphere(x, y + 3.0 * s, z, 1.55 * s, lc[0], 6, 1.35 * s, 1.55 * s, { botColor: lc[1] });
-    b.sphere(x + 0.8 * s, y + 2.5 * s, z + 0.5 * s, 1.0 * s, lc[0], 5, 0.85 * s, 1.0 * s, { botColor: lc[1], rings: 3 });
-    b.sphere(x - 0.7 * s, y + 2.7 * s, z - 0.4 * s, 0.95 * s, shade(lc[0], 1.08), 5, 0.8 * s, 0.95 * s, { botColor: lc[1], rings: 3 });
+  const tr = makeRng(Math.abs(Math.round(x * 91 + z * 57 + tint * 13)) + 1);
+  const cols = tint ? [0x2c6646, 0x377852, 0x458e5e] : [0x275b3c, 0x326e48, 0x3e8453];
+  const darkCol = shade(cols[0], 0.78);
+  const leanX = (tr() - 0.5) * 0.14 * s, leanZ = (tr() - 0.5) * 0.14 * s;
+  const topY = y + 5.6 * s;
+  // Tapered trunk with visible wooden limbs poking out beneath the lowest boughs
+  b.with(SURF.WOOD, () => {
+    b.beam([x, y - 0.4, z], [x + leanX, y + 4.3 * s, z + leanZ], 0.21 * s, 0x6e4a2e, 5, 0.06 * s);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * PI * 2 + tr() * 0.6;
+      const by = y + (1.15 + k * 0.26) * s;
+      const len = (0.72 + tr() * 0.25) * s;
+      b.beam([x + leanX * 0.25, by, z + leanZ * 0.25], [x + Math.cos(a) * len, by - 0.18 * s, z + Math.sin(a) * len], 0.065 * s, 0x5c3e26, 4, 0.03 * s);
+    }
   });
+  // Sculpted conifer tiers with radiating drooping needle boughs & per-tree wind metadata
+  b.withTree(x, y, z, 5.8 * s, () => b.with(SURF.LEAF, () => {
+    const a0 = tr() * PI * 2;
+    for (let tier = 0; tier < 4; tier++) {
+      const f = tier / 3;
+      const ty = y + (1.2 + tier * 1.05) * s;
+      const cx = x + leanX * (0.25 + f * 0.65), cz = z + leanZ * (0.25 + f * 0.65);
+      const rad = (1.68 - tier * 0.34) * s;
+      const col = cols[tier % 3];
+      // Core needle volume
+      b.cyl(cx, ty - 0.1 * s, cz, rad * 0.62, 0.06 * s, (1.45 - tier * 0.12) * s, shade(col, 0.92), 5, { phase: a0 + tier * 0.6 });
+      // Radiating drooping bough fronds with layered upper/under needles
+      const nB = tier < 3 ? 5 : 4;
+      for (let k = 0; k < nB; k++) {
+        const a = a0 + tier * 0.78 + (k / nB) * PI * 2 + (tr() - 0.5) * 0.28;
+        const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+        const L = rad * (0.94 + tr() * 0.24);
+        const w = (0.40 - tier * 0.06) * s;
+        const root = [cx + dx * rad * 0.14, ty + 0.52 * s, cz + dz * rad * 0.14];
+        const mid = [cx + dx * L * 0.56, ty + 0.18 * s, cz + dz * L * 0.56];
+        const tip = [cx + dx * L, ty - 0.24 * s, cz + dz * L];
+        const mL = [mid[0] + px * w, mid[1] - 0.08 * s, mid[2] + pz * w];
+        const mR = [mid[0] - px * w, mid[1] - 0.08 * s, mid[2] - pz * w];
+        const ridge = [mid[0], mid[1] + 0.15 * s, mid[2]];
+        const cTop = shade(col, 0.96 + (k % 2) * 0.10);
+        b.tri(root, mL, ridge, cTop);
+        b.tri(root, ridge, mR, shade(cTop, 0.92));
+        b.tri(ridge, mL, tip, shade(cTop, 1.06));
+        b.tri(ridge, tip, mR, shade(cTop, 0.88));
+        b.tri(root, mR, mL, darkCol);
+      }
+    }
+    // Slender pointed needle leader at the crown
+    b.cyl(x + leanX, topY - 0.95 * s, z + leanZ, 0.42 * s, 0, 1.15 * s, shade(cols[2], 1.1), 5, { phase: a0 });
+  }));
+}
+
+function roundTree(b, x, y, z, s = 1, kind = 0) {
+  const tr = makeRng(Math.abs(Math.round(x * 73 + z * 131 + kind * 17)) + 1);
+  const lc = [[0x5aa84a, 0x3e7b36], [0x6cb84f, 0x488a38], [0xf0a8c0, 0xc87898], [0xa8c850, 0x7b9a36], [0xe0a040, 0xb06e26]][kind];
+  const trunk = kind === 3 ? 0xe4dfd2 : 0x754e32;
+  const barkDark = shade(trunk, 0.82);
+  const leanX = (tr() - 0.5) * 0.28 * s, leanZ = (tr() - 0.5) * 0.28 * s;
+  const forkX = x + leanX, forkY = y + 1.55 * s, forkZ = z + leanZ;
+  const a0 = tr() * PI * 2;
+  const branches = [];
+  // Tapered slightly bent trunk + root flare + 4 visible forked wooden limbs reaching into the crown
+  b.with(SURF.WOOD, () => {
+    b.cyl(x, y - 0.35, z, 0.28 * s, 0.21 * s, 0.65 * s + 0.35, barkDark, 5, { noBottom: true, noTop: true });
+    b.beam([x, y - 0.1, z], [forkX, forkY, forkZ], 0.21 * s, trunk, 5, 0.14 * s);
+    // Central upper leader limb
+    const topX = forkX + (tr() - 0.5) * 0.35 * s, topZ = forkZ + (tr() - 0.5) * 0.35 * s, topY = y + (2.95 + tr() * 0.25) * s;
+    b.beam([forkX, forkY - 0.1 * s, forkZ], [topX, topY, topZ], 0.11 * s, trunk, 4, 0.055 * s);
+    branches.push({ x: topX, y: topY + 0.35 * s, z: topZ, r: 1.05 * s, top: true });
+    // 4 main forked limbs with visible bark beneath & between the foliage clusters
+    for (let i = 0; i < 4; i++) {
+      const a = a0 + (i / 4) * PI * 2 + (tr() - 0.5) * 0.42;
+      const reach = (0.85 + tr() * 0.42) * s;
+      const bh = y + (2.25 + tr() * 0.58) * s;
+      const bx = forkX + Math.cos(a) * reach, bz = forkZ + Math.sin(a) * reach;
+      b.beam([forkX, forkY - 0.18 * s, forkZ], [bx, bh, bz], 0.105 * s, i % 2 ? trunk : barkDark, 4, 0.048 * s);
+      // Secondary twig forking off two of the limbs
+      if (i % 2 === 0) {
+        const ta = a + (i === 0 ? 0.65 : -0.65);
+        const tx = bx + Math.cos(ta) * 0.48 * s, tz = bz + Math.sin(ta) * 0.48 * s, ty = bh + 0.28 * s;
+        b.beam([lerp(forkX, bx, 0.58), lerp(forkY, bh, 0.58), lerp(forkZ, bz, 0.58)], [tx, ty, tz], 0.055 * s, barkDark, 4, 0.03 * s);
+      }
+      branches.push({ x: bx, y: bh + 0.25 * s, z: bz, r: (0.76 + tr() * 0.24) * s, a });
+    }
+  });
+  // Sculpted branch-tip foliage clusters + distinct protruding low-poly leaf tufts
+  b.withTree(x, y, z, 4.4 * s, () => b.with(SURF.LEAF, () => {
+    for (let i = 0; i < branches.length; i++) {
+      const br = branches[i];
+      const topC = shade(lc[0], br.top ? 1.12 : 0.94 + (i % 3) * 0.07);
+      const botC = shade(lc[1], br.top ? 1.04 : 0.90 + (i % 2) * 0.08);
+      b.sphere(br.x, br.y, br.z, br.r, topC, 5, br.r * (0.78 + tr() * 0.14), br.r * (0.9 + tr() * 0.16), { rings: 3, botColor: botC });
+      // Add a smaller secondary sub-tuft on each outer limb so the crown has real leafy lobes
+      if (!br.top) {
+        const sa = br.a + (i % 2 ? 0.52 : -0.52);
+        const sx = br.x + Math.cos(sa) * br.r * 0.55, sz = br.z + Math.sin(sa) * br.r * 0.55, sy = br.y + (0.18 + tr() * 0.24) * s;
+        b.sphere(sx, sy, sz, br.r * 0.62, shade(lc[0], 1.06), 5, br.r * 0.5, br.r * 0.6, { rings: 2, botColor: botC });
+      }
+    }
+    // Distinct angled leaf-sprig blades around the outer crown & top so individual leaves catch the light
+    for (let k = 0; k < 10; k++) {
+      const a = a0 + (k / 10) * PI * 2 + (tr() - 0.5) * 0.3;
+      const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+      const hi = k % 3 === 0;
+      const baseR = (hi ? 0.72 : 1.05 + tr() * 0.28) * s;
+      const ly = y + (hi ? 3.55 + tr() * 0.45 : 2.35 + tr() * 0.95) * s;
+      const L = (0.58 + tr() * 0.24) * s, W = (0.28 + tr() * 0.08) * s;
+      const p0 = [forkX + dx * baseR, ly, forkZ + dz * baseR];
+      const pMid = [p0[0] + dx * L * 0.55, ly + (hi ? 0.22 : 0.06) * s, p0[2] + dz * L * 0.55];
+      const pTip = [p0[0] + dx * L, ly - (hi ? -0.05 : 0.18) * s, p0[2] + dz * L];
+      const cLeaf = shade(lc[0], hi ? 1.16 : 0.96 + (k % 2) * 0.12);
+      b.tri(p0, [pMid[0] + px * W, pMid[1] + 0.08 * s, pMid[2] + pz * W], pTip, cLeaf);
+      b.tri(p0, pTip, [pMid[0] - px * W, pMid[1] - 0.04 * s, pMid[2] - pz * W], shade(cLeaf, 0.88));
+    }
+  }));
 }
 function bush(b, x, y, z, s = 1, col = 0x4c9442) { const s0 = b.sid, k0 = b.sscale; b.surf(SURF.LEAF).sphere(x, y + 0.3 * s, z, 0.7 * s, col, 5, 0.5 * s, 0.6 * s, { rings: 3, botColor: shade(col, 0.8) }); b.surf(s0, k0); }
 function rock(b, x, y, z, s, rng, col) {
@@ -1365,7 +1467,7 @@ export function buildHarbor() {
   for (const c of [12, 22, 32.5, 43]) { lampPost(b, ctx, c, T2, -5, 3.0); lampPost(b, ctx, -5, T2, c, 3.0); }
   // bunting (tied to the iron posts cleanly below each lantern base collar)
   bunting(b, [13.2, QY + 3.16, 13.2], [20, QY + 3.16, 12.9]); bunting(b, [13.2, QY + 3.16, 13.2], [12.9, QY + 3.16, 20]);
-  bunting(b, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.9); bunting(b, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.9);
+  bunting(b, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.52); bunting(b, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.52);
   bunting(b, [12.9, QY + 3.16, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b, [12.9, QY + 3.16, 28], [6.4, QY + 5.6, 26.5], 0.5);
   bunting(b, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
   bunting(b, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);

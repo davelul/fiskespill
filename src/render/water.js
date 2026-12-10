@@ -19,6 +19,7 @@ const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
 const NQ = 8; // straight quay walls / piers the water laps against
 const NR = 16; // interactive 2D wave-equation ripple impulses per frame
+const NS = 8; // swimming animals (ducks, swan, turtle) continuously parting the water
 
 // Tuning in one place. The weather drives Sea.amp (the sea state, in metres); these scale what comes of it.
 export const WATER = {
@@ -186,6 +187,8 @@ uniform float uStyle;      // 6 = HD living sea (analytic capillary normals, 2D 
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
+uniform vec4 uSwimA[${NS}]; // swimming animals (ducks, swan, turtle): x, z, sin(heading), cos(heading)
+uniform vec4 uSwimB[${NS}]; // radius (m), wake length (m), strength, active
 uniform sampler2D uWake;    // the wake map: r breaking crests, g churned water, b crest lift, a hollow
 uniform vec3 uWakeC;        // its centre x, z and width in metres
 uniform sampler2D uSim;     // 2D GPU wave-equation physics heightfield: r current height, g previous height
@@ -432,8 +435,56 @@ void main() {
   vec3 Nhi = N;
   vec3 Nmac = N;
   float patchy = 0.5, spark = 0.0, cap = 0.0, windWisp = 0.0, macroHue = 0.5, windGust = 0.5;
+  float swimWake = 0.0, swimTrough = 0.0, swimShade = 0.0;
 
   if (sPaint > 0.5) {
+    // Continuous water-parting V-wake & chest collar for swimming animals (ducks, swan, sea turtle)
+    vec2 swimGrad = vec2(0.0);
+    for (int i = 0; i < ${NS}; i++) {
+      vec4 sb = uSwimB[i];
+      if (sb.w <= 0.0) continue;
+      vec4 sa = uSwimA[i];
+      vec2 q = wp - sa.xy;
+      float maxR = sb.y + sb.x * 2.0 + 0.6;
+      if (dot(q, q) > maxR * maxR) continue;
+      float lz = dot(q, sa.zw);
+      float lx = dot(q, vec2(sa.w, -sa.z));
+      float side = abs(lx);
+      float back = max(0.0, sb.x * 0.55 - lz);
+      // Soft contact shadow right beneath the animal's body so it sits naturally in the water
+      float bodyDist = length(vec2(lx, lz * 0.78)) - sb.x * 0.48;
+      swimShade = max(swimShade, (1.0 - smoothstep(0.0, sb.x * 1.25, bodyDist)) * 0.34 * sb.z);
+      // Snug breast parting collar right along the front & flanks
+      float rd = length(vec2(lx / max(sb.x * 0.96, 0.05), (lz - sb.x * 0.05) / max(sb.x * 1.18, 0.06))) - 1.0;
+      float collar = (1.0 - smoothstep(0.0, 0.42, abs(rd))) * smoothstep(-0.50, 0.35, lz / max(sb.x, 0.05));
+      if (collar > 0.005) {
+        vec2 radDir = normalize(q + vec2(1e-4));
+        swimGrad += radDir * (collar * clamp(-rd, -0.6, 0.6) * 0.58 * sb.z);
+        swimWake = max(swimWake, collar * 0.48 * sb.z);
+      }
+      // Miniature Kelvin V-wake arms with subtle organic water ripple modulation trailing smoothly behind the swimmer
+      float fade = (1.0 - smoothstep(0.0, sb.y, back)) * smoothstep(0.0, sb.x * 0.85, back);
+      if (fade > 0.005) {
+        float cusp = sb.x * 0.66 + back * 0.38;
+        float armW = max(0.065 + back * 0.052, uPix * 1.0);
+        float wob = gNoiseD(wp * 2.4 - sa.zw * (uTime * 0.55)).x * (0.025 + back * 0.018);
+        float c = side - cusp + wob;
+        float invW = 1.0 / max(armW, 0.04);
+        float pulse = 0.80 + 0.20 * sin(back * 6.8 - uTime * 3.8 + side * 3.2);
+        float u1 = c * invW;
+        float vCrest = exp(-u1 * u1) * fade * pulse;
+        float u2 = (c + armW * 2.1) * (invW * 0.85);
+        float vInner = exp(-u2 * u2) * fade * 0.44 * smoothstep(sb.x * 1.0, sb.x * 2.5, back);
+        float uT = (c + armW * 1.05) * invW;
+        float vTrough = exp(-uT * uT) * fade * 0.34;
+        vec2 perp = vec2(sa.w, -sa.z) * (lx >= 0.0 ? 1.0 : -1.0);
+        vec2 vDir = normalize(perp - sa.zw * 0.38);
+        swimGrad += vDir * ((-2.0 * u1 * vCrest * 0.26 - 2.0 * u2 * vInner * 0.14) * sb.z);
+        swimWake = max(swimWake, clamp(vCrest * 0.56 + vInner * 0.24, 0.0, 1.0) * sb.z);
+        swimTrough = max(swimTrough, vTrough * sb.z);
+      }
+    }
+
     // Multi-scale macro currents & cat's-paw wind-gust fields (30m..180m) so zoomed-out open sea never looks repeating
     float macroA = gNoiseD(wp * 0.0056 + uDrift * 0.0022 + 2.1).x;
     float macroB = gNoiseD(wp * 0.0155 - uDrift * 0.0042 + 11.4).x;
@@ -446,9 +497,9 @@ void main() {
     float windCalm = mix(0.52, mix(0.76, 1.24, windGust), open);
     vec2 capWind = waterCapGrad(pw, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6);
     vec2 capWorld = vec2(capWind.x * wd.x - capWind.y * wd.y, capWind.x * wd.y + capWind.y * wd.x);
-    vec2 totGrad = capWorld + simGrad;
+    vec2 totGrad = capWorld + simGrad + swimGrad;
     Nhi = normalize(N + vec3(-totGrad.x, 0.0, -totGrad.y));
-    Nmac = normalize(N + vec3(-(capWorld.x * 0.32 + simGrad.x * 0.72), 0.0, -(capWorld.y * 0.32 + simGrad.y * 0.72)));
+    Nmac = normalize(N + vec3(-(capWorld.x * 0.32 + simGrad.x * 0.72 + swimGrad.x * 0.55), 0.0, -(capWorld.y * 0.32 + simGrad.y * 0.72 + swimGrad.y * 0.55)));
     Nd = Nhi;
 
     // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (no scattered fair-weather confetti!)
@@ -717,8 +768,11 @@ void main() {
       if (dQ + wob <= lap && dQ + wob >= -under) foam = max(foam, lace(p * 1.4, uTime * 1.2) * thin);
     }
   }
+  hullShade = max(hullShade, swimShade);
   col *= 1.0 - (sPaint > 0.5 ? 0.32 * smoothstep(0.0, 1.0, hullShade) : 0.3 * floor(hullShade * 3.0 + dth) / 3.0);
+  col = mix(col, uDeep * 0.84, swimTrough * 0.22 * (1.0 - foam));
   col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.45 * (1.0 - foam));
+  col = mix(col, mix(uLight, uFoam, 0.48), swimWake * 0.32 * (1.0 - foam));
 
   // --- rain: delicate expanding micro-rings + pin-prick splashes ---
   if (uRain > 0.01) {
@@ -770,7 +824,7 @@ void main() {
       vec2 rUv = rClip.xy / max(rClip.w, 1e-5) * 0.5 + 0.5;
       // World-space wave normal projected directly into reflection UV space (consistent across all zoom levels!)
       vec2 distUv = (uReflMat * vec4(Nhi.x, 0.0, Nhi.z, 0.0)).xy;
-      float distAmt = mix(1.45, 2.5, open) + clamp(length(simGrad) * 1.9, 0.0, 1.9);
+      float distAmt = mix(1.45, 2.5, open) + clamp(length(simGrad) * 1.9 + swimWake * 1.35, 0.0, 2.2);
       vec2 sUv = rUv + distUv * distAmt;
       float rEdge = smoothstep(0.0, 0.045, min(min(sUv.x, 1.0 - sUv.x), min(sUv.y, 1.0 - sUv.y)));
       if (rEdge > 0.001) {
@@ -1084,6 +1138,8 @@ export class Sea {
         uIsles: { value: Array.from({ length: NI }, () => new THREE.Vector4()) },
         uHull: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uHullB: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
+        uSwimA: { value: Array.from({ length: NS }, () => new THREE.Vector4()) },
+        uSwimB: { value: Array.from({ length: NS }, () => new THREE.Vector4()) },
         uWake: { value: null }, uWakeC: { value: new THREE.Vector3(0, 0, 1) },
         uSim: { value: null }, uSimC: { value: new THREE.Vector4(0, 0, SIM_W, 1 / SIM_RES) },
         uReflTex: { value: null }, uReflMat: { value: new THREE.Matrix4() },
@@ -1130,8 +1186,9 @@ export class Sea {
     };
     this._ripQ = [];
     this._simAcc = 0;
-    this.hulls = [];  // {x, z, heading, L, B, speed} — filled by the game each frame
-    this.quays = [];  // {x, z, hx, hz}
+    this.hulls = [];    // {x, z, heading, L, B, speed} — filled by the game each frame
+    this.quays = [];    // {x, z, hx, hz}
+    this.swimmers = []; // {x, z, heading, r, wakeLen, strength} — ducks, swan, turtle parting the water
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, lights: true,
     });
@@ -1266,6 +1323,17 @@ export class Sea {
       const q = this.quays[i];
       if (q && Math.abs(q.x - x) - q.hx < 160 && Math.abs(q.z - z) - q.hz < 160) qa[i].set(q.x, q.z, q.hx, q.hz);
       else qa[i].set(0, 0, 0, 0);
+    }
+    const sa = this.uniforms.uSwimA.value, sb = this.uniforms.uSwimB.value;
+    if (this.swimmers.length > NS) this.swimmers.sort(near);
+    for (let i = 0; i < NS; i++) {
+      const s = this.swimmers[i];
+      if (s && Math.abs(s.x - x) < 110 && Math.abs(s.z - z) < 110) {
+        sa[i].set(s.x, s.z, Math.sin(s.heading), Math.cos(s.heading));
+        sb[i].set(s.r ?? 0.22, s.wakeLen ?? 2.2, s.strength ?? 0.8, 1);
+      } else {
+        sb[i].set(0.2, 1.0, 0, 0);
+      }
     }
   }
 

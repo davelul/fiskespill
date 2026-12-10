@@ -83,15 +83,15 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
 
   const ch = { group, root, body, head, armL, armR, legL, legR, foreL, foreR, shinL, shinR, hand, pose: 'idle', phase: Math.random() * 10, moving: 0 };
 
-  // pose: idle | walk | row | steer | castback | flick | cast | fish | jig | alert | strike | proud | reel | haul | cheer | sit
+  // pose: idle | walk | run | row | steer | castback | flick | cast | fish | jig | alert | strike | proud | reel | haul | cheer | sit
   // Rotations: a negative x swings a limb forward; a positive knee folds the shin back, a negative
   // elbow lifts the forearm. On their feet the body is lowered each frame so the lower foot just
   // touches the ground: no floating mid-stride and no feet sinking through the floor.
   ch.animate = (dt, pose = ch.pose, speed = 1) => {
     ch.pose = pose;
-    ch.phase += dt * (pose === 'walk' ? 8 * Math.max(0.6, speed) : pose === 'row' ? 3.2 * speed : pose === 'reel' ? 14 : pose === 'haul' ? 6 : 2);
+    ch.phase += dt * (pose === 'run' ? 13.5 * Math.max(0.8, speed) : pose === 'walk' ? 8 * Math.max(0.6, speed) : pose === 'row' ? 3.2 * speed : pose === 'reel' ? 14 : pose === 'haul' ? 6 : 2);
     const p = ch.phase, s = Math.sin(p), c = Math.cos(p);
-    let aL = 0, aR = 0, lL = 0, lR = 0, kL = 0.04, kR = 0.04, eL = -0.1, eR = -0.1, bob = 0, lean = 0, aLz = 0, aRz = 0, hy = 0, onFeet = true;
+    let aL = 0, aR = 0, lL = 0, lR = 0, kL = 0.04, kR = 0.04, eL = -0.1, eR = -0.1, bob = 0, lean = 0, aLz = 0, aRz = 0, hy = 0, by = 0, onFeet = true;
     switch (pose) {
       case 'walk': {
         const st = Math.min(1, 0.6 + speed * 0.3);                            // stride grows with speed
@@ -100,6 +100,15 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
         aL = s * 0.55 * st; aR = -s * 0.55 * st;
         eL = -0.22 - 0.35 * Math.max(0, -s) * st; eR = -0.22 - 0.35 * Math.max(0, s) * st;
         lean = 0.05 * st; bob = Math.abs(c) * 0.02; break;
+      }
+      case 'run': {
+        lL = -s * 0.92; lR = s * 0.92;
+        kL = 0.14 + Math.max(0, c) * 1.32 + Math.max(0, s) * 0.24;
+        kR = 0.14 + Math.max(0, -c) * 1.32 + Math.max(0, -s) * 0.24;
+        aL = s * 0.96; aR = -s * 0.96;
+        eL = -1.02 - 0.34 * Math.max(0, -s); eR = -1.02 - 0.34 * Math.max(0, s);
+        aLz = 0.08; aRz = -0.08;
+        lean = 0.22; bob = Math.abs(c) * 0.065; by = s * 0.14; break;
       }
       case 'row': {   // ch.stroke is the oars' own phase when someone drives them: reach at the catch, lean back through the pull
         const sw = Math.cos(ch.stroke ?? p) * (ch.strokeAmp ?? 1);
@@ -136,6 +145,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     if (onFeet && Math.abs(want - root.position.y) < 0.08) root.position.y = want;
     else root.position.y += (want - root.position.y) * k;
     root.rotation.x += (lean - root.rotation.x) * k;
+    body.rotation.y += (by - body.rotation.y) * k;
     head.rotation.y += (hy - head.rotation.y) * k;
   };
   return ch;

@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { clamp, damp } from '../util.js';
-import { WORLD_U } from './materials.js';
+import { WORLD_U, MAT } from './materials.js';
 
 const FS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -265,8 +265,9 @@ export class Gfx {
     this.viewH = 34;
     this.viewHTarget = 34;
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 700);
+    this.camera.layers.enable(2);
     this.reflCam = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 700);
-    this._reflClip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.10)];
+    this._reflClip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.02)];
     this._reflMat = new THREE.Matrix4();
     this.rtRefl = null;
     this.target = new THREE.Vector3();
@@ -472,12 +473,18 @@ export class Gfx {
     const prevClip = r.clippingPlanes;
     const prevShadowAuto = r.shadowMap.autoUpdate;
     const prevTexel = WORLD_U.uTexel.value;
+    const prevMainSide = MAT.main.side;
+    const prevFlatSide = MAT.flat.side;
     r.getClearColor(_cTmp);
     const prevClearAlpha = r.getClearAlpha();
 
     sea.mesh.visible = false;
     this.scene.background = null;
     r.clippingPlanes = this._reflClip;
+    // Piers, jetties, quays and island terrain are single-sided upward surfaces; rendering DoubleSide
+    // in the mirrored underside pass ensures solid decks & quays properly occlude anything standing on them.
+    MAT.main.side = THREE.DoubleSide;
+    MAT.flat.side = THREE.DoubleSide;
     // Reuse the existing shadow map once populated so the reflection pass incurs zero shadow-pass overhead
     if (this.sun.shadow.map) r.shadowMap.autoUpdate = false;
     WORLD_U.uTexel.value = this.texel * 2;
@@ -489,6 +496,8 @@ export class Gfx {
 
     r.setRenderTarget(null);
     r.setClearColor(_cTmp, prevClearAlpha);
+    MAT.main.side = prevMainSide;
+    MAT.flat.side = prevFlatSide;
     r.clippingPlanes = prevClip;
     r.shadowMap.autoUpdate = prevShadowAuto;
     WORLD_U.uTexel.value = prevTexel;

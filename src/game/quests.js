@@ -271,7 +271,15 @@ export class Quests {
   seaSpots() {
     const st = this.step, s = G.s, out = [];
     if (!st) return out;
-    if (st.type === 'spot') { const p = PLACES[st.place]; out.push({ x: p.x, z: p.z, r: (p.r ?? 10) + (p.kind === 'port' ? 26 : 14), label: st.label, act: () => this._spot(st) }); }
+    if (st.type === 'spot') {
+      const p = PLACES[st.place];
+      if (st.place === 'bottleIsle' && this.g.landmarks?.chestPos) {
+        const cp = this.g.landmarks.chestPos;
+        out.push({ x: cp.x, y: cp.y, z: cp.z, r: 2.6, onFoot: true, place: 'bottleIsle', label: st.label, act: () => this._spot(st) });
+      } else {
+        out.push({ x: p.x, z: p.z, r: (p.r ?? 10) + (p.kind === 'port' ? 26 : 14), place: st.place, label: st.label, act: () => this._spot(st) });
+      }
+    }
     else if (st.type === 'buoys') BUOY_SPOTS.forEach(([x, z], i) => { if (!s.buoys[i]) out.push({ x, z, r: 7, label: 'Lay a marker buoy here', act: () => this._buoy(i) }); });
     else if (st.type === 'observe' && st.places) { for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
     else if (st.type === 'survey') { for (const id of st.points) if (!s.quest.got[id]) { const p = SURVEY_SPOTS[id]; out.push({ x: p.x, z: p.z, r: 16, auto: true, label: '', act: () => this._survey(st, id) }); } }

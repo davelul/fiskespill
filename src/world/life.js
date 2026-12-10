@@ -306,6 +306,7 @@ export class Life {
     c.fx = Math.sin(ship.heading); c.fz = Math.cos(ship.heading);
     c.day = w.night < 0.45;
     this.lights.length = 0;
+    this.sea.swimmers.length = 0;
     this._gulls(dt, t, c);
     this._flock(dt, t, c);
     this._dolphins(dt, t, c);
@@ -503,7 +504,8 @@ export class Life {
     W.back.visible = T < 6.4;
     W.back.position.set(W.x, h0 - 2.5 + rise * 1.75, W.z);
     W.back.rotation.set(smooth(clamp((T - 3.6) / 2.6, 0, 1)) * 0.5 - (1 - smooth(clamp(T / 1.6, 0, 1))) * 0.25, W.h, 0);
-    once('ring0', 0.5, () => { for (let i = 0; i < 6; i++) this.fx.foamAt(W.x + rand(-2, 2), W.z + rand(-2, 2), rand(1, 1.8), 2.5); this.fx.ringAt(W.x, W.z, 5, 2); });
+    if (W.back.visible && rise > 0.25) this.sea.swimmers.push({ x: W.x, z: W.z, heading: W.h, r: 1.65, wakeLen: 8.5, strength: 0.85 * rise });
+    once('ring0', 0.5, () => { for (let i = 0; i < 6; i++) this.fx.foamAt(W.x + rand(-2, 2), W.z + rand(-2, 2), rand(1, 1.8), 2.5); this.fx.ringAt(W.x, W.z, 5, 2, 0.42); });
     const blow = (k) => once(k, k === 'b1' ? 1.5 : 1.75, () => {
       const bx = W.x + fx * 2.6, bz = W.z + fz * 2.6, by = h0 + 0.6;
       for (let i = 0; i < 16; i++) this.fx.spray.add({ x: bx + rand(-0.15, 0.15), y: by, z: bz + rand(-0.15, 0.15), vx: rand(-0.7, 0.7), vy: rand(5.5, 9), vz: rand(-0.7, 0.7), size: rand(0.12, 0.24), life: rand(0.7, 1.2), color: 0xf2fbff, grav: 11 });
@@ -535,11 +537,11 @@ export class Life {
       const a = ship.heading + rand(-1.3, 1.3), d = rand(9, 15);
       T.x = ship.x + Math.sin(a) * d + c.fx * ship.speed * 1.5; T.z = ship.z + Math.cos(a) * d + c.fz * ship.speed * 1.5; T.h = rand(TAU);
       T.on = true; T.t = 0; T.sink = 0; T.g.visible = true;
-      this.fx.ringAt(T.x, T.z, 1.6, 1.2);
+      this.fx.ringAt(T.x, T.z, 1.6, 1.2, 0.18);
       return;
     }
     T.t += dt;
-    if (T.sink === 0 && (T.t > 18 || Math.hypot(T.x - ship.x, T.z - ship.z) < 4.2)) { T.sink = 0.001; this.fx.ringAt(T.x, T.z, 1.8, 1.4); this.fx.foamAt(T.x, T.z, 0.7, 1.5); }
+    if (T.sink === 0 && (T.t > 18 || Math.hypot(T.x - ship.x, T.z - ship.z) < 4.2)) { T.sink = 0.001; this.fx.ringAt(T.x, T.z, 1.8, 1.4, 0.18); this.fx.foamAt(T.x, T.z, 0.7, 1.5); }
     if (T.sink > 0) T.sink += dt / 1.1;
     T.h += Math.sin(t * 0.3) * 0.25 * dt;
     T.x += Math.sin(T.h) * 0.45 * dt; T.z += Math.cos(T.h) * 0.45 * dt;
@@ -548,6 +550,7 @@ export class Life {
     T.g.rotation.set(s.sz * 0.5 + T.sink * 0.6, T.h, -s.sx * 0.5, 'YXZ');
     const p = Math.sin(t * 2.2);
     T.fl.rotation.y = p * 0.5; T.fr.rotation.y = -p * 0.5; T.fl.rotation.z = -0.1 - p * 0.15; T.fr.rotation.z = 0.1 + p * 0.15;
+    if (up > 0.25) this.sea.swimmers.push({ x: T.x, z: T.z, heading: T.h, r: 0.34, wakeLen: 2.5, strength: 0.85 * up });
     if (T.sink >= 1) { T.on = false; T.g.visible = false; T.cd = rand(35, 80); }
   }
 
@@ -563,7 +566,7 @@ export class Life {
       const a = rand(TAU), d = rand(6.5, 11);
       S.x = ship.x + Math.sin(a) * d; S.z = ship.z + Math.cos(a) * d; S.face = Math.atan2(ship.x - S.x, ship.z - S.z) + rand(-1.5, 1.5);
       S.on = true; S.t = 0; S.life = rand(6, 11); S.m.visible = true;
-      this.fx.ringAt(S.x, S.z, 1.3, 1.1);
+      this.fx.ringAt(S.x, S.z, 1.3, 1.1, 0.16);
       return;
     }
     S.t += dt;
@@ -580,7 +583,7 @@ export class Life {
       S.m.position.set(S.x, this.sea.height(S.x, S.z) - 0.55 + up * 0.5 + Math.sin(t * 1.4) * 0.03, S.z);
       S.m.rotation.set(-0.25, S.face, 0, 'YXZ');
     }
-    if (S.t > S.life + 0.6) { S.on = false; S.m.visible = false; S.cd = rand(30, 75); this.fx.ringAt(S.x, S.z, 1.5, 1.2); }
+    if (S.t > S.life + 0.6) { S.on = false; S.m.visible = false; S.cd = rand(30, 75); this.fx.ringAt(S.x, S.z, 1.5, 1.2, 0.16); }
   }
 
   // --- flying fish scatter from the bow -----------------------------------------
@@ -605,8 +608,8 @@ export class Life {
       if (f.t < 0) continue;
       f.x += f.vx * dt; f.z += f.vz * dt;
       const h0 = this.sea.height(f.x, f.z);
-      if (was <= 0) this.fx.ringAt(f.x, f.z, 0.7, 0.7);
-      if (f.t >= 1) { f.g.visible = false; this.fx.ringAt(f.x, f.z, 0.8, 0.8); this.fx.foamAt(f.x, f.z, 0.35, 1); continue; }
+      if (was <= 0) this.fx.ringAt(f.x, f.z, 0.7, 0.7, 0.10);
+      if (f.t >= 1) { f.g.visible = false; this.fx.ringAt(f.x, f.z, 0.8, 0.8, 0.18); this.fx.foamAt(f.x, f.z, 0.35, 1); continue; }
       f.g.visible = true;
       f.g.position.set(f.x, h0 + 0.2 + Math.sin(f.t * PI) * 0.55, f.z);
       f.g.rotation.set(Math.cos(f.t * PI) * -0.3, f.h, 0);
@@ -746,7 +749,7 @@ export class Life {
       S.im.visible = true;
     }
     const d = Math.hypot(S.x - ship.x, S.z - ship.z);
-    if (S.scat === 0 && d < 3.5 + ship.L * 0.3) { S.scat = 0.001; this.fx.ringAt(S.x, S.z, 2.2, 1.2); for (let i = 0; i < 3; i++) this.g.world._jump(S.x + rand(-1.5, 1.5), S.z + rand(-1.5, 1.5)); }
+    if (S.scat === 0 && d < 3.5 + ship.L * 0.3) { S.scat = 0.001; this.fx.ringAt(S.x, S.z, 2.2, 1.2, 0.22); for (let i = 0; i < 3; i++) this.g.world._jump(S.x + rand(-1.5, 1.5), S.z + rand(-1.5, 1.5)); }
     if (S.scat > 0) S.scat += dt / 1.3;
     const leave = S.scat > 0 || d > 46 || !ok;
     S.k = clamp(S.k + (leave ? -0.9 : 0.7) * dt, 0, 1);
@@ -845,7 +848,7 @@ export class Life {
     // a duck family and a swan on the basin
     H.ducks = [0, 1, 2, 2, 2, 2].map((k, i) => ({ m: add(duckParts(k)), lag: i === 0 ? 0 : 0.55 + i * 0.42, ph: i * 1.9, y: 0 }));
     H.swan = { m: add(duckParts(3)), s: 0 };
-    H.duckS = 0; H.ringT = 1; H.rise = 2;
+    H.duckS = 0; H.rise = 2;
     // the quay cat
     H.cat = { ...catParts(), x: 27, z: 13.25, to: 27, wait: rand(8, 20), h: 0, walk: 0 }; add(H.cat.g);
     // crabs on the slipway
@@ -874,7 +877,7 @@ export class Life {
     const near = c.home < 190 || this.g.mode !== 'sea';
     H.group.visible = near;
     if (!near) return;
-    // ducks: mother leads, the rest follow in her track
+    // ducks: mother leads, the rest follow in her track — continuously parting the water as they glide
     H.duckS += dt * 0.5;
     for (let i = 0; i < H.ducks.length; i++) {
       const d = H.ducks[i], p = loopAt(DUCK_LOOP, H.duckS - d.lag, _lp);
@@ -883,12 +886,22 @@ export class Life {
       d.m.position.set(p.x + Math.sin(t * 1.3 + d.ph) * 0.06, y - 0.04 + Math.sin(t * 2.6 + d.ph) * 0.012, p.z + Math.cos(t * 1.1 + d.ph) * 0.06);
       d.m.rotation.y += angDiff(d.m.rotation.y, p.h + Math.sin(t * 1.7 + d.ph) * 0.12) * Math.min(1, dt * 4);
       d.m.rotation.z = Math.sin(t * 2.2 + d.ph) * 0.05;
+      sea.swimmers.push({
+        x: d.m.position.x, z: d.m.position.z, heading: d.m.rotation.y,
+        r: i === 0 ? 0.24 : i === 1 ? 0.20 : 0.11,
+        wakeLen: i === 0 ? 2.6 : i === 1 ? 1.9 : 1.05,
+        strength: i === 0 ? 0.88 : i === 1 ? 0.72 : 0.42,
+      });
     }
     H.swan.s += dt * 0.38;
-    { const p = loopAt(SWAN_LOOP, H.swan.s, _lp), m = H.swan.m; m.visible = true; m.position.set(p.x, sea.height(p.x, p.z) - 0.05, p.z); m.rotation.y += angDiff(m.rotation.y, p.h) * Math.min(1, dt * 2.5); }
-    H.ringT -= dt;
-    if (H.ringT <= 0) { H.ringT = rand(1.2, 2.4); const p = H.ducks[0].m.position; this.fx.ringAt(p.x, p.z, 0.7, 1); const q = H.swan.m.position; this.fx.ringAt(q.x, q.z, 0.9, 1.2); }
-    // fish rising in the basin
+    {
+      const p = loopAt(SWAN_LOOP, H.swan.s, _lp), m = H.swan.m;
+      m.visible = true;
+      m.position.set(p.x, sea.height(p.x, p.z) - 0.05, p.z);
+      m.rotation.y += angDiff(m.rotation.y, p.h) * Math.min(1, dt * 2.5);
+      sea.swimmers.push({ x: m.position.x, z: m.position.z, heading: m.rotation.y, r: 0.28, wakeLen: 2.8, strength: 0.82 });
+    }
+    // fish rising in the basin (visual ring only; jumping fish emit a real splash on takeoff & landing)
     H.rise -= dt;
     if (H.rise <= 0) {
       H.rise = rand(1.5, 4.5);

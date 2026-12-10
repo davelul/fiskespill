@@ -133,16 +133,16 @@ export class Fx {
   foamAt(x, z, size = 1, life = 2.2, vx = 0, vz = 0) {
     this.foam.add({ x, z, vx, vz, size, life, rot: rand(TAU) });
   }
-  ringAt(x, z, size = 1.5, life = 1.1, emitSim = true) {
+  ringAt(x, z, size = 1.5, life = 1.1, simStrength = 0) {
     this.rings.add({ x, z, size, life });
-    if (emitSim) this.sea?.ripple?.(x, z, clamp(0.11 + size * 0.08, 0.10, 0.42), clamp(0.36 + size * 0.14, 0.38, 0.95));
+    if (simStrength > 0) this.sea?.ripple?.(x, z, -simStrength, clamp(0.36 + size * 0.14, 0.38, 1.05));
   }
   splash(x, y, z, n = 10, power = 3, color = 0xeaf6ff, size = 0.14) {
     for (let i = 0; i < n; i++) {
       const a = rand(TAU), sp = rand(0.3, 1) * power;
       this.spray.add({ x, y, z, vx: Math.cos(a) * sp * 0.6, vy: rand(0.6, 1.3) * power, vz: Math.sin(a) * sp * 0.6, size: size * rand(0.6, 1.4), life: rand(0.5, 1.2), color, grav: 12 });
     }
-    this.ringAt(x, z, 1 + power * 0.5, 0.9, false);
+    this.ringAt(x, z, 1 + power * 0.5, 0.9, 0);
     this.sea?.ripple?.(x, z, -clamp(0.16 + power * 0.095, 0.16, 0.68), clamp(0.42 + power * 0.11, 0.42, 1.15));
     for (let i = 0; i < Math.min(6, n / 2); i++) this.foamAt(x + rand(-0.5, 0.5) * power * 0.3, z + rand(-0.5, 0.5) * power * 0.3, rand(0.4, 0.9) * (0.6 + power * 0.15), rand(1, 2));
   }

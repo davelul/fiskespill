@@ -68,6 +68,7 @@ export class Builder {
     this.sid = 0;      // current surface type (SURF.*)
     this.sscale = 1;   // pattern scale: 2 = pattern twice as large
     this._winGroup = null; // optional [cx, cy, cz, minY, spanY] to unify multi-face window primitives
+    this._tree = null;     // optional [cx, baseY, cz, height, seed] for cohesive, varied per-tree wind sway
   }
 
   layer(name) {
@@ -86,6 +87,19 @@ export class Builder {
     this._winGroup = [c.x, c.y, c.z, yLo, ySpan];
     fn(this);
     this._winGroup = prev;
+    return this;
+  }
+
+  // Tag foliage emitted inside fn with a shared tree trunk pivot & unique phase seed so each tree sways
+  // cohesively and independently in the wind instead of vibrating uniformly.
+  withTree(cx, baseY, cz, height, fn) {
+    const prev = this._tree;
+    const c = _v.set(cx, baseY, cz).applyMatrix4(this.m).clone();
+    const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233 + c.y * 3.17) * 43758.5453);
+    const seed = 1 + (h - Math.floor(h)) * 63;
+    this._tree = [c.x, c.y, c.z, Math.max(height, 1), seed];
+    fn(this);
+    this._tree = prev;
     return this;
   }
 
@@ -165,11 +179,16 @@ export class Builder {
     }
     const k = 1 / this.sscale;
     const order = n === 3 ? TRI : QUAD;
+    const tree = !isWin && id === SURF.LEAF ? this._tree : null;
     for (let i = 0; i < order.length; i++) {
       const p = _P[order[i]];
       L.p.push(p.x, p.y, p.z);
       L.c.push(r, g, bl);
       if (isWin) L.s.push(wcx, wcy, wcz, (p.y - wMinY) / wSpanY);
+      else if (tree) {
+        const hf = Math.max(0, Math.min(1.5, (p.y - tree[1]) / tree[3]));
+        L.s.push(tree[4], hf, id, Math.hypot(p.x - tree[0], p.z - tree[2]));
+      }
       else L.s.push((p.x * tx + p.y * ty + p.z * tz) * k, (p.x * bx + p.y * by + p.z * bz) * k, id, this.sscale);
       if (L.n) L.n.push(NaN, NaN, NaN);
     }

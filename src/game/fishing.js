@@ -149,7 +149,7 @@ export class Fishing {
           // release -> cast
           const tx = from.x + _t.x * d, tz = from.z + _t.z * d;
           // from the quay the only question is whether it lands in the water
-          if (g.ashore ? g.harbor.groundY(tx, tz) > -0.25 : g.world.collide(tx, tz, 0.4)) { this._reelIn(g.ashore ? 'Cast into the water.' : 'You can\'t cast onto that.', 'error'); break; }
+          if (g.ashore ? g.town.isLand(tx, tz) : g.world.collide(tx, tz, 0.4)) { this._reelIn(g.ashore ? 'Cast into the water.' : 'You can\'t cast onto that.', 'error'); break; }
           this.state = 'flying'; this.t = 0;
           ship.rodTipWorld(_b);
           this.fly = { x0: _b.x, y0: _b.y, z0: _b.z, x1: tx, z1: tz, dur: 0.35 + d * 0.035 };
@@ -192,7 +192,7 @@ export class Fishing {
         if (this.nibbles > 0 && this.t > this.nibT) {
           this.nibbles--; this.nibT = this.t + rand(0.8, 1.6);
           this.bob.dip = 0.16; audio.play('nibble');
-          g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7);
+          g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7, 0.16);
         }
         if (this.t >= this.wait) {
           const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0), want: g.quests?.wantedFish });

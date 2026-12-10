@@ -240,7 +240,7 @@ vec3 surfColor(vec3 c, vec4 sf, vec3 wp) {
   int id = int(sf.z + 0.5);
   sGloss = 0.0; sGlint = 0.0;
   if (id == 0) return c;
-  bool planar = id == 7 || id == 9 || id == 10 || id == 13 || id == 14 || id == 21;
+  bool planar = id == 7 || id == 9 || id == 10 || id == 13 || id == 14 || id == 16 || id == 21;
   sTx = planar ? uTexel : uTexel / max(sf.w, 0.05);
   vec2 uv = sf.xy;
   float m = 1.0;
@@ -447,15 +447,34 @@ export function extendToon(mat) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nuniform float uWTime;\nuniform vec2 uWindVec;\nvarying vec4 vSurf;\nvarying vec3 vWPos;')
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-        if (abs(surf.z - 16.0) < 0.5) {
+        if (abs(surf.z - 16.0) < 0.5 && surf.x > 0.5) {
           vec3 wp0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float wSp = length(uWindVec);
-          float swayH = smoothstep(0.6, 4.2, wp0.y);
-          float ph = wp0.x * 0.65 + wp0.z * 0.55 + uWTime * (1.7 + wSp * 2.2);
-          float gust = sin(ph) * 0.65 + sin(ph * 2.1 + 1.3) * 0.35;
-          float amp = (0.045 + wSp * 0.14) * swayH;
-          transformed.xz += (uWindVec * 0.45 + vec2(gust, gust * 0.7)) * amp;
-          transformed.y += sin(ph * 1.4) * amp * 0.22;
+          vec2 wDir = wSp > 0.001 ? uWindVec / wSp : vec2(0.7071, 0.7071);
+          vec2 wPerp = vec2(-wDir.y, wDir.x);
+          float seed = surf.x;
+          float h = clamp(surf.y, 0.0, 1.35);
+          float bend = h * h;
+          float rad = clamp(surf.w * 0.55, 0.0, 1.45);
+          // Unique per-tree frequency & phase so neighbouring trees never sway in lockstep
+          float freq = 0.70 + fract(seed * 0.317) * 0.65;
+          float ph0 = seed * 3.71;
+          // Slow travelling wind-gust wave sweeping across the landscape
+          float gustWave = sin(dot(wp0.xz, wDir) * 0.19 - uWTime * (0.85 + wSp * 1.15) + sin(dot(wp0.xz, wPerp) * 0.13) * 1.6);
+          float gust = 0.45 + 0.55 * gustWave;
+          // Graceful whole-crown sway bending with the wind
+          float swayMain = sin(uWTime * (0.95 + wSp * 0.85) * freq + ph0) * 0.68
+                         + sin(uWTime * (0.42 + wSp * 0.38) * freq + ph0 * 1.93) * 0.32;
+          float swayCross = sin(uWTime * (0.76 + wSp * 0.65) * freq + ph0 * 2.41 + 1.7);
+          float treeAmp = (0.032 + wSp * 0.22) * bend * (0.62 + 0.58 * gust);
+          vec2 disp = wDir * (wSp * 0.15 * bend + swayMain * treeAmp)
+                    + wPerp * (swayCross * treeAmp * 0.42);
+          // Gentle independent rustle on outer leaf tips & branch ends
+          float rustlePh = uWTime * (2.3 + wSp * 2.6) * (0.82 + 0.36 * fract(seed * 0.73)) + wp0.x * 1.7 + wp0.z * 1.5 + wp0.y * 1.2;
+          float rustleAmp = (0.010 + wSp * 0.036) * rad * h;
+          disp += (wDir * sin(rustlePh) + wPerp * cos(rustlePh * 1.19)) * rustleAmp;
+          transformed.xz += disp;
+          transformed.y -= length(disp) * 0.16 * bend;
         }`)
       // (a negative surf.w marks a patch painted onto a creature's skin: it is pulled a
       // little toward the camera, so it never sinks into the surface it lies on)
@@ -562,7 +581,7 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-9';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-10';
   return mat;
 }
 

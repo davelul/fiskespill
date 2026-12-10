@@ -401,8 +401,8 @@ export const QUESTS = [
         ],
       },
       {
-        type: 'spot', place: 'bottleIsle', label: 'Run ashore and dig where the X is', flag: 'chest', text: 'Sail to Bottle Isle and dig where the map says',
-        then: { card: 'You run the skiff up on the sand, pace out twelve steps from the leaning palm, and dig. The spade hits wood.' },
+        type: 'spot', place: 'bottleIsle', label: 'Dig where the X is', flag: 'chest', text: 'Sail to Bottle Isle, go ashore, and dig where the X is',
+        then: { card: 'You pace out twelve steps from the leaning palm and dig where the X marks the sand. The spade hits wood.' },
         lines: [['you', 'A sea chest, sealed with tar. Inside, wrapped in oilcloth: a painted cork float on a brass swivel, and a note. "For whoever needs the luck more than I did."']],
       },
       {

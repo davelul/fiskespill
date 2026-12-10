@@ -158,7 +158,7 @@ export class Nets {
   _crew(dt) {
     const g = this.g, ship = g.ship;
     const al = crewLevel('angler');
-    if (al > 0 && !ship.frozen && Math.abs(ship.speed) < 3.2) {
+    if (al > 0 && !ship.frozen && ship.anglerFishing) {
       this.anglerT -= dt * (1 + crewLevel('cook') * 0.06);
       if (this.anglerT <= 0) {
         this.anglerT = (50 - al * 6) * rand(0.8, 1.2);

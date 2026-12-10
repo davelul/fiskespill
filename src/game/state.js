@@ -47,6 +47,7 @@ export function newState() {
     done: {},        // quest id -> day it was finished
     lamps: {},       // quay lamps lit by hand
     tpos: null,      // where you stood ashore {x,z}
+    boatPos: null,   // where your boat was moored ashore {x,z,h}
   };
 }
 

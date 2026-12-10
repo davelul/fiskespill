@@ -332,13 +332,13 @@ export class PlayerShip {
         const n = Math.hypot(wx, wz), c = Math.cos(-this.heading), s = Math.sin(-this.heading);
         // world -> boat local
         const lx = (wx * c + wz * s) / n, lz = (-wx * s + wz * c) / n;
-        const v = 3.2 * dt;
+        const v = (input.sprint ? 5.0 : 3.2) * dt;
         if (deck.inside(pl.x + lx * v, pl.z)) pl.x += lx * v;
         if (deck.inside(pl.x, pl.z + lz * v)) pl.z += lz * v;
         pl.face = Math.atan2(lx, lz);
         moving = true;
       }
-      pose = moving ? 'walk' : 'idle';
+      pose = moving ? (input.sprint ? 'run' : 'walk') : 'idle';
     } else if (pl.mode === 'auto' && pl.target) {
       const dx = pl.target.x - pl.x, dz = pl.target.z - pl.z, d = Math.hypot(dx, dz);
       pl.autoT += dt;
@@ -350,11 +350,11 @@ export class PlayerShip {
       ch.stroke = this.oarPh ?? 0; ch.strokeAmp = this.oarOn ?? 0;
     }
     if (pl.mode === 'busy' || pl.mode === 'helm' && pl.poseOverride) pose = pl.poseOverride ?? pl.pose;
-    if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.28; audio.play('step', { volume: 0.25 }); } }
+    if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = pose === 'run' ? 0.2 : 0.28; audio.play('step', { volume: 0.25 }); } }
     ch.group.position.set(pl.x, deck.y, pl.z);
     ch.group.rotation.y = pl.face;
     pl.curPose = pose;
-    ch.animate(dt, pose, 1 + sp * 0.06);
+    ch.animate(dt, pose, pose === 'run' ? 1.15 : 1 + sp * 0.06);
     this._anglerFish(dt, t);
     for (const c of this.crew) c.ch.animate(dt, c.pose);
   }
@@ -370,17 +370,36 @@ export class PlayerShip {
     this.scene.add(this.aLine, this.aFloat);
   }
   // nets.js has rolled a catch for the angler: he gets a bite at the next chance and lands this fish
-  anglerBite(sp, kg) { (this.af ??= { st: 'cast', t: 0 }).catch = { sp, kg }; }
+  anglerBite(sp, kg) { (this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0 }).catch = { sp, kg }; }
   _anglerFish(dt, t) {
     if (!this.aLine) return;
     const c = this.crew.find((m) => m.role === 'angler');
-    const on = !!c && this.group.visible && !this.frozen && Math.abs(this.speed) < 3.2;
+    const a = this.af ??= { st: 'cast', t: 0, seated: false, waitStand: 0 };
+    const sp = Math.abs(this.speed);
+    const active = !!c && this.group.visible && !this.frozen;
+    const tooFast = sp > 1.35 || (Math.abs(this.throttle) > 0.28 && sp > 0.85);
+    if (!active || tooFast) {
+      a.seated = true;
+      a.waitStand = active ? 4.5 : 1.5;
+    } else if (a.seated) {
+      // Wait for steady calm/slow water before standing back up, so brief throttle changes never cause fidgeting
+      if (sp <= 1.05 && Math.abs(this.throttle) < 0.22) a.waitStand = Math.max(0, a.waitStand - dt);
+      else a.waitStand = Math.min(4.5, a.waitStand + dt * 0.5);
+      if (a.waitStand <= 0) a.seated = false;
+    }
+    const on = active && !a.seated;
+    this.anglerFishing = on;
     this.aLine.visible = this.aFloat.visible = on;
-    const a = this.af ??= { st: 'cast', t: 0 };
+    if (c) {
+      if (c.rod) c.rod.visible = on;
+      // Smoothly turn inward/forward when seated on deck, and back toward the rail when fishing
+      const wantFace = on ? c.spot.face : (c.spot.x < 0 ? Math.PI * 0.2 : -Math.PI * 0.2);
+      c.ch.group.rotation.y += angDiff(c.ch.group.rotation.y, wantFace) * Math.min(1, dt * 6);
+    }
     if (!on) {
       if (a.fish) { disposeObject(a.fish); a.fish = null; }
       if (a.st !== 'cast' || a.t > 0) { a.st = 'cast'; a.t = 0; a.catch = null; }
-      if (c) c.pose = 'idle';
+      if (c) c.pose = 'sit';
       return;
     }
     a.t += dt;

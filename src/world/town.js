@@ -4,27 +4,131 @@
 // out once from that mesh: anything standing knee-to-head high is in the way.
 
 import * as THREE from 'three';
-import { Builder, disposeObject } from '../render/builder.js';
+import { Builder, SURF, disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { buildRod } from '../models/boatparts.js';
 import { G } from '../game/state.js';
 import { NPCS, PICKUPS, SHOPS, npcAt } from '../data/story.js';
+import { PLACES } from './landmarks.js';
 import { audio } from '../audio/audio.js';
 import { clamp, damp, angDiff, shade } from '../util.js';
 
 const CELL = 0.4, X0 = -62, Z0 = -62, N = 340;           // the walk grid covers the whole island and its piers
-const STEP = 0.55;                                        // tallest step a person takes without a stair
-const LOW = 0.45, HIGH = 1.9;                             // geometry between these heights above the ground blocks the way
-const SPEED = 4.6, RADIUS = 0.27;
+const STEP = 0.58;                                        // tallest step a person takes without a stair
+const LOW = 0.52, HIGH = 1.48;                            // knee-to-chest obstacles block the way (overhead bunting & eaves stay clear)
+const SPEED = 4.6, SPRINT_SPEED = 7.6, RADIUS = 0.21;
 const SCREEN_UP = [-Math.SQRT1_2, -Math.SQRT1_2], SCREEN_RIGHT = [Math.SQRT1_2, -Math.SQRT1_2];
-const BERTH = { x: 41.5, z: 56 };                         // where you step on and off a ship too wide for the landing stage
-const ARRIVE = { x: 38.9, z: 11.4, face: -2.4 };           // where the mail boat leaves you
+const BERTH = { x: 41.5, z: 56 };                         // default fallback berth
+const ARRIVE = { x: 38.9, z: 11.4, face: -2.4 };          // where the mail boat leaves you
 const GOLD = 0xffcf5c;
-const MARK_Y = 1.35;                                       // how high the marker floats over a thing to pick up
+const MARK_Y = 1.35;                                      // how high the marker floats over a thing to pick up
 const MARK_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+const GROUND_SURFS = new Set([SURF.GRASS, SURF.SAND, SURF.DIRT, SURF.COBBLE, SURF.FLAG, SURF.STONE, SURF.PLANK_H, SURF.SNOW]);
+const _box = new THREE.Box3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
+const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _fn = new THREE.Vector3();
 
 const ci = (v, o) => Math.floor((v - o) / CELL);
+
+// Build and cache a local walkability & ground-height grid for any outer island / sandbar / port.
+function buildIslandGrid(prop) {
+  if (prop._walkGrid) return prop._walkGrid;
+  prop.group.updateMatrixWorld(true);
+  _box.setFromObject(prop.group);
+  const cell = 0.45;
+  const x0 = Math.floor((_box.min.x - 1.5) / cell) * cell;
+  const z0 = Math.floor((_box.min.z - 1.5) / cell) * cell;
+  const nx = Math.min(140, Math.max(8, Math.ceil((_box.max.x + 1.5 - x0) / cell)));
+  const nz = Math.min(140, Math.max(8, Math.ceil((_box.max.z + 1.5 - z0) / cell)));
+  const n = nx * nz;
+  const gy = new Float32Array(n).fill(-9);
+  const block = new Uint8Array(n);
+  const tris = [];
+  const isPort = prop.place === 'coralQuay';
+
+  // Pass 1: find ground / beach / quay / jetty surface elevation
+  prop.group.traverseVisible((o) => {
+    if (!o.isMesh || o.name === 'shadow' || o.name === 'foam' || o.name === 'glow' || o.userData.noWalkBlock) return;
+    const pos = o.geometry?.attributes?.position;
+    if (!pos) return;
+    const surf = o.geometry.attributes.surf;
+    const idx = o.geometry.index;
+    const mat = o.matrixWorld;
+    const count = idx ? idx.count : pos.count;
+    for (let t = 0; t < count; t += 3) {
+      const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+      _pa.fromBufferAttribute(pos, i0).applyMatrix4(mat);
+      _pb.fromBufferAttribute(pos, i1).applyMatrix4(mat);
+      _pc.fromBufferAttribute(pos, i2).applyMatrix4(mat);
+      const maxY = Math.max(_pa.y, _pb.y, _pc.y);
+      if (maxY < 0.04) continue;
+      _e1.subVectors(_pb, _pa); _e2.subVectors(_pc, _pa); _fn.crossVectors(_e1, _e2);
+      const len = _fn.length();
+      if (len < 1e-6) continue;
+      const ny = _fn.y / len;
+      const ax = _pa.x, ay = _pa.y, az = _pa.z, bx = _pb.x, by = _pb.y, bz = _pb.z, cx = _pc.x, cy = _pc.y, cz = _pc.z;
+      const sid = surf ? Math.round(surf.getZ(i0)) : 0;
+      tris.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      const isGroundSurf = GROUND_SURFS.has(sid) || (sid === 0 && !isPort);
+      const maxGroundH = sid === SURF.PLANK_H ? 1.72 : (isPort ? 1.74 : 3.25);
+      if (Math.abs(ny) > 0.35 && isGroundSurf && maxY <= maxGroundH) {
+        const span = Math.sqrt(Math.max(
+          (bx - ax) ** 2 + (bz - az) ** 2,
+          (cx - ax) ** 2 + (cz - az) ** 2,
+          (cx - bx) ** 2 + (cz - bz) ** 2,
+        ));
+        const k = Math.max(1, Math.min(28, Math.ceil(span / 0.24)));
+        const inv = 1 / k;
+        for (let u = 0; u <= k; u++) {
+          const fu = u * inv;
+          for (let v = 0; v <= k - u; v++) {
+            const fv = v * inv, fw = 1 - fu - fv;
+            const px = ax * fw + bx * fu + cx * fv, pz = az * fw + bz * fu + cz * fv;
+            const py = ay * fw + by * fu + cy * fv;
+            const ci_ = ((px - x0) / cell) | 0, cj = ((pz - z0) / cell) | 0;
+            if (ci_ < 0 || cj < 0 || ci_ >= nx || cj >= nz) continue;
+            const c = cj * nx + ci_;
+            if (py > gy[c]) gy[c] = py;
+          }
+        }
+      }
+    }
+  });
+
+  // Pass 2: mark solid obstacles (tree trunks, rocks, walls, stalls, barrels) standing between knee and chest height
+  for (let t = 0; t < tris.length; t += 9) {
+    const ax = tris[t], ay = tris[t + 1], az = tris[t + 2],
+          bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5],
+          cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
+    if (Math.min(ay, by, cy) > 4.8 || Math.max(ay, by, cy) < 0.55) continue;
+    const span = Math.sqrt(Math.max(
+      (bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2,
+      (cx - ax) ** 2 + (cy - ay) ** 2 + (cz - az) ** 2,
+      (cx - bx) ** 2 + (cy - by) ** 2 + (cz - bz) ** 2,
+    ));
+    const k = Math.max(1, Math.min(20, Math.ceil(span / 0.28)));
+    const inv = 1 / k;
+    for (let u = 0; u <= k; u++) {
+      const fu = u * inv;
+      for (let v = 0; v <= k - u; v++) {
+        const fv = v * inv, fw = 1 - fu - fv;
+        const px = ax * fw + bx * fu + cx * fv, pz = az * fw + bz * fu + cz * fv;
+        const py = ay * fw + by * fu + cy * fv;
+        const ci_ = ((px - x0) / cell) | 0, cj = ((pz - z0) / cell) | 0;
+        if (ci_ < 0 || cj < 0 || ci_ >= nx || cj >= nz) continue;
+        const c = cj * nx + ci_;
+        if (gy[c] < 0.05) continue;
+        const hgt = py - gy[c];
+        if (hgt > LOW && hgt < HIGH) block[c] = 1;
+      }
+    }
+  }
+
+  const ok = new Uint8Array(n);
+  for (let c = 0; c < n; c++) if (gy[c] > 0.14 && !block[c]) ok[c] = 1;
+  prop._walkGrid = { x0, z0, nx, nz, cell, gy, ok };
+  return prop._walkGrid;
+}
 
 // A solid-colour copy of a figure that only shows where something stands in
 // front of it, so you never lose yourself behind a house.
@@ -42,6 +146,7 @@ function addSilhouette(group, color = 0xfff1c9) {
     if (m.isSkinnedMesh) { sil = new THREE.SkinnedMesh(m.geometry, mat); sil.bind(m.skeleton, m.bindMatrix); }   // follows the same bones
     else sil = new THREE.Mesh(m.geometry, mat);
     sil.renderOrder = 1; sil.castShadow = false; sil.receiveShadow = false; sil.userData.sil = true;
+    sil.layers.set(2); // main camera only — never draw X-ray silhouettes into water reflections
     m.renderOrder = 2;
     m.parent.add(sil);
   }
@@ -59,6 +164,7 @@ export function glyph(ch, color) {
   }
   const g = b.build();
   g.rotation.y = Math.PI / 4;      // square on to the fixed camera
+  g.traverse((o) => { if (o.isMesh) o.layers.set(2); });
   return g;
 }
 
@@ -69,12 +175,13 @@ export class Town {
     this.group = new THREE.Group();
     this.group.name = 'town';
     game.scene.add(this.group);
+    this.site = null; // null = Saltwhistle Harbour; otherwise outer island prop record
     this._grid();
 
-    // ---- you ----
+    // ---- you ---- (attached directly to scene so outer-island walks stay visible far from Saltwhistle)
     this.pl = { x: ARRIVE.x, z: ARRIVE.z, y: 1.6, face: ARRIVE.face, mode: 'walk', poseOverride: null };
     this.me = buildCharacter(OUTFITS.player);
-    this.group.add(this.me.group);
+    game.scene.add(this.me.group);
     addSilhouette(this.me.group);
     this.me.group.visible = false;
     this.handRod = null; this._rodKey = '';
@@ -135,6 +242,7 @@ export class Town {
       mb.cyl(0, 0, 0, 0.012, 0.21, 0.27, shade(GOLD, 0.78), 4); mb.cyl(0, 0.27, 0, 0.21, 0.012, 0.27, GOLD, 4);
       const mark = mb.mesh(MARK_MAT, false);
       mark.renderOrder = 10; mark.position.y = MARK_Y;
+      mark.layers.set(2);
       m.add(mark);
       this.group.add(m);
       this.pickups[id] = { id, d, m, x: at.x, z: at.z, spark: mark };
@@ -226,25 +334,56 @@ export class Town {
     this._grid();
     if (this.spots) this.spots = this._spots();
   }
-  // Where you step on and off your boat: down on the float beside it, or up on the pier when the float is put away.
+  // Where you step on and off your boat by default (used on new game or after wreck).
   berth() {
     const st = this.harbor.stage;
     return st.w >= 1.3 ? { x: st.x + st.w - 0.6, z: st.z, float: true } : BERTH;
   }
-  cell(x, z) { const i = ci(x, X0), j = ci(z, Z0); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; }
-  gy(x, z) { return this.harbor.groundY(x, z); }
-  // The same, with the float riding the swell.
+  _gridCell(g, x, z) {
+    const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((z - g.z0) / g.cell);
+    return i < 0 || j < 0 || i >= g.nx || j >= g.nz ? -1 : j * g.nx + i;
+  }
+  cell(x, z) {
+    if (this.site) return this._gridCell(this.site._walkGrid, x, z);
+    const i = ci(x, X0), j = ci(z, Z0);
+    return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i;
+  }
+  gy(x, z) {
+    if (this.site) {
+      const gr = this.site._walkGrid, c = this._gridCell(gr, x, z);
+      return c >= 0 && gr.gy[c] > -8 ? gr.gy[c] : 0.4;
+    }
+    return this.harbor.groundY(x, z);
+  }
+  // The same, with the Saltwhistle landing float riding the swell.
   gyNow(x, z) {
+    if (this.site) return this.gy(x, z);
     const st = this.harbor.stage, lz = z - st.z;
     return this.gy(x, z) + (st.w >= 1.3 && lz >= -3.7 && lz <= 4.5 && x >= st.x && x <= st.x + st.w ? st.lift : 0);
   }
-  free(x, z) { const c = this.cell(x, z); return c >= 0 && this.ok[c] === 1; }
+  isLand(x, z) {
+    if (this.site) return this.free(x, z) || !!this.g.world.collide(x, z, 0.4);
+    return this.harbor.groundY(x, z) > -0.25;
+  }
+  free(x, z) {
+    if (this.site) {
+      const gr = this.site._walkGrid, c = this._gridCell(gr, x, z);
+      return c >= 0 && gr.ok[c] === 1;
+    }
+    const c = this.cell(x, z);
+    return c >= 0 && this.ok[c] === 1;
+  }
   // Can you stand here (with a little room around you), coming from height y0?
   canStand(x, z, y0) {
     if (!this.free(x, z) || !this.free(x + RADIUS, z) || !this.free(x - RADIUS, z) || !this.free(x, z + RADIUS) || !this.free(x, z - RADIUS)) return false;
-    if (Math.abs(this.gyA[this.cell(x, z)] - y0) > STEP + 0.15) return false;
-    for (const id in this.boards) { const b = this.boards[id]; if (b.m.visible && Math.hypot(x - b.x, z - b.z) < 0.95) return false; }
-    for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.6) return false; }
+    const hNow = this.site ? this.site._walkGrid.gy[this.cell(x, z)] : this.gyA[this.cell(x, z)];
+    if (Math.abs(hNow - y0) > STEP + 0.18) return false;
+    if (!this.site) {
+      for (const id in this.boards) { const b = this.boards[id]; if (b.m.visible && Math.hypot(x - b.x, z - b.z) < 0.78) return false; }
+      for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.46) return false; }
+    } else if (this.site.place === 'coralQuay' && this.g.ports) {
+      for (const id in this.g.ports.people) { const p = this.g.ports.people[id]; if (p.ch.group.visible && Math.hypot(x - p.x, z - p.z) < 0.46) return false; }
+    }
     return true;
   }
   // The nearest spot to (x, z) where a person has room to stand.
@@ -256,13 +395,74 @@ export class Town {
     }
     return { x, z };
   }
+  // Distance from world (x, z) to the outer edge of the player's boat hull.
+  _hullDist(x, z, ship = this.g.ship) {
+    const dx = x - ship.x, dz = z - ship.z;
+    const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
+    const lz = dx * fx + dz * fz, lx = dx * fz - dz * fx;
+    return Math.hypot(Math.max(0, Math.abs(lx) - ship.B * 0.5), Math.max(0, Math.abs(lz) - ship.L * 0.5));
+  }
+  // Find the nearest walkable landing cell on a grid within `maxDist` of the boat hull.
+  _nearestLandingOnGrid(ship, okArr, x0, z0, nx, nz, cell, maxDist) {
+    const rad = maxDist + Math.max(ship.L, ship.B) * 0.55 + cell;
+    const i0 = Math.max(1, Math.floor((ship.x - rad - x0) / cell));
+    const i1 = Math.min(nx - 2, Math.ceil((ship.x + rad - x0) / cell));
+    const j0 = Math.max(1, Math.floor((ship.z - rad - z0) / cell));
+    const j1 = Math.min(nz - 2, Math.ceil((ship.z + rad - z0) / cell));
+    let bestD = maxDist, bx = 0, bz = 0, found = false;
+    for (let j = j0; j <= j1; j++) {
+      const pz = z0 + (j + 0.5) * cell, row = j * nx;
+      for (let i = i0; i <= i1; i++) {
+        const c = row + i;
+        if (okArr[c] !== 1) continue;
+        // Require a breathable 3x3 neighbourhood or at least cardinal clearance so you never spawn wedged in a corner
+        if (okArr[c - 1] !== 1 && okArr[c + 1] !== 1) continue;
+        if (okArr[c - nx] !== 1 && okArr[c + nx] !== 1) continue;
+        const px = x0 + (i + 0.5) * cell;
+        const d = this._hullDist(px, pz, ship);
+        if (d < bestD) { bestD = d; bx = px; bz = pz; found = true; }
+      }
+    }
+    return found ? { x: bx, z: bz, dist: bestD } : null;
+  }
+  // Can the player step ashore from their boat right here (Saltwhistle piers/quays or any walkable island)?
+  landingNear(ship) {
+    if (!ship || Math.abs(ship.speed) > 3.0) return null;
+    this._syncStage();
+    // 1) Home harbour: any pier, jetty, landing float, quay, or walkable beach
+    if (Math.hypot(ship.x, ship.z) < 95) {
+      const hit = this._nearestLandingOnGrid(ship, this.ok, X0, Z0, N, N, CELL, 4.1);
+      if (hit) return { site: null, x: hit.x, z: hit.z, face: Math.atan2(hit.x - ship.x, hit.z - ship.z), label: 'Step ashore at Saltwhistle' };
+    }
+    // 2) Outer islands, sandbars, and Coral Quay
+    const w = this.g.world;
+    if (!w) return null;
+    let best = null, bestDist = 4.3;
+    const checkProp = (p) => {
+      if (!p || p.isle == null || p.isle < 0.8 || !p.group) return;
+      const bound = p.place === 'coralQuay' ? 42 : (p.isleR ?? p.r ?? 10) + 12;
+      if (Math.hypot(ship.x - p.x, ship.z - p.z) > bound) return;
+      const gr = buildIslandGrid(p);
+      const hit = this._nearestLandingOnGrid(ship, gr.ok, gr.x0, gr.z0, gr.nx, gr.nz, gr.cell, bestDist);
+      if (hit) {
+        bestDist = hit.dist;
+        const pname = p.place && PLACES[p.place] ? PLACES[p.place].name : null;
+        best = { site: p, x: hit.x, z: hit.z, face: Math.atan2(hit.x - ship.x, hit.z - ship.z), label: pname ? `Go ashore at ${pname}` : 'Go ashore' };
+      }
+    };
+    for (const p of w.fixed) checkProp(p);
+    for (const ch of w.chunks.values()) for (const p of ch.props) checkProp(p);
+    return best;
+  }
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
   // Put you ashore. With no place given: where your boat lies, or where the mail boat left you.
-  enter(x, z, face) {
+  enter(x, z, face, site = null) {
     const s = G.s, pl = this.pl;
-    this._syncStage();
+    this.site = site ?? null;
+    if (this.site) buildIslandGrid(this.site);
+    else this._syncStage();
     if (x == null) { const at = s.boat ? this.berth() : ARRIVE; x = at.x; z = at.z; face = s.boat ? Math.PI / 2 : ARRIVE.face; }
     const p = this.snap(x, z);
     pl.x = p.x; pl.z = p.z; pl.y = this.gyNow(p.x, p.z); pl.face = face ?? pl.face; pl.mode = 'walk'; pl.poseOverride = null;
@@ -270,7 +470,7 @@ export class Town {
     this.me.group.position.set(pl.x, pl.y, pl.z); this.me.group.rotation.y = pl.face;
     this.refresh();
   }
-  leave() { this.me.group.visible = false; this.near = null; }
+  leave() { this.me.group.visible = false; this.near = null; this.site = null; }
 
   refreshRod() {
     const key = G.s.up.rod + '/' + G.s.up.line;
@@ -308,7 +508,7 @@ export class Town {
   // The dialogue box tells us who is talking, so they can turn to you.
   speaking(id) {
     this.speaker = id;
-    if (id && this.npcs[id]?.here) this.talkTo = id;
+    if (id && (this.npcs[id]?.here || (this.site?.place === 'coralQuay' && this.g.ports?.people[id]?.ch.group.visible))) this.talkTo = id;
     else if (!this.g.dialogue.open) this.talkTo = null;
   }
 
@@ -322,12 +522,6 @@ export class Town {
       const p = this.harbor.places[id], open = !!s.open[id];
       out.push({ x: p.x, z: p.z, r: 2.1, pri: 0.5, label: open ? (id === 'market' ? 'Sell your catch at the fish market' : `Enter ${SHOPS[id].name}`) : `Look at ${SHOPS[id].name}`,
         act: () => { if (open) g.openShop(id); else { audio.play('error', { volume: 0.5 }); g.hud.showHint(SHOPS[id].closed, 6); } } });
-    }
-    if (s.boat) {
-      const bt = this.berth(), board = { pri: 0.5, label: `Board the ${g.ship.stats.ship.name}`, act: () => g.setSail() };
-      // down on the float you step aboard from its outer edge; the pier above is out of reach of the boat
-      if (bt.float) out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 2.8, when: () => this.pl.y < 1.0 });
-      else out.push({ ...board, x: bt.x + 0.6, z: bt.z, r: 3.4 });
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible) out.push({ x: p.x, z: p.z, r: 1.9, pri: -1, label: `Pick up the ${p.d.name}`, act: () => { if (q.pickup(id)) { g.hud.toast(`Picked up: <b>${p.d.name}</b>`, 3); this.refresh(); } } }); }
     if (q.lighting) this.harbor.lamps.forEach(({ x, y, z, quest }, i) => { if (quest && !s.lamps[i]) out.push({ x, z, r: 2.8, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, y, z); this.refresh(); } } }); });
@@ -343,76 +537,120 @@ export class Town {
   // ---------------------------------------------------------------------------
   update(dt, input, t) {
     const g = this.g, pl = this.pl, me = this.me, ashore = g.mode === 'town';
+    const homeAshore = ashore && !this.site;
     this._syncStage();
     if (g.quests.rev !== this.rev) this.refresh();
-    const nearTown = ashore || Math.hypot(g.ship.x, g.ship.z) < 200;
+    const nearTown = homeAshore || Math.hypot(g.ship.x, g.ship.z) < 200;
     this.group.visible = nearTown || Math.hypot(g.ship.x, g.ship.z) < 420;
-    if (!nearTown) return;
 
-    // ---- the people ----
-    for (const id in this.npcs) {
-      const n = this.npcs[id], talking = ashore && this.talkTo === id;
-      const want = talking ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
-      n.face += angDiff(n.face, want) * Math.min(1, dt * 6);
-      n.ch.group.rotation.y = n.face;
-      n.ch.animate(dt, talking ? 'idle' : n.pose);
-      if (n.mark) {
-        n.mark.visible = !g.dialogue.open;
-        n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1;
-        n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05);
+    // ---- Saltwhistle townsfolk ----
+    if (nearTown) {
+      for (const id in this.npcs) {
+        const n = this.npcs[id], talking = homeAshore && this.talkTo === id;
+        const want = talking ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
+        n.face += angDiff(n.face, want) * Math.min(1, dt * 6);
+        n.ch.group.rotation.y = n.face;
+        n.ch.animate(dt, talking ? 'idle' : n.pose);
+        if (n.mark) {
+          n.mark.visible = !g.dialogue.open;
+          n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1;
+          n.mark.scale.setScalar(1 + Math.sin(t * 5.2 + n.x) * 0.05);
+        }
       }
+      for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = MARK_Y + Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
+      this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.harbor.lamps[i].y + 1.1 + Math.sin(t * 2.6 + i) * 0.1; });
     }
-    for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible && p.spark) { p.spark.position.y = MARK_Y + Math.sin(t * 3 + p.x) * 0.12; p.spark.rotation.y = t * 2; } }
-    this.lampMarks.forEach((m, i) => { if (m.visible) m.position.y = this.harbor.lamps[i].y + 1.1 + Math.sin(t * 2.6 + i) * 0.1; });
     if (!ashore) return;
 
-    // ---- you ----
+    // ---- you (Saltwhistle or outer island) ----
     let moving = false;
     const busy = input.locked || g.dialogue.open;
+    const run = !!input.sprint && !g.fishing.active;
     if (pl.mode === 'walk' && !busy) {
       const ix = (input.right ? 1 : 0) - (input.left ? 1 : 0), iy = (input.up ? 1 : 0) - (input.down ? 1 : 0);
       if (ix || iy) {
         let wx = SCREEN_RIGHT[0] * ix + SCREEN_UP[0] * iy, wz = SCREEN_RIGHT[1] * ix + SCREEN_UP[1] * iy;
         const len = Math.hypot(wx, wz); wx /= len; wz /= len;
-        const v = SPEED * dt, y0 = this.gyA[this.cell(pl.x, pl.z)] ?? pl.y;
-        // straight on if you can; otherwise slip round whatever is in the way
-        for (const a of [0, 0.7, -0.7, 1.25, -1.25]) {
-          const c = Math.cos(a), sn = Math.sin(a), dx = wx * c - wz * sn, dz = wx * sn + wz * c, k = a ? 0.75 : 1;
+        const v = (run ? SPRINT_SPEED : SPEED) * dt;
+        const y0 = this.gy(pl.x, pl.z);
+        // Straight on if clear; otherwise glide smoothly along obstacles at progressive angles
+        for (const a of [0, 0.35, -0.35, 0.72, -0.72, 1.08, -1.08, 1.38, -1.38]) {
+          const c = Math.cos(a), sn = Math.sin(a), dx = wx * c - wz * sn, dz = wx * sn + wz * c;
+          const k = a === 0 ? 1 : Math.abs(a) < 0.8 ? 0.86 : 0.68;
           if (!this.canStand(pl.x + dx * v * k, pl.z + dz * v * k, y0)) continue;
           pl.x += dx * v * k; pl.z += dz * v * k; moving = true;
           break;
         }
-        // a crate or a bollard dead ahead: step sideways if there is a way past within a pace or two
+        // Axis-separated wall slide fallback
+        if (!moving) {
+          if (Math.abs(wx) > 0.15 && this.canStand(pl.x + Math.sign(wx) * v * 0.72, pl.z, y0)) { pl.x += Math.sign(wx) * v * 0.72; moving = true; }
+          else if (Math.abs(wz) > 0.15 && this.canStand(pl.x, pl.z + Math.sign(wz) * v * 0.72, y0)) { pl.z += Math.sign(wz) * v * 0.72; moving = true; }
+        }
+        // A crate or bollard dead ahead: step sideways smoothly if there is a clear gap nearby
         if (!moving) for (const sg of [1, -1]) {
           const sx = -wz * sg, sz = wx * sg;
           let past = false;
-          for (let k = 0.3; k <= 1.5 && !past; k += 0.3) {
+          for (let k = 0.25; k <= 1.5 && !past; k += 0.25) {
             if (!this.canStand(pl.x + sx * k, pl.z + sz * k, y0)) break;
-            past = this.canStand(pl.x + sx * k + wx * 0.5, pl.z + sz * k + wz * 0.5, y0);
+            past = this.canStand(pl.x + sx * k + wx * 0.45, pl.z + sz * k + wz * 0.45, y0);
           }
-          if (past) { pl.x += sx * v * 0.8; pl.z += sz * v * 0.8; moving = true; break; }
+          if (past) { pl.x += sx * v * 0.85; pl.z += sz * v * 0.85; moving = true; break; }
         }
-        pl.face += angDiff(pl.face, Math.atan2(wx, wz)) * Math.min(1, dt * 14);
+        pl.face += angDiff(pl.face, Math.atan2(wx, wz)) * Math.min(1, dt * (run ? 16 : 14));
       }
     }
-    if (g.dialogue.open && this.talkTo) { const n = this.npcs[this.talkTo]; pl.face += angDiff(pl.face, Math.atan2(n.x - pl.x, n.z - pl.z)) * Math.min(1, dt * 8); }
+    if (g.dialogue.open && this.talkTo) {
+      const n = this.site?.place === 'coralQuay' ? g.ports?.people[this.talkTo] : this.npcs[this.talkTo];
+      if (n) pl.face += angDiff(pl.face, Math.atan2(n.x - pl.x, n.z - pl.z)) * Math.min(1, dt * 8);
+    }
     pl.y = damp(pl.y, this.gyNow(pl.x, pl.z), 16, dt);
     me.group.position.set(pl.x, pl.y, pl.z);
     me.group.rotation.y = pl.face;
-    const pose = pl.mode === 'busy' ? pl.poseOverride ?? 'idle' : moving ? 'walk' : 'idle';
+    const pose = pl.mode === 'busy' ? pl.poseOverride ?? 'idle' : moving ? (run ? 'run' : 'walk') : 'idle';
     pl.curPose = pose;
     me.animate(dt, pose, 1.15);
-    if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = 0.3; audio.play('step', { volume: 0.22 }); } }
+    if (moving) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = run ? 0.20 : 0.30; audio.play('step', { volume: run ? 0.28 : 0.22 }); } }
     this.basket.visible = G.s.hold.some((h) => h.bk) && !this.handRod.visible;
 
     // ---- what is within reach ----
     this.near = null;
     if (!busy && pl.mode === 'walk' && (!g.fishing.active || g.fishing.state === 'ready')) {
       let best = 9;
-      for (const sp of this.spots) {
-        const d = Math.hypot(sp.x - pl.x, sp.z - pl.z);
-        if (sp.when && !sp.when()) continue;
+      const pickBest = (sp, d) => {
+        if (sp.when && !sp.when()) return;
         if (d < sp.r && d + (sp.pri ?? 0) < best) { best = d + (sp.pri ?? 0); this.near = sp; }
+      };
+      if (!this.site) {
+        for (const sp of this.spots) pickBest(sp, Math.hypot(sp.x - pl.x, sp.z - pl.z));
+      } else {
+        // On-foot quest spots on outer islands (e.g. digging where the X is on Bottle Isle)
+        const sSpots = g.quests?.seaSpots?.() ?? [];
+        for (const sp of sSpots) {
+          if (sp.auto) continue;
+          if (sp.onFoot && sp.place === this.site.place) {
+            pickBest({ ...sp, pri: -1.5 }, Math.hypot(sp.x - pl.x, sp.z - pl.z));
+          } else if (this.site.place === 'coralQuay' && sp.place === 'coralQuay') {
+            pickBest({ ...sp, r: 22, pri: -1 }, Math.hypot(sp.x - pl.x, sp.z - pl.z));
+          }
+        }
+        // Coral Quay NPCs and Marlow's trade stall while ashore on Coral Quay
+        if (this.site.place === 'coralQuay' && g.ports) {
+          const pAt = g.ports.at;
+          for (const id in g.ports.people) {
+            const pp = g.ports.people[id];
+            if (!pp.ch.group.visible) continue;
+            pickBest({ x: pp.x, z: pp.z, r: 2.5, pri: -0.3, label: `Talk to ${NPCS[id].short}`, act: () => { this.talkTo = id; g.quests.talk(id); } }, Math.hypot(pp.x - pl.x, pp.z - pl.z));
+          }
+          if (g.ports.open) {
+            const sx = pAt.x - 3.4, sz = pAt.z + 9.2;
+            pickBest({ x: sx, z: sz, r: 2.8, pri: 0.2, label: "Trade at Marlow's stall", act: () => g.ports.openTrade() }, Math.hypot(sx - pl.x, sz - pl.z));
+          }
+        }
+      }
+      // Board your boat whenever you stand close enough to its actual moored hull
+      if (G.s.boat) {
+        const hd = this._hullDist(pl.x, pl.z, g.ship);
+        pickBest({ r: 4.6, pri: 0.4, label: `Board the ${g.ship.stats.ship.name}`, act: () => g.setSail() }, hd);
       }
     }
   }
@@ -421,7 +659,10 @@ export class Town {
   view(out) {
     const pl = this.pl;
     out.x = pl.x; out.y = pl.y; out.z = pl.z; out.vh = 23;
-    if (this.g.dialogue.open && this.talkTo) { const n = this.npcs[this.talkTo]; out.x = (pl.x + n.x) / 2; out.z = (pl.z + n.z) / 2; out.vh = 15; }
+    if (this.g.dialogue.open && this.talkTo) {
+      const n = this.site?.place === 'coralQuay' ? this.g.ports?.people[this.talkTo] : this.npcs[this.talkTo];
+      if (n) { out.x = (pl.x + n.x) / 2; out.z = (pl.z + n.z) / 2; out.vh = 15; }
+    }
     return out;
   }
 }
