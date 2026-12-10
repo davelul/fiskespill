@@ -13,6 +13,7 @@ import { buildCharacter } from '../models/character.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { ZONES, zoneInfo } from '../data/zones.js';
 import { PLACES } from './landmarks.js';
+import { PORTS } from '../data/story.js';
 import { G, saveGame } from '../game/state.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
@@ -59,8 +60,7 @@ export class Rescue {
   // The harbours you could bring her in to, nearest first.
   _havens(x, z) {
     const s = G.s, out = [{ name: 'Saltwhistle', x: 0, z: 0, r: 90 }];
-    if (s.flags.coralQuay) out.push({ name: PLACES.coralQuay.name, x: PLACES.coralQuay.x, z: PLACES.coralQuay.z, r: (PLACES.coralQuay.r ?? 17) + 30 });
-    if (s.flags.ironholm) out.push({ name: PLACES.ironholm.name, x: PLACES.ironholm.x, z: PLACES.ironholm.z, r: (PLACES.ironholm.r ?? 19) + 30 });
+    for (const { place, flag } of Object.values(PORTS)) { const p = PLACES[place]; if (p && s.flags[flag]) out.push({ name: p.name, x: p.x, z: p.z, r: (p.r ?? 18) + 30 }); }
     return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
   }
 
@@ -82,7 +82,7 @@ export class Rescue {
     const r = this._cur();
     if (!r || this.g.mode !== 'sea') return;
     // the last lifeboat is still lying in harbour: point at where the next one drifts, she is built once you sail off
-    if (this.saved) { if (r.quest) out.push({ x: r.x, z: r.z, r: 30, label: 'A lifeboat adrift', act: () => {} }); return; }
+    if (this.saved) { if (r.quest) out.push({ x: r.x, z: r.z, r: 30, label: `${PLACES[r.id].boat ? 'The ' + PLACES[r.id].boat : 'A lifeboat'} adrift`, act: () => {} }); return; }
     if (this.towing) { const hv = this._havens(this.tb.x, this.tb.z)[0]; out.push({ x: hv.x, z: hv.z, r: hv.r, auto: true, label: '', act: () => this._arrive(hv) }); }
     else out.push({ x: this.tb.x, z: this.tb.z, r: 15, label: 'Pass her a tow line', act: () => this._start() });
   }
@@ -111,12 +111,13 @@ export class Rescue {
     const r = this._cur();
     if (!r || this.seed === r.seed) return;
     this._dispose();
-    const def = { ...SHIP_BY_ID.skiff, col: r.quest ? LIFEBOAT : HULLS[r.seed % HULLS.length] };
+    const pl = r.quest ? PLACES[r.id] : null;   // a boat the story names (the Ptarmigan) brings her own hull and skipper
+    const def = { ...SHIP_BY_ID[pl?.ship ?? 'skiff'], col: r.quest ? pl.col ?? LIFEBOAT : HULLS[r.seed % HULLS.length] };
     this.cur = r;
     this.def = def;
     this.boat = buildBoat(def, { engine: 1, lights: 1 });
     this.boatG = new THREE.Group(); this.boatG.rotation.order = 'YXZ'; this.boatG.add(this.boat.group);
-    const sk = SKIPPERS[r.seed % SKIPPERS.length];
+    const sk = pl?.skipper ?? SKIPPERS[r.seed % SKIPPERS.length];
     this.skipper = buildCharacter(sk.outfit);
     const helm = this.boat.lay.helm;
     this.skipper.group.position.set(helm.x, this.boat.deck.y, helm.z); this.skipper.group.rotation.y = helm.face;
@@ -158,7 +159,8 @@ export class Rescue {
       s.quest.got[r.id] = true; G.dirty = true; this.saved = true; this.seed = -2;
       audio.play('dock'); audio.play('bell', { delay: 0.4, volume: 0.4 });
       const st = this.g.quests.step, n = st.boats.filter((b) => s.quest.got[b]).length;
-      this.g.hud.toast(`${ico('check')} Lifeboat brought in to ${hv.name}: <b>${n} of ${st.boats.length}</b>`, 5);
+      const boat = PLACES[r.id].boat;
+      this.g.hud.toast(boat ? `${ico('check')} The <b>${boat}</b> is safe at ${hv.name}` : `${ico('check')} Lifeboat brought in to ${hv.name}: <b>${n} of ${st.boats.length}</b>`, 5);
       this.g.quests.rev++;
       if (n >= st.boats.length) this.g.quests._advance(); else saveGame();
       return;

@@ -253,7 +253,7 @@ export const PROPS = {
     const out = { group: b.build(), r: R * 0.7, isle: null, float: 0.6, soft: true, ice: true }, d6 = dice(R), roll = d6();
     if (roll < 0.45) { settle(out, [penguins(d6, R, 0.28)]); out.fauna = 'penguin'; }
     else if (roll < 0.57 && !hump && R > 3.2) { const pb = polarBear(d6); pb.group.position.y = 0.28; pb.group.rotation.y = d6() * TAU; settle(out, [pb]); out.fauna = 'polarbear'; }
-    else if (roll < 0.72) { const sl = baskingSeal(d6, true); sl.group.position.set(hump ? R * 0.42 : 0, 0.28, 0); sl.group.rotation.y = d6() * TAU; settle(out, [sl]); out.fauna = 'seal'; }
+    else if (roll < 0.72) { const sl = baskingSeal(d6, true); sl.group.position.set(hump ? R * 0.42 : 0, 0.28, 0); sl.group.rotation.y = d6() * TAU; settle(out, [sl]); out.fauna = 'harpseal'; }
     return out;
   },
   vent(rnd, zone) {

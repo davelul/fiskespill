@@ -10,6 +10,7 @@ export const ANIMALS = [
   { id: 'whale', name: 'Humpback Whale', where: 'Deep green and open blue water', note: 'You hear the blow before you see anything.' },
   { id: 'penguin', name: 'Penguin', where: 'Ice floes in the Frostfang Sea', note: 'Formal dress, no manners.' },
   { id: 'polarbear', name: 'Polar Bear', where: 'Ice floes in the Frostfang Sea', note: 'Sketch from the boat. Stay in the boat.' },
+  { id: 'harpseal', name: 'Harp Seal', where: 'Ice floes in the Frostfang Sea', note: 'Born white as a pillow, and knows exactly how sweet it looks.' },
   { id: 'shadow', name: 'The Shadow', where: 'Far out, underneath', note: 'Too long to be a whale. It did not come up.' },
 ];
 export const ANIMAL_BY_ID = Object.fromEntries(ANIMALS.map((a) => [a.id, a]));

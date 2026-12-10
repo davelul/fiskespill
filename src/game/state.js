@@ -123,9 +123,9 @@ export function boatStats(s = G.s) {
     bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1),
     harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
     net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
-    lightRange: t('lights').glow, nightBonus: t('lights').night,
+    lightRange: t('lights').glow, nightBonus: t('lights').night * carried(s).reduce((m, r) => m * (r.night ?? 1), 1),
     sonar: t('sonar').range * (1 + crewLevel('navigator') * 0.1 * cb),
-    sellMult: 1 + crewLevel('merchant') * 0.04 * cb,
+    sellMult: (1 + crewLevel('merchant') * 0.04 * cb) * (s.flags?.coldstore ? 1.05 : 1),
     crewSlots: ship.crew,
   };
 }
@@ -209,6 +209,11 @@ export const CARGO = {
   saltfish: { name: 'Salt fish', one: 'barrel of salt fish', icon: 'barrel', price: 0 },
   // chapter 5: the steam winch Hattie builds for Meg's longliner (quest 30)
   winch: { name: 'Steam winch', one: 'steam winch', icon: 'gear', price: 0 },
+  // chapter 6: Dr. Frost cuts ice by the block (it melts in warm water, see world/ice.js); Hattie forges frost
+  // steel once she has made the first plate (quest 39); Pip's letter for the doctor
+  ice: { name: 'Ice', one: 'block of ice', icon: 'ice', price: 40, port: 'frost', melts: true },
+  froststeel: { name: 'Frost steel', one: 'plate of frost steel', icon: 'ingot', price: 320, port: 'iron', after: 'iceplate' },
+  letter: { name: 'Pip\'s letter', one: 'letter', icon: 'letter', price: 0 },
 };
 export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n) => a + n, 0);
 // Fish caught from the shore go in the basket you carry (h.bk). It is small and has nothing to do

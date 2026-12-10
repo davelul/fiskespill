@@ -210,7 +210,7 @@ const ROWS = [
   ['Snowdrift Salmon', 7, 2, 'r', 'fish', 5, 20, 0xf2f7fa, 0x9ac9e8, 'spots', { weather: 'snow' }, 'Only rises when snowflakes dimple the water.'],
   ['Rimefang Wolffish', 7, 3, 'r', 'fish', 25, 60, 0x5a7a9a, 0xe9f7ff, 'tiger', { when: 'night' }, 'Its teeth are rimmed with frost and bad intentions.'],
   ['Icehorn Spearfish', 7, 3, 'r', 'bill', 80, 250, 0xc9e4f0, 0x4a7ab8, 'spots', { weather: 'snow' }, 'Its spiral horn punches breathing holes in the ice.'],
-  ['Aurora Char', 7, 4, 'r', 'fish', 12, 30, 0x1f3a4a, 0x5af0a8, 'glow', { when: 'night', colC: 0xd97aff }, 'Northern lights ripple along its flanks.'],
+  ['Aurora Char', 7, 4, 'r', 'fish', 12, 30, 0x1f3a4a, 0x5af0a8, 'glow', { when: 'night', weather: 'clear', colC: 0xd97aff }, 'Northern lights ripple along its flanks.'],
   ['Capelin', 7, 0, 'n', 'slim', 0.02, 0.05, 0x8aa89a, 0xe9f2ee, 'belly', {}, 'The small silver fish that feeds the entire Arctic.'],
   ['Arctic Krill', 7, 0, 'n', 'shrimp', 0.001, 0.002, 0xf09a8a, 0xf7d9d0, 'glow', {}, 'Tiny, pink, and countless. Glows faintly at night.'],
   ['Northern Shrimp', 7, 0, 'n', 'shrimp', 0.005, 0.02, 0xf0707a, 0xf7c0c4, 'plain', {}, 'Cold-water pink shrimp. Sweetest in the sea.'],
@@ -220,6 +220,7 @@ const ROWS = [
   ['Glacier Sturgeon', 7, 1, 'h', 'fish', 80, 300, 0x9ab8c9, 0xe9f4fa, 'bands', {}, 'Armour plates like chipped ice. Slow as a glacier.'],
   ['Greenland Shark', 7, 2, 'h', 'shark', 400, 1000, 0x5a5a55, 0x8a8a80, 'spots', { big: true }, 'May be four hundred years old. In no hurry at all.'],
   ['Bergback Crab', 7, 3, 'h', 'crab', 300, 900, 0xd9f0f7, 0x5a9ad9, 'tips', { hostile: true, big: true }, 'That small iceberg just grew legs.'],
+  ['Old Rimetusk', 7, 3, 'h', 'levi', 2000, 5000, 0xe8ecef, 0x9ac9e0, 'spots', { hostile: true, big: true, colC: 0xd9c7a0 }, 'A tusk like a lance, and a grudge against lanterns.'],
   ['Rimeheart Kraken', 7, 4, 'h', 'kraken', 4000, 12000, 0x8ab8d9, 0xf2faff, 'spots', { hostile: true, big: true, weather: 'snow', colC: 0x2a4a8a }, 'Freezes ships in place, then takes its time.'],
   ['Frostfang The White Jaw', 7, 5, 'h', 'serpent', 30000, 80000, 0xf2f7fa, 0x5ad9ff, 'glow', { hostile: true, big: true, colC: 0x1f3a6a }, 'The sea is named after it. It has not forgotten why.'],
 

@@ -214,8 +214,28 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
   jetty (`J3`, z = 53.5). Like the old piers, both are quay boxes for the sea (`harbor.quays`, pushed and taken
   out by `setStage`, together with the stage 3 loading quay), so the water laps and stops at them the same way.
   The sea takes up to 12 quay boxes now (`NQ` in `water.js`, was 8).
+- **Quests 37–43 (chapter 6, "Cold Truths", milestone 5 part 1):** North by Rumour (survey `frostA/B/C`, then
+  find Frostfang Station), Ice for the Market (30 ice to Nell; `flags.coldstore` = fish sell 5% more), Breaking
+  Trail (Hattie forges a frost steel plate, `pay` + `give`; a `cargo` step with `flag: 'iceplate'` fits it; tow
+  the Ptarmigan out of the pack ice with the `lifeboats` step; the Frostbreaker can be built), Penguin Post
+  (side: Pip's letter; sketch penguin, polar bear and the new harp seal; crew `scientist` Juniper Vale), Tusk
+  and Lantern (harpoon Old Rimetusk, a new zone 7 epic `levi` with a tusk; light the ice lantern; `flags.tusk`
+  halves hostile spawns in zone 7), The Aurora Catch (side: Aurora Char, now night + clear; relic Aurora Scale,
+  10% faster bites at night), What the Ice Remembers (new step type `cores`: hold still over three marks for 8 s;
+  the last is in thick old ice and needs the Frostbreaker).
+- **Frostfang Station** (`src/world/frostfang.js`) is built on `src/world/outpost.js`, a base class for small
+  ports at sea (island prop, jetty colliders, lamps, people with marks, the counter). Ports at sea are now
+  listed once in `PORTS` (story.js, with `icon` and `col`); the minimap, world map, rescue havens and
+  `game.portBy` read that list. The panel tab is `frost` (fish 10 a day, ice 60 a day).
+- **Pack ice** (`src/world/ice.js`): two fields of slabs (`PACK`), thin round the Ptarmigan and thick round
+  `coreC`, drawn as instanced meshes that bob near the camera. Slabs near the boat go in `world.pack`, a third
+  collision list. `ship.js` asks `world.iceBreak` on a slab hit: the frost steel plate breaks thin ice, an
+  icebreaker (tier 7+) breaks both, otherwise the slab stops you with no damage and a hint. Broken slabs grow
+  back once you are 320 m away. Fixed props may carry `keep` (a radius the random props keep clear of).
+- **Ice cargo melts** outside zone 7 (`MELT` per zone, slower in a colder hold, `HOLD_COLD`). Frost steel is
+  for sale at Hattie's once `flags.iceplate` (CARGO `after`).
 - Not done: host-driven story in co-op (each player still has their own story).
-- Tests: the chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
+- Tests: the chapter 6 flow test lived in the thread (`/tmp/t6.js`, not kept). The chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
   they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–4.
 
 ## 5. What comes next
@@ -238,7 +258,8 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
 3. **Later milestones:**
    - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
    - **Milestone 4:** built (chapters 4 and 5, quests 23–36), see section 4.
-   - **Milestone 5:** Frostfang Station, ice-breaking, the lightship, the final fight, town stage 5.
+   - **Milestone 5:** chapter 6 built (quests 37–43, see section 4). Next: chapter 7 (the lightship, the
+     final fight, town stage 5).
    - **After quest 50:** the maelstrom and an underwater map.
 4. **Owner decisions already made (plan section 9):**
    - Existing saves are wiped.

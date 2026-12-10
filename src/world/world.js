@@ -27,6 +27,7 @@ export class World {
     this.shadows = [];
     this.fixed = [];     // props that are always in the same place (world/landmarks.js)
     this.extra = null;   // colliders owned by someone else (passing boats), re-read every frame
+    this.pack = null;    // the pack ice slabs near the boat (world/ice.js)
     this.clock = 0;
     this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
     this.day = 0;
@@ -47,7 +48,7 @@ export class World {
       for (let t = 0; t < tries; t++) {
         if (rnd() > prob * (tries === 2 ? 0.6 : 0.7)) continue;
         const x = ox + 12 + rnd() * (CHUNK - 24), z = oz + 12 + rnd() * (CHUNK - 24);
-        if (!farEnough(x, z) || this.fixed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 22)) continue;
+        if (!farEnough(x, z) || this.fixed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.keep ?? p.r) + 22)) continue;
         const def = PROPS[type](rnd, zone);
         if (ch.props.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + def.r + 6)) { disposeObject(def.group); continue; }
         def.group.position.set(x, 0, z);
@@ -264,8 +265,8 @@ export class World {
   // Circle vs world (circles + exact AABB pier/quay/stage boxes). Returns the deepest penetration or null.
   collide(x, z, r) {
     let best = null;
-    for (let li = 0; li < 2; li++) {
-      const list = li === 0 ? this.colliders : this.extra;
+    for (let li = 0; li < 3; li++) {
+      const list = li === 0 ? this.colliders : li === 1 ? this.extra : this.pack;
       if (!list) continue;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];

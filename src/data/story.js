@@ -21,10 +21,14 @@
 //   tow      pass a line to the boat aground at `place`, and tow her to `to`
 //   lifeboats  find each of `boats` (PLACES) adrift and tow it in to the nearest harbour (world/rescue.js)
 //   wrecks   stop over each of `wrecks` (PLACES) and winch up what is there; `cards` says what comes up
+//   cores    hold the boat still over each of `cores` (PLACES) while the drill goes down; `cards` says what comes up
 // A `pay` step may `give` cargo; a `deliver` step may want `minRarity` and put them on the `trophy` wall;
 // an `observe` step with `animal` and `n` wants that many separate sightings of it.
 // A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon).
 // A `survey` step may say what you `found` at each mark, and `spawn` a creature when the last is done.
+// A `cargo` step may set a `flag` once the whole load is in (the frost steel plate on your bow). A `lifeboats`
+// boat may be a named boat with her own `ship`, `col` and `skipper` (PLACES.ptarmigan).
+// An `observe` step may say `for` whom the sketches are (Dr. Wren if it does not).
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
 // card shown before its lines; `hour` moves the clock while the card is up.
 
@@ -118,6 +122,24 @@ export const NPCS = {
       ['I keep the radio on. If anyone else gets stuck out there, you will hear it.', 'Lemons for scurvy, Marlow says. I have never once had scurvy. I am starting to suspect it is the lemons.'],
     ],
   },
+  // ---- up in the ice, at Frostfang Station (chapter 6) ----
+  silas: {
+    name: 'Dr. Silas Frost', short: 'Dr. Frost', where: 'at Frostfang Station', port: 'frost', face: 0,
+    outfit: { coat: 0x9a2f2a, pants: 0x3a3f4a, skin: 0xf0c8a0, hat: 'beanie', hatCol: 0xd9d2c0, boots: 0x2a2a2e, beard: 0xe8e8e2 },
+    chat: [
+      ['Minus nineteen this morning. Minus twenty by lunch. I have it all written down, if you would like to hear it. Nobody ever does.', 'The ice talks at night. Creaks, groans, the odd bang. After thirty years I answer it.'],
+      ['Ice by the load, fish by the barrel, and the weather for free. The weather is always bad.', 'Agnes says I talk to the barometer. I do. It is the only thing up here that agrees with me.'],
+    ],
+  },
+  // ---- the lightship anchored over the Midnight Trench (chapter 7) ----
+  keeper: {
+    name: 'The Keeper', short: 'The Keeper', where: 'aboard the Last Lantern', port: 'lantern', face: 0,
+    outfit: { coat: 0x2a3a4a, pants: 0x2a2a2e, skin: 0xd9b48c, hat: 'souwester', hatCol: 0xe8b830, boots: 0x1f1f22, beard: 0xb8b8b0 },
+    chat: [
+      ['The lantern does not flicker. I do not let it.', 'Things come up from the trench to look at the light. They look, and then they go back down. Most of them.'],
+      ['Tea is in the pot. Patches are in the locker. Mind the third step down, it bites.', 'I have kept this light longer than anyone has asked me to. Nobody has asked me to stop, either.'],
+    ],
+  },
   // ---- out on Ironholm, at the edge of the open blue (chapter 4) ----
   hattie: {
     name: 'Hattie Flint', short: 'Hattie', where: 'on Ironholm', port: 'iron', face: 0,
@@ -131,8 +153,10 @@ export const NPCS = {
 
 // The ports out at sea: the place on the map, the flag that says you have found it, and the quest that finds it.
 export const PORTS = {
-  coral: { place: 'coralQuay', flag: 'coralQuay', quest: 'q15', name: 'Coral Quay' },
-  iron: { place: 'ironholm', flag: 'ironholm', quest: 'q26', name: 'Ironholm' },
+  coral: { place: 'coralQuay', flag: 'coralQuay', quest: 'q15', name: 'Coral Quay', icon: 'lemon', col: '#e0b02a' },
+  iron: { place: 'ironholm', flag: 'ironholm', quest: 'q26', name: 'Ironholm', icon: 'ingot', col: '#8a96a6' },
+  frost: { place: 'frostfang', flag: 'frostfang', quest: 'q37', name: 'Frostfang Station', icon: 'ice', col: '#5fa8c8' },
+  lantern: { place: 'lightship', flag: 'lightship', quest: 'q45', name: 'The Last Lantern', icon: 'bulb', col: '#c9962a' },
 };
 
 // Where someone is right now: 'town', a port id ('coral'), or null (not anywhere you can find them yet).
@@ -165,7 +189,7 @@ export const SHOPS = {
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
-export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green', 5: 'Blue Water' };
+export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green', 5: 'Blue Water', 6: 'Cold Truths', 7: 'The Maw' };
 
 export const QUESTS = [
   {
@@ -1010,6 +1034,185 @@ export const QUESTS = [
     ],
     reward: { money: 0, stage: 4 }, got: 'A dry dock, and the Tempest Seiner can be built',
     banner: ['CHAPTER FIVE COMPLETE', 'Blue Water', 'Saltwhistle is a proper port.'],
+  },  // ---- Chapter 6: Cold Truths ---------------------------------------------------------------------
+  {
+    id: 'q37', ch: 6, title: 'North by Rumour', giver: 'molly',
+    offer: [
+      ['molly', 'A whaler came in last night half frozen and talked until closing. Ice in the water up past Storm Reach, he says, and a light on a rock in the middle of it.'],
+      ['molly', 'Before the Howl a man up there cut ice and sent it south. Frostfang Station. The whaler swears the light is still burning.'],
+      ['molly', 'If somebody is alive up there, they have had a lonelier year than any of us. Go and look. Take a coat.'],
+    ],
+    steps: [
+      { type: 'survey', points: ['frostA', 'frostB', 'frostC'], found: 'Ice charted', text: 'Chart the Frostfang Sea at 3 marks, out past Storm Reach (sail over each)' },
+      {
+        type: 'spot', place: 'frostfang', npc: 'silas', label: 'Come in alongside the ice quay', flag: 'frostfang', text: 'There is a radio mast on a rock in the ice. Find Frostfang Station',
+        then: { card: 'A rock in the ice with a radio mast on it, and huts roped down against the wind. A lantern burns in one window.' },
+        lines: [
+          ['silas', 'Not there, the ice moves. There. Yes. Good. Who are you, and what is the date?'],
+          ['you', 'Saltwhistle sent me. We thought nobody was left up here.'],
+          ['silas', 'Silas Frost. Doctor, if anyone is counting, which nobody has been. I measure the cold. It has been very cold. I have it all written down.'],
+          ['silas', 'The supply boat stopped coming the week of the storm. I have been eating my own experiments. You would not happen to have any fish?'],
+        ],
+      },
+    ],
+    reward: { money: 6000 }, got: 'Frostfang Station on your map, and trade with Dr. Frost',
+  },
+  {
+    id: 'q38', ch: 6, title: 'Ice for the Market', giver: 'nell',
+    offer: [
+      ['nell', 'You found the ice man! Do you know what I could do with ice? Keep fish two days instead of one. Sell to the inland towns. Sleep in.'],
+      ['nell', 'Dr. Frost cuts it by the block. Bring me thirty and I will dig a cold store under the market.'],
+      ['nell', 'Mind, ice does not keep in warm water. The further south you come, the faster it goes. A cold hold helps, if you have one.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'nell', item: 'ice', n: 30, text: 'Bring Nell 30 blocks of ice from Frostfang Station before they melt',
+        short: [['nell', 'Ice, love. From the doctor up north. And come straight home with it, it does not wait.']],
+        part: [['nell', 'Into the cellar with it, quick, before it gets ideas. More when you have it.']],
+        lines: [
+          ['nell', 'Thirty! The cellar is a cold store now. It smells of the North Pole and old herring.'],
+          ['nell', 'Fish that keeps sells better. I will pay you a little more for everything you bring me, from now on.'],
+        ],
+      },
+    ],
+    reward: { money: 8000, flag: 'coldstore' }, got: 'A cold store under the market: fish sell for 5% more, for good',
+  },
+  {
+    id: 'q39', ch: 6, title: 'Breaking Trail', giver: 'silas',
+    offer: [
+      ['silas', 'My supply boat, the Ptarmigan, went into the pack ice south of here the night of the storm. She is still there. So, I hope, is Agnes.'],
+      ['silas', 'Agnes Thorn, her skipper. She has stores, a stove and a stubborn streak. I see smoke from her stack on clear days.'],
+      ['silas', 'Your hull would break on that ice like an egg on a step. But Hattie Flint once forged me frost steel: iron that does not turn brittle in the cold. Bring me a plate of it, and I will fit it to your bow.'],
+    ],
+    steps: [
+      {
+        type: 'pay', npc: 'hattie', money: 9000, give: { froststeel: 1 }, text: 'Have Hattie forge a frost steel bow plate on Ironholm (9,000 coins)',
+        short: [['hattie', 'Frost steel, for Silas? Nine thousand, and I want to hear that he is eating properly.']],
+        lines: [
+          ['hattie', 'Frost steel. Iron with a temper, quenched in sea water off the ice. I kept the recipe, and nobody to make it for.'],
+          ['hattie', 'There. A bow plate, shaped to your stem. Take it to Silas, and tell him he owes me a letter.'],
+        ],
+      },
+      {
+        type: 'cargo', npc: 'silas', item: 'froststeel', n: 1, flag: 'iceplate', text: 'Bring the frost steel plate to Dr. Frost at Frostfang Station',
+        short: [['silas', 'The plate, from Hattie. Without it you will not get ten metres into that ice.']],
+        lines: [
+          ['silas', 'Frost steel. It even sounds cold.'],
+          ['silas', 'There: fitted to your stem and bolted through. Thin pack ice will break in front of you now. Keep moving, keep straight, and leave the thick old ice alone.'],
+        ],
+      },
+      { type: 'lifeboats', boats: ['ptarmigan'], text: 'Break a trail through the pack ice to the Ptarmigan, and pass her a line (keep moving into the ice)', textTowed: 'Tow the Ptarmigan out along your trail to the nearest harbour' },
+      {
+        type: 'talk', npc: 'silas', text: 'Tell Dr. Frost the Ptarmigan is safe',
+        lines: [
+          ['silas', 'Agnes! Thinner, angrier, and alive. She has already complained about my coffee.'],
+          ['silas', 'You broke a trail a ship could follow. That gives me an idea. Before the storm I drew up an icebreaker for the Saltwhistle yard, and nobody ever built it.'],
+          ['silas', 'I am sending the drawings south to Meg Carver with Agnes. A rounded bow, steel to the waterline, a hull that shoulders the ice aside. She will want a great deal of money for it. Shipwrights always do.'],
+        ],
+      },
+    ],
+    reward: { money: 12000, hull: 1 }, got: 'The Frostbreaker can be built',
+  },
+  {
+    id: 'q40', ch: 6, side: true, title: 'Penguin Post', giver: 'pip',
+    offer: [
+      ['pip', 'Is it true there are penguins up in the ice? Real ones? With the little coats?'],
+      ['pip', 'I wrote to them. Well. I wrote to the doctor who lives with them, and asked him to read it to them.'],
+      ['pip', 'Can you take my letter? And draw me a penguin, a polar bear and one of the white seals. Mum says I cannot go myself until I am nine.'],
+    ],
+    start: { cargo: { letter: 1 } },
+    steps: [
+      {
+        type: 'cargo', npc: 'silas', item: 'letter', n: 1, text: 'Take Pip\'s letter to Dr. Frost at Frostfang Station',
+        short: [['silas', 'A letter, for me? Nobody has written to me in years. Where is it, then?']],
+        lines: [
+          ['silas', '"Dear Doctor, please tell the penguins I said hello, and ask them if they are cold. Yours, Pip, age eight and a half."'],
+          ['silas', 'I will read it to them. They will not listen. They never do.'],
+          ['silas', 'My assistant Juniper has been begging to go south and look at trees. She can write back for me. My handwriting frightens children.'],
+        ],
+      },
+      { type: 'observe', animals: ['penguin', 'polarbear', 'harpseal'], for: 'Pip', text: 'Sketch a penguin, a polar bear and a harp seal on the ice floes (lie still near them)' },
+      {
+        type: 'talk', npc: 'pip', text: 'Show Pip your sketches',
+        lines: [
+          ['pip', 'A penguin! And a bear! And a seal that is all white, like a pillow!'],
+          ['pip', 'They are going on the wall by my bed. Mum will say no. I will do it anyway.'],
+          ['pip', 'Oh, and a lady came in on the mail boat with a letter from the doctor. She says she is going to sail with you and look at fish. She has a lot of notebooks.'],
+        ],
+      },
+    ],
+    reward: { money: 4000, crew: { role: 'scientist', name: 'Juniper Vale' } }, got: 'Juniper Vale, naturalist, joins your crew',
+  },
+  {
+    id: 'q41', ch: 6, title: 'Tusk and Lantern', giver: 'silas',
+    offer: [
+      ['silas', 'There is a lantern on the ice edge east of the station, so boats can find the way in. Three times this month something has smashed it.'],
+      ['silas', 'I have seen it. A great pale thing with a tusk like a lance, longer than your boat. The whalers called it Old Rimetusk, and I called them liars.'],
+      ['silas', 'It thinks the light is a rival. Deal with it, and we will light the lantern again. Take a harpoon. Take a bigger one than that.'],
+    ],
+    steps: [
+      { type: 'catch', n: 1, fish: 'old_rimetusk', where: 'boat', text: 'Harpoon Old Rimetusk in the Frostfang Sea (H takes up the harpoon)' },
+      {
+        type: 'spot', place: 'iceLantern', label: 'Light the ice lantern', flag: 'iceLantern', text: 'Light the ice lantern on the ice edge east of the station',
+        then: { card: 'You chip the frost off the glass, fill the reservoir and strike a light. The beam swings out across the ice, and nothing comes to smash it.' },
+        lines: [['you', 'There. Let them find their way in.']],
+      },
+      {
+        type: 'talk', npc: 'silas', text: 'Tell Dr. Frost the lantern is lit',
+        lines: [
+          ['silas', 'I watched from the window. The light came on, and it stayed on. I may have cheered. Do not tell Agnes.'],
+          ['silas', 'The whalers will come back now, and things with tusks will think twice. Here: the bounty the whaling company posted twenty years ago. Nobody else ever claimed it.'],
+        ],
+      },
+    ],
+    reward: { money: 15000, flag: 'tusk' }, got: 'The Frostfang Sea is a little safer',
+  },
+  {
+    id: 'q42', ch: 6, side: true, title: 'The Aurora Catch', giver: 'silas',
+    offer: [
+      ['silas', 'On clear nights, when the lights are in the sky, a char comes up under the ice edge with the same lights in its skin. The Aurora Char. I have seen one. I have never held one.'],
+      ['silas', 'Catch me one, on a clear night in the Frostfang Sea. I would like to measure it before I die. Then you may eat it. I am not a monster.'],
+    ],
+    steps: [
+      { type: 'catch', n: 1, fish: 'aurora_char', where: 'boat', text: 'Catch an Aurora Char in the Frostfang Sea, on a clear night' },
+      {
+        type: 'talk', npc: 'silas', text: 'Bring the Aurora Char to Dr. Frost',
+        lines: [
+          ['silas', 'Look at it. The lights go right down to the tail. Heavier than it looks, if this scale is honest, which it is not.'],
+          ['silas', 'It shed a scale on my bench. Take it. Sailors used to sew them into their coats for luck in the dark. I am a scientist, so I will only say that they did.'],
+        ],
+      },
+    ],
+    reward: { money: 6000, relic: 'aurora' }, got: 'Relic: Aurora Scale',
+  },
+  {
+    id: 'q43', ch: 6, title: 'What the Ice Remembers', giver: 'silas',
+    offer: [
+      ['silas', 'I have taken ice cores for thirty years. A drill, a long tube and a lot of swearing. The ice keeps every year in a layer, like the rings of a tree.'],
+      ['silas', 'Something in my cores does not make sense, and I need three more to be sure. Two in open water among the bergs, and one from the old pack ice to the south-west, where nothing has thawed for centuries.'],
+      ['silas', 'That last one is thick ice. Too thick for a plate on your bow. You will need a real icebreaker for it. Hold the boat still over each mark while the drill goes down.'],
+    ],
+    steps: [
+      {
+        type: 'cores', cores: ['coreA', 'coreB', 'coreC'], text: 'Take ice cores at 3 marks in the Frostfang Sea (hold the boat still over each)',
+        cards: {
+          coreA: 'The drill goes down through blue ice and comes up with a core as long as your arm. Near the bottom, a thin grey band.',
+          coreB: 'Another core, another grey band, and below it another, the same distance down.',
+          coreC: 'The old pack ice gives up a core older than the town. Grey band after grey band, evenly spaced, all the way down.',
+        },
+      },
+      {
+        type: 'talk', npc: 'silas', text: 'Bring the ice cores to Dr. Frost',
+        lines: [
+          ['silas', 'Ash and silt, stirred up off the sea floor and frozen into the ice. Every grey band is a year the sea boiled.'],
+          ['silas', 'Count the layers between them. A hundred years. Every time. A hundred years, near enough to the month.'],
+          ['silas', 'Something down there sleeps for a century, wakes, and stirs the whole sea. The Howl was not a storm. It was a yawn.'],
+          ['silas', 'And by the cores, it goes back to sleep after. Or it would have, before we all started sailing about over its head. Go home and tell your mayor. She will not like it.'],
+        ],
+      },
+    ],
+    reward: { money: 20000 }, got: 'It wakes every hundred years',
+    banner: ['CHAPTER SIX COMPLETE', 'Cold Truths', 'Something wakes every hundred years.'],
   },
 ];
 

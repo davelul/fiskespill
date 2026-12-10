@@ -89,6 +89,7 @@ export class Quests {
     else if (st.type === 'wrecks') { o.n = st.wrecks.filter((b) => s.quest.got[b]).length; o.of = st.wrecks.length; }
     else if (st.type === 'observe' && st.n) { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'survey') { o.n = st.points.filter((p) => s.quest.got[p]).length; o.of = st.points.length; }
+    else if (st.type === 'cores') { o.n = st.cores.filter((p) => s.quest.got[p]).length; o.of = st.cores.length; }
     else if (st.type === 'cargo') { o.n = s.quest.n; o.of = st.n; }
     else if (st.type === 'netn') { o.n = Math.floor(s.quest.n); o.of = st.n; }
     else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
@@ -136,6 +137,7 @@ export class Quests {
     audio.play('equip'); audio.play('crunch', { delay: 0.2, volume: 0.4 });
     this.g.hud.toast(`${ico(CARGO[st.item].icon)} Handed over ${k} ${CARGO[st.item].one}: <b>${s.quest.n} of ${st.n}</b>`, 3.5);
     if (s.quest.n < st.n) { await D.say(st.part ?? st.short); saveGame(); return; }
+    if (st.flag) s.flags[st.flag] = true;
     await D.say(st.lines);
     if (st.then) await this._card(st.then);
     if (st.lines2) await D.say(st.lines2);
@@ -155,7 +157,7 @@ export class Quests {
     if (q.start?.crew) this._joinCrew(q.start.crew);
     if (q.start?.net && !G.s.up.net) { G.s.up.net = q.start.net; this.g.onBoatChanged(); this.g.hud.toast(`${ico('net')} Otis lent you his old <b>hand trawl</b>. <kbd>N</kbd> lets it out at sea`, 6); }
     if (q.start?.harpoon && G.s.up.harpoon < q.start.harpoon) { G.s.up.harpoon = q.start.harpoon; this.g.onBoatChanged(); this.g.hud.toast(`${ico('harpoon')} Otis lent you his <b>crossbow harpoon</b>. <kbd>H</kbd> takes it up at sea`, 6); }
-    for (const [id, n] of Object.entries(q.start?.cargo ?? {})) { addCargo(id, n); this.g.hud.toast(`${ico(CARGO[id].icon)} ${n} ${CARGO[id].name.toLowerCase()} stowed in your hold`, 5); }
+    for (const [id, n] of Object.entries(q.start?.cargo ?? {})) { addCargo(id, n); this.g.hud.toast(`${ico(CARGO[id].icon)} ${n === 1 ? CARGO[id].name : n + ' ' + CARGO[id].name.toLowerCase()} stowed in your hold`, 5); }
     audio.play('quest');
     this.g.hud.questPop('NEW QUEST', q.title);
     this.rev++; G.dirty = true; saveGame();
@@ -276,6 +278,9 @@ export class Quests {
     if (ship.tier === 4) return G.s.done.q26 ? null : 'Steel frames need iron, and nobody has any.';
     if (ship.tier === 5) return G.s.done.q30 ? null : 'A longliner needs a steam winch. Hattie on Ironholm could build one.';
     if (ship.tier === 6) return G.s.done.q36 ? null : 'Too big for the slip. She needs a dry dock.';
+    if (ship.tier === 7) return G.s.done.q39 ? null : 'An icebreaker needs drawings, and nobody here has ever seen one.';
+    if (ship.tier === 8) return G.s.done.q44 ? null : 'Nobody has glass that will take the pressure down there.';
+    if (ship.tier === 9) return G.s.done.q48 ? null : 'A ship like that takes a whole town to build.';
     return 'Meg will lay her down once the town has grown.';
   }
 
@@ -297,6 +302,7 @@ export class Quests {
     else if (st.type === 'buoys') BUOY_SPOTS.forEach(([x, z], i) => { if (!s.buoys[i]) out.push({ x, z, r: 7, label: 'Lay a marker buoy here', act: () => this._buoy(i) }); });
     else if (st.type === 'observe' && st.places) { for (const id of st.places) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
     else if (st.type === 'wrecks') { for (const id of st.wrecks) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: (p.r ?? 6) + 12, label: 'Winch up what is down there', act: () => this._wreck(st, id) }); } }
+    else if (st.type === 'cores') { for (const id of st.cores) if (!s.quest.got[id]) { const p = PLACES[id]; out.push({ x: p.x, z: p.z, r: 0, label: '', act: () => {} }); } }
     else if (st.type === 'survey') { for (const id of st.points) if (!s.quest.got[id]) { const p = SURVEY_SPOTS[id]; out.push({ x: p.x, z: p.z, r: 16, auto: true, label: '', act: () => this._survey(st, id) }); } }
     else if (st.type === 'tow') {
       const p = PLACES[s.quest.got.towed ? st.to : st.place];
@@ -328,7 +334,7 @@ export class Quests {
       if (st.then) await this._card(st.then);
       if (st.lines) await this.g.dialogue.say(st.lines);
       if (st.flag) G.s.flags[st.flag] = true;
-      this.g.landmarks.refresh(); this.g.ports?.refresh(); this.g.iron?.refresh();
+      this.g.landmarks.refresh(); this.g.ports?.refresh(); this.g.iron?.refresh(); for (const o of this.g.outposts ?? []) o.refresh();
       await this._advance(st.npc ?? null);
     } finally { this.busy = false; this.rev++; }
   }
@@ -362,7 +368,7 @@ export class Quests {
     if (st?.type === 'observe' && st.animal && st.n && !st.places) {   // separate sightings of one animal
       if (animal !== st.animal) return;
       G.s.quest.n++; this.rev++; G.dirty = true;
-      this.g.hud.toast(`${ico('book')} ${ANIMAL_BY_ID[animal].name} for Dr. Wren: <b>${G.s.quest.n} of ${st.n}</b>`, 3.5);
+      this.g.hud.toast(`${ico('book')} ${ANIMAL_BY_ID[animal].name} for ${st.for ?? 'Dr. Wren'}: <b>${G.s.quest.n} of ${st.n}</b>`, 3.5);
       if (G.s.quest.n >= st.n) this._advance();
       return;
     }
@@ -370,7 +376,7 @@ export class Quests {
       if (!st.animals.includes(animal) || G.s.quest.got[animal]) return;
       G.s.quest.got[animal] = true; this.rev++; G.dirty = true;
       const n = st.animals.filter((a) => G.s.quest.got[a]).length;
-      this.g.hud.toast(`${ico('book')} ${ANIMAL_BY_ID[animal].name} for Dr. Wren: <b>${n} of ${st.animals.length}</b>`, 3.5);
+      this.g.hud.toast(`${ico('book')} ${ANIMAL_BY_ID[animal].name} for ${st.for ?? 'Dr. Wren'}: <b>${n} of ${st.animals.length}</b>`, 3.5);
       if (n >= st.animals.length) this._advance();
       return;
     }
@@ -408,8 +414,49 @@ export class Quests {
     return true;
   }
 
-  update() {
+  update(dt = 0) {
     const st = this.step, g = this.g;
     if (st?.type === 'reach' && g.mode === 'sea' && Math.hypot(g.ship.x, g.ship.z) > st.dist) this._advance();
+    this._drill(st, dt);
+  }
+
+  // ---- ice cores (quest 43): hold the boat still over a mark while the drill goes down ------------
+  _drill(st, dt) {
+    const g = this.g, s = G.s, ship = g.ship;
+    if (st?.type !== 'cores' || g.mode !== 'sea' || g.sinking || this.busy) { this.drill = null; return; }
+    let at = null;
+    for (const id of st.cores) { const p = PLACES[id]; if (!s.quest.got[id] && Math.hypot(p.x - ship.x, p.z - ship.z) < 13) at = id; }
+    if (!at) { this.drill = null; return; }
+    if (this.drill?.id !== at) this.drill = { id: at, k: 0, t: 0 };
+    const d = this.drill, still = Math.abs(ship.speed) < 0.7;
+    d.still = still;
+    if (!still) { d.k = Math.max(0, d.k - dt * 0.25); return; }
+    d.k += dt / 8; d.t -= dt;
+    if (d.t <= 0) {
+      d.t = 0.6;
+      const sx = ship.x + Math.cos(ship.heading) * ship.B * 0.6, sz = ship.z - Math.sin(ship.heading) * ship.B * 0.6;
+      g.fx.splash(sx, 0.2, sz, 5, 1.4, 0xeaf6ff, 0.12); audio.play('winch', { volume: 0.35, pitch: 0.7 + d.k * 0.4 });
+    }
+    if (d.k >= 1) { this.drill = null; this._core(st, at); }
+  }
+  get drillPrompt() {
+    const d = this.drill;
+    if (!d) return null;
+    if (!d.still && d.k <= 0) return `${ico('flask')} Hold the boat still over the mark to drill an ice core`;
+    const pct = Math.min(100, Math.round(d.k * 50) * 2);
+    return `${ico('flask')} ${d.still ? 'Drilling an ice core…' : 'Hold still! The drill is down…'} <span class="sketchbar"><i style="width:${pct}%"></i></span>`;
+  }
+  async _core(st, id) {
+    if (this.busy || G.s.quest.got[id]) return;
+    this.busy = true;
+    try {
+      audio.play('creak', { volume: 0.6 }); audio.play('equip', { delay: 0.4 });
+      await this._card({ card: st.cards[id] });
+      G.s.quest.got[id] = true; this.rev++; G.dirty = true;
+      const n = st.cores.filter((c) => G.s.quest.got[c]).length;
+      this.g.hud.toast(`${ico('flask')} Ice core taken at ${PLACES[id].name}: <b>${n} of ${st.cores.length}</b>`, 4);
+      if (n >= st.cores.length) await this._advance();
+      else saveGame();
+    } finally { this.busy = false; }
   }
 }

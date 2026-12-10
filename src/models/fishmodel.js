@@ -2139,7 +2139,7 @@ function buildSerpent(K) {
 // Archetype: levi  (armoured leviathans: jaws, horns, flippers, back plates)
 function buildLevi(K) {
   const { rng: r, P, b, t } = K, is = K.is;
-  const mawy = is(/maw/), moss = is(/moss/), thunder = is(/thunder/);
+  const mawy = is(/maw/), moss = is(/moss/), thunder = is(/thunder/), tusk = is(/tusk/);
   const hm = r.range(0.15, 0.175) * (moss ? 0.9 : 1), wm = hm * r.range(1.0, 1.12) * (moss ? 1.2 : 1), Lb = 0.78, jaw = mawy ? 0.2 : 0.17;
   const gape = r.range(0.085, 0.1) * (mawy ? 1.5 : 1);
   const ht = curve([[0, gape * 0.75], [jaw, hm * 0.92], [0.27, hm * 0.84], [0.45, hm * 1.08], [0.62, hm * 0.85], [0.8, hm * 0.38], [1, hm * 0.12]]);
@@ -2155,6 +2155,11 @@ function buildLevi(K) {
   if (K.glow) { // furnace light in the throat
     const R0 = body.rings[0], th = mix3(body.rings[1].c, body.rings[2].c, 0.2);
     b.layer('glow'); for (let k = 0; k < body.n; k++) tri(b, mix3(R0.pts[k], th, 0.55), mix3(R0.pts[(k + 1) % body.n], th, 0.55), th, k % 2 ? P.B : shade(P.B, 0.7)); b.layer('main');
+  }
+  // a narwhal's lance out of the upper jaw, twisted like rope (Old Rimetusk)
+  if (tusk) {
+    const p = body.top(0.035, -0.012), ivory = 0xe8dcc0;
+    tube(b, [p, add(p, [0.004, 0.022, 0.16]), add(p, [0.01, 0.04, 0.34]), add(p, [0.014, 0.052, 0.5])], [0.03, 0.022, 0.013, 0.002], (u) => (Math.floor(u * 16) % 2 ? ivory : shade(ivory, 0.8)), { smooth: true, segs: 10, angs: [0, 60, 120, 180, 240, 300] });
   }
   // horns, brow, eyes
   const horn = P.light, nh = mawy ? 3 : 2 + ((K.seed >>> 3) % 2);

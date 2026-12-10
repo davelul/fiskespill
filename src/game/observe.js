@@ -24,7 +24,7 @@ export class Observe {
     if (L.whale.on) out.push({ animal: 'whale', x: L.whale.x, z: L.whale.z, reach: 30, still: true, key: L.whale });
     if (L.pod.on) out.push({ animal: 'dolphin', x: L.pod.list[0].x, z: L.pod.list[0].z, reach: 16, still: false, key: L.pod });
     if (L.turtle.on) out.push({ animal: 'turtle', x: L.turtle.x, z: L.turtle.z, reach: 14, still: true, key: L.turtle });
-    if (L.seal.on) out.push({ animal: L.seal.kind === 'otter' ? 'otter' : 'seal', x: L.seal.x, z: L.seal.z, reach: 14, still: true, key: L.seal });
+    if (L.seal.on) out.push({ animal: L.seal.kind === 'otter' ? 'otter' : L.seal.kind === 'pale' ? 'harpseal' : 'seal', x: L.seal.x, z: L.seal.z, reach: 14, still: true, key: L.seal });
     if (L.levi.on) out.push({ animal: 'shadow', x: L.levi.x, z: L.levi.z, reach: 34, still: false, key: L.levi.key ?? L.levi });   // a new key each time it passes
     return out;
   }

@@ -200,8 +200,8 @@ export class Panels {
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
     // one counter at a time: you walked up to this door
-    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'] }[this.tab];
-    const port = (this.tab === 'coral' || this.tab === 'iron') && g.mode === 'sea';
+    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'] }[this.tab];
+    const port = ['coral', 'iron', 'frost', 'lantern'].includes(this.tab) && g.mode === 'sea';
     el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
     el.append(body);
@@ -297,7 +297,7 @@ export class Panels {
     const s = G.s, g = this.g, day = tradeToday(port), free = Math.floor(holdFree());
     body.append(h('div', { class: 'note' }, `Each load takes one place in your hold (${Math.max(0, free)} free). ${who} buys it back at half price.`));
     for (const [id, c] of Object.entries(CARGO)) {
-      if (c.port !== port) continue;
+      if (c.port !== port || (c.after && !s.flags[c.after])) continue;
       const have = s.cargo[id] ?? 0, stock = Math.max(0, perDay - (day[id] ?? 0)), most = Math.min(stock, free, Math.floor(s.money / c.price));
       const buy = (n) => { if (n <= 0) { audio.play('error'); return; } s.money -= n * c.price; day[id] = (day[id] ?? 0) + n; addCargo(id, n); audio.play('buy'); audio.play('crunch', { delay: 0.15, volume: 0.35 }); g.hud.toast(`${ico(c.icon)} ${n} ${c.one} into the hold`, 2.5); this._refresh(); };
       const sellBack = () => { if (!have) return; const v = Math.round(c.price / 2); s.money += v; addCargo(id, -1); audio.play('sell'); this._refresh(); };
@@ -320,6 +320,41 @@ export class Panels {
       body.append(row([icon(c.icon), ' ', c.name], c.port === 'coral' ? fmtMoney(c.price) : '—', c.port === 'iron' ? fmtMoney(c.price) : '—', HATTIE_BUYS[id] ? fmtMoney(HATTIE_BUYS[id]) : '—'));
     }
     body.append(h('div', { class: 'note' }, 'Fish fetch Nell\'s prices at every port. Each port only eats so much a day.'));
+  }
+
+  // ---- the small ports up north (world/outpost.js) -------------------------------------------------
+  // Who is standing about on the quay, with a Talk button each.
+  _portPeople(body, op, idle) {
+    body.append(h('div', { class: 'sec' }, 'ON THE QUAY'));
+    for (const id of op.present()) {
+      const d = NPCS[id], mk = this.g.quests.marker(id);
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('chat')),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, d.name), h('div', { class: 'd' }, mk ? (mk.ch === '!' ? 'Has something to ask you.' : 'Waiting to hear from you.') : idle)),
+        h('div', { class: 'right' }, this._btn(mk ? `${mk.ch}  Talk` : 'Talk', () => op.talk(id), mk ? 'gold' : ''))));
+    }
+  }
+  // Fish bought at Nell's prices, so many a day.
+  _portFish(body, port, title, note, perDay) {
+    const s = G.s, day = tradeToday(port), left = Math.max(0, perDay - day.fish), groups = this._groups();
+    body.append(h('div', { class: 'sec' }, title));
+    body.append(h('div', { class: 'note' }, note(left)));
+    const sell = (items) => { items = items.slice(0, left); if (!items.length) { audio.play('error'); return; } day.fish += items.length; this._sell(items); };
+    if (groups.length && left) body.append(h('div', { class: 'actions' }, this._btn(`Sell ${Math.min(left, s.hold.length)} fish, best first`, () => sell(s.hold.slice().sort((a, b) => salePrice(b) - salePrice(a))), 'gold')));
+    for (const gr of groups) body.append(h('div', { class: 'fishrow' },
+      loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
+      h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`)),
+      h('span', { class: 'w' }, fmtWeight(gr.kg)), h('span', { class: 'v money' }, fmtMoney(gr.val)),
+      this._btn('Sell', () => sell(gr.items), 'small', !left)));
+  }
+
+  // ---- Frostfang Station: Dr. Frost's counter in the ice (chapter 6) ------------------------------
+  _frost(body) {
+    const g = this.g;
+    this._portPeople(body, g.frost, 'Writing down the temperature. Again.');
+    this._portFish(body, 'frost', 'DR. FROST BUYS FISH', (left) => `Nell's prices, and he says thank you: ${left ? `he takes ${left} more today` : 'his larder is full for today. Come back tomorrow'}.`, 10);
+    body.append(h('div', { class: 'sec' }, 'ICE BY THE BLOCK'));
+    body.append(h('div', { class: 'note' }, 'Ice keeps in the Frostfang Sea. Anywhere warmer it melts in the hold, faster the further south you go. A colder hold slows it down.'));
+    this._cargoRows(body, 'frost', 'Dr. Frost', 60);
   }
 
   // ---- Ironholm: Hattie's counter at the edge of the open blue ------------------------------------

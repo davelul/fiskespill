@@ -6,6 +6,7 @@ export const RELICS = {
   bobber: { name: 'Lucky Bobber', icon: 'lure', desc: 'A painted cork float on a brass swivel, from a sea chest on Bottle Isle.', perk: 'Fish bite 8% sooner', bite: 1.08 },
   pearl: { name: 'Pearl Lure', icon: 'lure', desc: 'Cut from a pearl shell by a diver on the reef, who says it never brought her any luck.', perk: 'Rare fish come up a little more often', luck: 0.06 },
   whistle: { name: 'Tobias\'s Whistle', icon: 'wind', desc: 'A tin whistle Tobias played to the fish for sixty years. The boat seems to like the tune.', perk: 'Your boat runs 5% faster', speed: 1.05 },
+  aurora: { name: 'Aurora Scale', icon: 'star', desc: 'A scale shed by an Aurora Char on Dr. Frost\'s bench. The northern lights still move in it.', perk: 'Fish bite 10% sooner at night', night: 1.1 },
   stormglass: { name: 'Stormglass', icon: 'storm', desc: 'A sealed glass of cloudy crystals from Amos, who swears it knows the weather before the sky does.', perk: 'Rough seas hurt the hull 10% less', waveDmg: 0.9 },
 };
 // The second slot opens with The Pearl Diver's Debt (quest 21).

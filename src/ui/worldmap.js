@@ -6,6 +6,7 @@
 import { G, saveGame } from '../game/state.js';
 import { ZONES, ZONE_COUNT, zoneInfo } from '../data/zones.js';
 import { PLACES, SURVEY_SPOTS } from '../world/landmarks.js';
+import { PORTS as PORT_LIST } from '../data/story.js';
 import { h, root } from './hud.js';
 import { icon, iconPath } from './icons.js';
 import { audio } from '../audio/audio.js';
@@ -27,7 +28,7 @@ export function seen(x, z) { return !!has(cellOf(x), cellOf(z)); }
 const MARKS = [
   { id: 'bottleIsle' }, { id: 'northBar' }, { id: 'gannetBar' }, { id: 'teeth' }, { id: 'reef' }, { id: 'outerLight' },
 ];
-const PORTS = [{ id: 'coralQuay', flag: 'coralQuay', icon: 'lemon', col: '#e0b02a' }, { id: 'ironholm', flag: 'ironholm', icon: 'ingot', col: '#8a96a6' }];
+const PORTS = Object.values(PORT_LIST).map((p) => ({ id: p.place, flag: p.flag, icon: p.icon, col: p.col }));
 
 export class WorldMap {
   constructor(game) {
@@ -176,7 +177,8 @@ export class WorldMap {
     // ports you have found
     for (const pt of PORTS) {
       if (!s.flags[pt.flag]) continue;
-      const pl = PLACES[pt.id], [x, y] = P(pl.x, pl.z);
+      const pl = PLACES[pt.id]; if (!pl) continue;
+      const [x, y] = P(pl.x, pl.z);
       badge(x, y, 16, pt.col, pt.icon); label(pl.name, x, y - 38, '#ffcf5c', 19, 900);
     }
     // home

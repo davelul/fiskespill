@@ -63,7 +63,8 @@ export class Hunt {
     const g = this.g, ship = g.ship, zone = g.world.info.zone;
     // Until Nell finds the torn nets (quest 23), the sharks that ram boats keep to the open blue, as she says
     // they always did. Chapter 3 sends you out to the reef long before anyone hands you a harpoon.
-    const tame = !G.s.done.q23 && zone.id < 5;
+    // Once Old Rimetusk is dealt with and the ice lantern burns (quest 41), half as many beasts come for you in the ice.
+    const tame = (!G.s.done.q23 && zone.id < 5) || (zone.id === 7 && !!G.s.flags.tusk && Math.random() < 0.5);
     const sp = spForce ?? rollSpecies({ zone: zone.id, method: 'harpoon', hour: G.s.time, weather: g.weather.type, luck: ship.stats.luck * 0.6, tame });
     if (!sp) return null;
     const kg = rollWeight(sp);

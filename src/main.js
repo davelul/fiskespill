@@ -15,6 +15,8 @@ import { Landmarks } from './world/landmarks.js';
 import { Observe } from './game/observe.js';
 import { Ports } from './world/ports.js';
 import { Ironholm } from './world/ironholm.js';
+import { FrostfangStation } from './world/frostfang.js';
+import { PackIce } from './world/ice.js';
 import { Rescue } from './world/rescue.js';
 import { WorldMap } from './ui/worldmap.js';
 import { Town } from './world/town.js';
@@ -63,7 +65,11 @@ class Game {
     this.observe = new Observe(this);
     this.ports = new Ports(this);
     this.iron = new Ironholm(this);
+    this.frost = new FrostfangStation(this);
+    this.outposts = [this.frost];                                     // the small ports up north (world/outpost.js)
     this.portBy = { coralQuay: this.ports, ironholm: this.iron };   // the ports at sea, by their place on the map
+    for (const o of this.outposts) this.portBy[o.place] = o;
+    this.ice = new PackIce(this);
     this.rescue = new Rescue(this);
     this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
@@ -584,13 +590,15 @@ class Game {
         this.fishing.update(dt, input);
       }
       this.town.update(dt, input, this.time);
-      this.quests.update();
+      this.quests.update(dt);
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);
       this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
       this.ports.update(dt, this.time);
       this.iron.update(dt, this.time);
+      for (const o of this.outposts) o.update(dt, this.time);
+      this.ice.update(dt, this.time);
       this.rescue.update(dt);
       this.worldmap.update(dt);
       this.observe.update(dt);
@@ -763,6 +771,7 @@ class Game {
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
     else if (landing) p = `<kbd>E</kbd> ${landing.label}`;
+    else if (this.quests.drillPrompt) p = this.quests.drillPrompt;
     else if (this.observe.target) p = this.observe.prompt;
     else if (ship.pl.mode === 'walk') p = ship.hasEngine && Math.abs(ship.lever) >= 0.02 ? '<kbd>WASD</kbd> walk · <kbd>F</kbd> take the helm (cruising)' : '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';

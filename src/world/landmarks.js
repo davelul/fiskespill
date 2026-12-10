@@ -5,7 +5,7 @@
 // Also: the things you do there with E (dig up a chest, lay a buoy), with a gold marker over each.
 
 import * as THREE from 'three';
-import { Builder, disposeObject } from '../render/builder.js';
+import { Builder, SURF, disposeObject } from '../render/builder.js';
 import { PROPS } from '../models/props.js';
 import { settle, baskingSeal } from '../models/critters.js';
 import { ZONES } from '../data/zones.js';
@@ -29,6 +29,18 @@ export const PLACES = {
   wreckC: { x: 260, z: -1440, name: 'a torn-off wheelhouse', kind: 'wreck' },
   lifeA: { x: -1360, z: 1290, name: 'the first lifeboat', kind: 'drift' },
   lifeB: { x: -1560, z: 1020, name: 'the second lifeboat', kind: 'drift' },
+  // chapter 6: Dr. Frost's station in the Frostfang Sea (world/frostfang.js), his supply boat frozen into the pack
+  // ice south of it (quest 39, world/ice.js), the ice lantern east of it (quest 41) and where he wants ice cores (43)
+  frostfang: { x: -1500, z: 1850, name: 'Frostfang Station', kind: 'port' },
+  ptarmigan: {
+    x: -1150, z: 2150, h: 2.2, name: 'the Ptarmigan', kind: 'drift', ship: 'cutter', boat: 'Ptarmigan',
+    col: { hull: 0x2f4a3a, bottom: 0x7a2b24, stripe: 0xe8e0cc, deck: 0xb08a5a, cabin: 0xe8e0cc, roof: 0x7a2b24, trim: 0x22323f },
+    skipper: { name: 'Agnes', outfit: { coat: 0x7a2b24, pants: 0x2a2a2e, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xe8e0cc, hair: 0x9a9a94, boots: 0x2a2a2e } },
+  },
+  iceLantern: { x: -1440, z: 1790, name: 'the ice lantern', kind: 'lantern' },
+  coreA: { x: -1900, z: 1500, name: 'the first core', kind: 'core' },
+  coreB: { x: -700, z: 2350, name: 'the second core', kind: 'core' },
+  coreC: { x: -1580, z: 2180, name: 'the old pack ice', kind: 'core' },
 };
 // where Mayor Brine wants soundings taken (quest 15)
 export const SURVEY_SPOTS = {
@@ -46,6 +58,10 @@ export const SURVEY_SPOTS = {
   // where Meg wants the edge of the open blue charted (quest 26)
   edgeNorth: { x: -330, z: 1200, name: 'the northern edge' },
   edgeWest: { x: -1080, z: 560, name: 'the western edge' },
+  // where Molly wants the Frostfang Sea charted (quest 37)
+  frostA: { x: -950, z: 2150, name: 'the eastern bergs' },
+  frostB: { x: -1900, z: 1700, name: 'the western floes' },
+  frostC: { x: -1300, z: 2050, name: 'the edge of the pack' },
 };
 // where Amos wants his four buoys: round the Teeth, one on each side
 export const BUOY_SPOTS = [[-206, 130], [-184, 152], [-206, 174], [-228, 152]];
@@ -119,6 +135,25 @@ function towerMesh() {
   return { group, glass };
 }
 
+// The ice lantern (quest 41): an iron lantern on a post, frozen into an ice ridge, so boats can find Frostfang.
+function iceLanternMesh(rnd) {
+  const b = new Builder();
+  b.jit = 0.02;
+  // the ridge: a heap of old blue ice, snow on top
+  const cols = [0xeaf6fb, 0xd6eef7, 0xbfe3f2];
+  b.with(SURF.ICE, () => { for (let i = 0; i < 7; i++) { const a = rnd() * TAU, d = i ? 1.6 + rnd() * 1.8 : 0, r = i ? 1.2 + rnd() * 1 : 2.6; b.sphere(Math.cos(a) * d, -0.3, Math.sin(a) * d, r, cols[i % 3], 6, (i ? 0.7 : 1.3) + rnd() * 0.4, r); } }, 1.4);
+  b.with(SURF.SNOW, () => b.sphere(0, 0.7, 0, 1.6, 0xffffff, 6, 0.5, 1.6));
+  // the post and the lantern
+  b.cyl(0, 0.9, 0, 0.16, 0.12, 4.4, 0x3b3f45, 6);
+  b.box(0, 5.2, 0, 1.1, 0.12, 1.1, 0x2a2e33);
+  for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) b.box(x, 5.3, z, 0.07, 1.0, 0.07, 0x2a2e33);
+  b.cyl(0, 6.3, 0, 0.75, 0.1, 0.6, 0x2a2e33, 4); b.sphere(0, 6.95, 0, 0.1, 0x2a2e33, 4);
+  const group = b.build();
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.8), DARK_GLASS);
+  glass.position.y = 5.8; group.add(glass);
+  return { group, glass };
+}
+
 export class Landmarks {
   constructor(game) {
     this.g = game;
@@ -165,6 +200,13 @@ export class Landmarks {
         this.tower = t; this.towerProp = { group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, isle: null, ph: 0, light: null };
         this.props.push(this.towerProp);
         pl.r = Math.max(rock.r, 6);
+      } else if (pl.kind === 'lantern') {
+        // a ridge of old ice with an iron lantern on a post, dark until quest 41
+        const t = iceLanternMesh(rnd);
+        put({ group: t.group, r: 3.8, isle: 0.3, isleR: 5, ice: true }, pl.x, pl.z, { place: id });
+        this.iceLamp = t; this.iceLampProp = { group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, isle: null, ph: 0, light: null };
+        this.props.push(this.iceLampProp);
+        pl.r = 5;
       } else if (pl.kind === 'wreck') {
         const def = PROPS.wreck(rnd, ZONES[5]); def.group.rotation.y = rnd() * TAU;
         pl.prop = put(def, pl.x, pl.z, { place: id });
@@ -210,6 +252,8 @@ export class Landmarks {
     for (const id in this.nets) this.nets[id].visible = q?.id === 'q23' && q.step === 0 && !q.got[id];
     const lit = !!G.s.flags?.outerLight;
     if (this.tower) { this.tower.glass.material = lit ? LIT_GLASS : DARK_GLASS; this.towerProp.light = lit ? { y: 10.6, color: 0xffd98a, range: 34 } : null; }
+    const ice = !!G.s.flags?.iceLantern;
+    if (this.iceLamp) { this.iceLamp.glass.material = ice ? LIT_GLASS : DARK_GLASS; this.iceLampProp.light = ice ? { y: 5.9, color: 0xffd98a, range: 26 } : null; }
     const dug = !!G.s.done?.q11 || !!G.s.flags?.chest;
     if (this.digMark) this.digMark.visible = !dug;
     if (this.chest) this.chest.visible = dug;

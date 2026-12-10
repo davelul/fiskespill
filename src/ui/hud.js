@@ -7,6 +7,7 @@ import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb, loadFishThumb } from './thumbs.js';
 import { icon, ico, iconPath } from './icons.js';
 import { bus } from '../game/bus.js';
+import { PORTS } from '../data/story.js';
 import { audio } from '../audio/audio.js';
 import { fmtMoney, fmtWeight, clamp, lerp, cssHex } from '../util.js';
 
@@ -645,7 +646,8 @@ export class Hud {
       if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
     }
     // ports you have found: a badge with a lemon on it
-    if (!ashore) for (const [port, flag, col, ic] of [[g.ports, 'coralQuay', '#e0b02a', 'lemon'], [g.iron, 'ironholm', '#8a96a6', 'ingot']]) {
+    if (!ashore) for (const { place, flag, col, icon: ic } of Object.values(PORTS)) {
+      const port = g.portBy?.[place];
       if (!port || !G.s.flags[flag]) continue;
       const pt = port.at, [x, y] = P(pt.x, pt.z), r = 6;
       if (x > 6 && y > 6 && x < S - 6 && y < S - 6) {

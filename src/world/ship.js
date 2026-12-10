@@ -302,10 +302,11 @@ export class PlayerShip {
         for (const [off, sr] of stations) {
           const hit = this.world.collide(nx + fx_ * off, nz + fz_ * off, sr);
           if (!hit) continue;
+          if (hit.c.pack && this.world.iceBreak?.(hit.c, this)) continue;   // the bow broke the slab and goes on through
           nx += hit.nx * hit.pen; nz += hit.nz * hit.pen;
           if (pass === 0) {
             const vn = -(fx_ * this.speed + this.vx) * hit.nx - (fz_ * this.speed + this.vz) * hit.nz;
-            if (vn > 1.5 && this.hitCd <= 0) {
+            if (vn > 1.5 && this.hitCd <= 0 && !hit.c.pack) {
               this.hitCd = 0.8;
               const soft = hit.c.soft ? 0.3 : 1;
               this.damage(vn * vn * 0.45 * soft * this.mass * (1 - st.guard) * (hit.c.ice && st.ship.id === 'icebreaker' ? 0.15 : 1), 'rock');
