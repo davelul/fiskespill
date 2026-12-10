@@ -159,10 +159,12 @@ export class Weather {
     u.uVig.value = 0.28 + (1 - dim) * 0.34 + this.night * 0.18;
     u.uAoStr.value = 0.48 + this.lowSun * 0.08 - p.fog * 0.18;
     u.uAoTint.value.setHex(0x3a527c).lerp(_c2.setHex(0x28305a), this.lowSun * 0.55).lerp(_c2.setHex(0x121b34), this.night * 0.7);
-    u.uReflStr.value = (0.24 + this.lowSun * 0.08 + this.night * 0.1) * (1 - p.fog * 0.65) * (1 - p.rain * 0.45);
+    const hdSea = sea.uniforms.uStyle.value >= 5.5;
+    u.uReflStr.value = hdSea ? 0 : (0.24 + this.lowSun * 0.08 + this.night * 0.1) * (1 - p.fog * 0.65) * (1 - p.rain * 0.45);
     gfx.scene.background.copy(_c1.setHex(0x0b2233));
 
     const s = sea.uniforms;
+    s.uReflStr.value = (0.78 + this.lowSun * 0.14 + this.night * 0.18) * (1 - p.fog * 0.65) * (1 - p.rain * 0.35);
     s.uSunDir.value.copy(this.sunDir);
     s.uSunCol.value.copy(this.sunCol).multiplyScalar((this.sunInt / 2.2) * dim * flick);
     s.uAmbient.value.copy(this.sky).multiplyScalar(this.hemiInt * 0.42 * (0.7 + dim * 0.3));

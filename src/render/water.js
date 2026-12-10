@@ -18,6 +18,7 @@ const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
 const NQ = 8; // straight quay walls / piers the water laps against
+const NR = 16; // interactive 2D wave-equation ripple impulses per frame
 
 // Tuning in one place. The weather drives Sea.amp (the sea state, in metres); these scale what comes of it.
 export const WATER = {
@@ -165,12 +166,18 @@ uniform float uSparkle;
 uniform float uIce;
 uniform float uPix;
 uniform vec4 uTune;        // trial knobs: x more glitter, y more whitecaps, z deeper blue, w stronger ripples
-uniform float uStyle;      // 5 = the chosen look (crisp bands on bright fields, slow glitter and whitecaps). Trials kept for ?water=: 0 old bands, 1 open ocean, 2 bright glitter, 3 bands + whitecaps, 4 old bands + calm glitter
+uniform float uStyle;      // 6 = HD living sea (analytic capillary normals, 2D wave physics, planar reflections, backlit SSS, GGX). Trials kept for ?water=0..5.
 uniform vec4 uIsles[${NI}]; // x, z, radius, beach(0..1)
 uniform vec4 uHull[${NH}];  // x, z, sin(heading), cos(heading)
 uniform vec4 uHullB[${NH}]; // half length, half beam, speed, on
 uniform sampler2D uWake;    // the wake map: r breaking crests, g churned water, b crest lift, a hollow
 uniform vec3 uWakeC;        // its centre x, z and width in metres
+uniform sampler2D uSim;     // 2D GPU wave-equation physics heightfield: r current height, g previous height
+uniform vec4 uSimC;         // its centre x, z, width (m), one texel in uv
+uniform sampler2D uReflTex; // half-res planar mirror reflection render target (premultiplied RGB, alpha = 1 on reflected geometry)
+uniform mat4 uReflMat;      // reflCam.projectionMatrix * reflCam.matrixWorldInverse
+uniform float uReflStr;     // reflection visibility (weather-modulated)
+uniform float uReflOn;      // 1 when planar reflection target is populated
 uniform vec4 uQuay[${NQ}];  // straight walls / piers: centre x, z, half x, half z
 uniform vec4 uCalm;         // x0, z0, x1, z1: sheltered box with no shore breakers (the harbour basin)
 varying vec3 vWorld;
@@ -179,10 +186,80 @@ ${WAVES_GLSL}
 ${NOISE_GLSL}
 ${LAMP_GLSL}
 
+// Isotropic unit-gradient hash (no sin() overflow on large world coordinates)
+vec2 gHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  vec2 h = fract((p3.xx + p3.yz) * p3.zy);
+  float a = h.x * 6.2831853;
+  return vec2(cos(a), sin(a));
+}
+
+// C2-continuous quintic 2D gradient noise returning vec3(value in [-1, 1], dVal/dx, dVal/dy)
+vec3 gNoiseD(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  vec2 ga = gHash(i);
+  vec2 gb = gHash(i + vec2(1.0, 0.0));
+  vec2 gc = gHash(i + vec2(0.0, 1.0));
+  vec2 gd = gHash(i + vec2(1.0, 1.0));
+  float va = dot(ga, f);
+  float vb = dot(gb, f - vec2(1.0, 0.0));
+  float vc = dot(gc, f - vec2(0.0, 1.0));
+  float vd = dot(gd, f - vec2(1.0, 1.0));
+  float k0 = va;
+  float k1 = vb - va;
+  float k2 = vc - va;
+  float k3 = va - vb - vc + vd;
+  float val = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+  vec2 grad = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd)
+            + du * (u.yx * k3 + vec2(k1, k2));
+  return vec3(val, grad);
+}
+
+// Multi-octave rotated wind-advected capillary wave slope in wind-frame (pw).
+// Smooth zoom-aware LOD via uPix prevents shimmering when zoomed out while staying razor-sharp up close.
+vec2 waterCapGrad(vec2 pw, float t, float pix, float storm) {
+  const mat2 R1  = mat2(0.8192, -0.5736,  0.5736, 0.8192); // +35 deg
+  const mat2 R1T = mat2(0.8192,  0.5736, -0.5736, 0.8192);
+  const mat2 R2  = mat2(0.6691,  0.7431, -0.7431, 0.6691); // -48 deg
+  const mat2 R2T = mat2(0.6691, -0.7431,  0.7431, 0.6691);
+  const mat2 R3  = mat2(0.3256, -0.9455,  0.9455, 0.3256); // +71 deg
+  const mat2 R3T = mat2(0.3256,  0.9455, -0.9455, 0.3256);
+  vec2 g = vec2(0.0);
+  // Octave 1: broad wind chop (always visible)
+  vec3 n1 = gNoiseD(vec2(pw.x * 0.24 - t * 0.36, pw.y * 0.34));
+  g += n1.yz * vec2(0.24, 0.34) * 0.36;
+  // Octave 2: crossing oblique wavelets
+  float lod2 = 1.0 - smoothstep(0.24, 0.65, pix);
+  if (lod2 > 0.01) {
+    vec2 p2 = R1 * (pw * 0.58) + vec2(-t * 0.42, t * 0.21) + 13.7;
+    vec3 n2 = gNoiseD(p2);
+    g += (R1T * n2.yz) * (0.58 * 0.24 * lod2);
+  }
+  // Octave 3: fine sunlit ripples
+  float lod3 = 1.0 - smoothstep(0.08, 0.26, pix);
+  if (lod3 > 0.01) {
+    vec2 p3 = R2 * (pw * 1.48) + vec2(t * 0.58, -t * 0.31) + 29.3;
+    vec3 n3 = gNoiseD(p3);
+    g += (R2T * n3.yz) * (1.48 * 0.135 * lod3);
+  }
+  // Octave 4: crisp micro-capillary facets up close
+  float lod4 = 1.0 - smoothstep(0.028, 0.11, pix);
+  if (lod4 > 0.01) {
+    vec2 p4 = R3 * (pw * 3.35) + vec2(-t * 0.82, -t * 0.44) + 51.1;
+    vec3 n4 = gNoiseD(p4);
+    g += (R3T * n4.yz) * (3.35 * 0.055 * lod4);
+  }
+  return g * mix(0.62, 1.18, storm);
+}
+
 float fbm(vec2 p) {
   return sN(p) * 0.6 + sN(p * 2.1 + 7.3) * 0.3 + sN(p * 4.3 + 1.7) * 0.1;
 }
-// Lacy foam: 1 where there is froth, with holes that drift.
+// Lacy foam (legacy styles): 1 where there is froth, with holes that drift.
 float lace(vec2 p, float t) {
   float a = sN(p * 1.9 + vec2(t * 0.21, -t * 0.13));
   float b = sN(p * 4.3 - vec2(t * 0.17, t * 0.1) + 5.0);
@@ -240,13 +317,24 @@ float caust(vec2 q, float t) {
   return sqrt(d2) - sqrt(d1);
 }
 
+// High-resolution organic webbed sea foam (fine frothy cellular lace with smooth anti-aliased edges)
+float webFoam(vec2 p, float t, float dens) {
+  float n1 = gNoiseD(p * 1.35 + vec2(t * 0.16, -t * 0.11)).x * 0.5 + 0.5;
+  float n2 = gNoiseD(p * 3.15 - vec2(t * 0.13, t * 0.09) + 7.3).x * 0.5 + 0.5;
+  float cell = smoothstep(0.015, 0.22, caust(p * 1.95 + (n1 - 0.5) * 0.65, t * 0.42));
+  float v = mix(n1 * 0.56 + n2 * 0.44, 1.0 - cell * 0.72, 0.36);
+  float thr = 0.74 - clamp(dens, 0.0, 1.0) * 0.48;
+  return smoothstep(thr - 0.095, thr + 0.095, v);
+}
+
 void main() {
-  // Snap shading coordinates to the world-size of one screen pixel so that
-  // patterns stay crisp instead of crawling.
-  vec2 p = floor(vWorld.xz / uPix) * uPix;
+  float sPaint = step(5.5, uStyle);                        // 6: HD physically reactive sea
+  // Continuous world coordinates for HD style (zero pixel-grid noise blocking); legacy styles snap to uPix.
+  vec2 wp = vWorld.xz;
+  vec2 p = mix(floor(wp / uPix) * uPix, wp, sPaint);
   // screen-aligned coordinates: r.x runs right, r.y runs toward the camera
   vec2 r = vec2((p.x - p.y) * 0.7071, (p.x + p.y) * 0.7071);
-  // World-anchored 4x4 dither (sin(38 deg) ≈ 0.6157) so dither bands stay glued to the sea while walking/sailing.
+  // World-anchored 4x4 dither (for legacy styles 0..5)
   float dth = bayer4(floor(vec2(r.x, r.y * 0.6157) / uPix));
 
   // --- the surface under this pixel, worked out exactly: height, lean, and how hard it is pinched ---
@@ -266,24 +354,99 @@ void main() {
   float storm = clamp((uAmp - 0.15) / 1.7, 0.0, 1.0);
   float glint = edge(1.05, fS) * edge(mix(0.33, 0.24, storm), fold);   // pinched hard, and leaning to the light: the lit lip of a crest
 
-  // --- the newer looks (uStyle 1..5): ripples riding on the swell, sun glitter, whitecaps out on open water.
-  // 4 and 5 are the calm middle ground: everything moves slowly, glints and whitecaps grow and fade in place
-  // instead of popping, and the colour keeps the crisp bands of the original look (4 on the old colour,
-  // 5 on the bright fields of look 2). ---
+  // --- shelter / quay distance / island shallows (evaluated upfront so HD Beer-Lambert depth uses exact bathymetry) ---
+  float open = 1.0 - step(uCalm.x, p.x) * step(uCalm.y, p.y) * step(p.x, uCalm.z) * step(p.y, uCalm.w);
+  float dQ = 1e3;
+  for (int i = 0; i < ${NQ}; i++) {
+    vec4 qb = uQuay[i];
+    if (qb.z <= 0.0) continue;
+    vec2 dq = abs(p - qb.xy) - qb.zw;
+    dQ = min(dQ, length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0));
+  }
+  float shallow = 0.0;
+  float shore = 0.0;
+  float shoreRim = 0.0;
+  for (int i = 0; i < ${NI}; i++) {
+    vec4 isl = uIsles[i];
+    if (isl.z <= 0.0) continue;
+    float d = length(p - isl.xy) - isl.z;
+    float shoreWarp = sPaint > 0.5 ? gNoiseD(p * 0.095 + isl.xy * 0.13).x * 4.8 : (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
+    d += shoreWarp;
+    float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
+    shallow = max(shallow, sh * isl.w);
+    float dn = d + (sPaint > 0.5 ? gNoiseD(p * 0.28 + isl.yx * 0.19).x * 1.55 : (sN(p * 0.33 + isl.yx) - 0.5) * 3.2);
+    float wash = sin(uTime * 0.8 + isl.x + (sPaint > 0.5 ? gNoiseD(p * 0.065).x * 2.5 : sN(p * 0.07) * 5.0));
+    float ring = dn - 1.3 - wash * 1.05;
+    float ring2 = dn - 5.8 - sin(uTime * 0.6 + isl.z + 2.0) * 1.4;
+    float rW = mix(1.5, 0.85, sPaint);
+    float brkMask = sPaint > 0.5 ? smoothstep(-0.1, 0.35, gNoiseD(p * 0.32 + vec2(uTime * 0.16, 0.0)).x) : step(0.45, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
+    float f = (1.0 - smoothstep(rW * 0.28, rW, abs(ring))) + 0.65 * (1.0 - smoothstep(0.15, 0.55, abs(ring2))) * brkMask;
+    float inside = step(-2.5, d);
+    shoreRim = max(shoreRim, (1.0 - smoothstep(0.5, 2.0, abs(ring))) * inside);
+    shore = max(shore, f * inside);
+  }
+  shore *= open; shoreRim *= open;
+
+  // --- 2D GPU wave-equation physics heightfield sampling ---
+  vec2 simGrad = vec2(0.0);
+  float hSim = 0.0;
+  if (sPaint > 0.5) {
+    vec2 suv = (wp - uSimC.xy) / uSimC.z + 0.5;
+    if (suv.x > 0.015 && suv.y > 0.015 && suv.x < 0.985 && suv.y < 0.985) {
+      float se = uSimC.w;
+      float sFade = smoothstep(0.015, 0.09, min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y)));
+      float hC = texture2D(uSim, suv).r;
+      float hL = texture2D(uSim, suv - vec2(se, 0.0)).r;
+      float hR = texture2D(uSim, suv + vec2(se, 0.0)).r;
+      float hD = texture2D(uSim, suv - vec2(0.0, se)).r;
+      float hU = texture2D(uSim, suv + vec2(0.0, se)).r;
+      hSim = hC * sFade;
+      simGrad = vec2(hR - hL, hU - hD) * (2.35 * sFade);
+    }
+  }
+
+  // --- high-res capillary wavelets & wind-frame fields ---
   float sOcean = step(0.5, uStyle) * step(uStyle, 2.5);   // 1, 2: smooth shading
   float sAny = step(0.5, uStyle);
   float sMid = step(3.5, uStyle);                          // 4, 5, 6
-  float sPaint = step(5.5, uStyle);                        // 6: painterly living sea (SSS, sky Fresnel, rippled ridges, sun/moon shimmer)
-  float sLook2 = step(1.5, uStyle) * step(uStyle, 2.5) + sMid;   // looks built on 2's glitter and foam counts
+  float sLook2 = step(1.5, uStyle) * step(uStyle, 2.5) + sMid;
   vec2 wd = uWF.xy;
   vec2 pw = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uWF.zw;    // along the wind, across it
-  vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
-  if (sAny > 0.5) {
+  vec3 Nd = N;
+  vec3 Nhi = N;
+  vec3 Nmac = N;
+  float patchy = 0.5, spark = 0.0, cap = 0.0, windWisp = 0.0;
+
+  if (sPaint > 0.5) {
+    // Smooth large-scale ocean tone variation (zero value-noise blocks)
+    patchy = gNoiseD(wp * 0.015 + uDrift * 0.007 + 3.0).x * 0.35 + gNoiseD(wp * 0.036 - uDrift * 0.004 + 11.4).x * 0.15 + 0.5;
+    // Calm harbour water gets softer capillary wind ripples so reflections & physics rings read with crystal clarity
+    float windCalm = mix(0.48, 1.0, open);
+    vec2 capWind = waterCapGrad(pw, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.7);
+    vec2 capWorld = vec2(capWind.x * wd.x - capWind.y * wd.y, capWind.x * wd.y + capWind.y * wd.x);
+    vec2 totGrad = capWorld + simGrad;
+    Nhi = normalize(N + vec3(-totGrad.x, 0.0, -totGrad.y));
+    Nmac = normalize(N + vec3(-(capWorld.x * 0.38 + simGrad.x * 0.9), 0.0, -(capWorld.y * 0.38 + simGrad.y * 0.9)));
+    Nd = Nhi;
+
+    // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (no scattered fair-weather confetti!)
+    float crestBreak = smoothstep(mix(0.30, 0.19, storm), mix(0.52, 0.38, storm), fold) * smoothstep(0.25, 1.25, hS);
+    float capNoise = gNoiseD(vec2(pw.x * 0.24 - uTime * 0.04, pw.y * 0.48) + 4.1).x * 0.5 + 0.5;
+    float capMask = crestBreak * smoothstep(mix(0.62, 0.32, storm) - 0.12 * uTune.y, mix(0.84, 0.58, storm) - 0.10 * uTune.y, capNoise + storm * 0.22);
+    if (capMask > 0.01) {
+      cap = capMask * webFoam(pw * 1.15 + vec2(uTime * 0.08, 0.0), uTime * 0.45, 0.45 + 0.45 * capMask);
+    }
+    // Stormy wind-driven foam wisps (Langmuir spindrift streaks stretched downwind)
+    if (storm > 0.18 && open > 0.5) {
+      float streakA = gNoiseD(vec2(pw.x * 0.065 - uTime * 0.05, pw.y * 0.52)).x * 0.5 + 0.5;
+      float streakB = gNoiseD(vec2(pw.x * 0.18 - uTime * 0.11, pw.y * 1.15) + 9.2).x * 0.5 + 0.5;
+      windWisp = smoothstep(0.70, 0.90, streakA * 0.62 + streakB * 0.38) * smoothstep(0.18, 0.85, storm) * (0.35 + 0.65 * smoothstep(-0.2, 1.0, hS));
+    }
+  } else if (sAny > 0.5) {
     patchy = fbm(p * 0.016 + uDrift * 0.008 + 3.0);
-    // ripples & sun glitter: uStyle 6 always computes wind ripples so ridges and moonlight shimmer stay organic
-    if (sOcean > 0.5 || sPaint > 0.5 || uSparkle > 0.001) {
-      float rs = mix(1.0, 0.3, sMid);                        // ripple speed
-      vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
+    if (sOcean > 0.5 || uSparkle > 0.001) {
+      float rs = mix(1.0, 0.3, sMid);
+      vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);
       float e = max(0.18, uPix * 1.45);
       float r0 = fbm(ra), rx = fbm(ra + vec2(e, 0.0)), rz = fbm(ra + vec2(0.0, e));
       vec2 g1 = vec2(rx - r0, rz - r0) / e;
@@ -292,22 +455,19 @@ void main() {
       float q0 = sN(rb), qx = sN(rb + vec2(e2, 0.0)), qz = sN(rb + vec2(0.0, e2));
       vec2 g2 = vec2(qx - q0, qz - q0) / e2;
       vec2 gw = g1 * 0.07 + g2 * 0.02 * (1.0 - smoothstep(0.06, 0.18, uPix));
-      vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);      // back to world axes (roughly)
+      vec2 gl = vec2(gw.x * wd.x - gw.y * wd.y, gw.x * wd.y + gw.y * wd.x);
       vec2 gr = gl * (1.0 + uTune.w);
       Nd = normalize(N + vec3(-gr.x, 0.0, -gr.y));
       if (uSparkle > 0.001) {
-        // glitter: tiny facets tipped hard toward the light flash white
         float fl = dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003);
         vec3 gs = cellSteps(uPix * 1.5, 0.05);
         spark = glitterAt(p, gs.x, fl, storm, sMid, sLook2);
         if (gs.z > 0.001) spark = mix(spark, glitterAt(p, gs.y, fl, storm, sMid, sLook2), gs.z);
       }
     }
-    // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(pw.x * 0.3, pw.y * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
-    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y + 0.07 * sMid * (1.0 - storm);   // look 5/6: far fewer patches in fair weather
-    // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-6 let each patch breathe slowly
+    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y + 0.07 * sMid * (1.0 - storm);
     float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
     float capA = step(th, cn + lift);
     if (capA > 0.0) {
@@ -315,31 +475,78 @@ void main() {
       cap = capA * mix(0.55, 1.0, capB) * lace(pw * 1.4 + vec2(uTime * mix(0.2, 0.06, sMid), 0.0), uTime * mix(0.5, 0.12, sMid));
     }
   }
+
   vec3 col;
   vec3 V = normalize(uViewDir);
+  vec3 sDir = normalize(uSunDir);
+  float depthM = 14.0;
+
   if (sPaint > 0.5) {
-    // uStyle 6: organic wind-rippled wave bands, translucent emerald subsurface glow on thin crests,
-    // and true orthographic sky Fresnel so zoomed-out swells keep crisp 45-deg isometric 3D relief.
-    float ripMix = mix(0.48, 0.14, smoothstep(0.05, 0.22, uPix));
-    vec3 Nmix = normalize(mix(N, Nd, ripMix));
-    float fR = clamp(dot(Nmix.xz / max(Nmix.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);
-    float waveTone = floor(clamp(fR * 0.42 + 0.5, 0.0, 0.999) * 5.0 + dth) / 5.0;
-    float pq = floor(patchy * 5.0 + dth) / 5.0;
-    float trough = mix(0.82, 1.10, smoothstep(-1.15, 1.15, hS));
-    vec3 base = mix(uDeep * 0.82, uMid, 0.26 + 0.54 * pq) * trough;
-    col = mix(mix(uDeep * 0.74, base, smoothstep(0.0, 0.55, waveTone)), mix(base, uLight, 0.54), smoothstep(0.45, 1.0, waveTone));
-    // Subsurface scattering: sunlit thin crests glow translucent turquoise-emerald from within
-    float sss = smoothstep(0.2, 1.55, hS) * (0.4 + 0.6 * clamp(fold * 1.5, 0.0, 1.0)) * (1.0 - uNight * 0.85) * (1.0 - uCloud * 0.45);
-    col += mix(uLight, uShallow, 0.58) * (sss * 0.34);
-    // Sky Fresnel reflection: tilted wave faces pick up sunset amber, noon azure or silver-blue night sky
-    float fres = pow(1.0 - clamp(dot(Nmix, V), 0.0, 1.0), 3.0);
-    float fresQ = floor(fres * 6.0 + dth) / 6.0;
-    col = mix(col, mix(uLight, uSkyCol, 0.72), fresQ * (0.28 + 0.22 * (1.0 - uNight * 0.3)));
-    // Organic rippled crest highlight
-    float rGlint = edge(1.08, fR) * edge(mix(0.33, 0.22, storm), fold);
-    col = mix(col, mix(uLight, uFoam, 0.55), rGlint * 0.82);
+    // --- HD water base colour with Beer-Lambert optical depth & smooth 3D isometric wave relief ---
+    // Harbour basin is dredged deeper in the middle (rich emerald-teal so daytime reflections & ripples pop!)
+    // while shoaling naturally to bright sunlit turquoise along quay steps & outer sandy beaches.
+    float quayShoal = smoothstep(5.5, 0.0, max(dQ, 0.0));
+    float basinDepth = mix(4.8, 1.35, quayShoal);
+    float hdShallow = mix(quayShoal * 0.55, shallow, open);
+    depthM = mix(basinDepth, 14.0, open);
+    if (hdShallow > 0.001) depthM = min(depthM, mix(9.5, 0.25, pow(clamp(hdShallow, 0.0, 1.0), 0.88)));
+    // Beer-Lambert wavelength absorption (red drops fastest, green mid, blue deepest)
+    vec3 trans = exp(-depthM * vec3(0.42, 0.16, 0.072));
+
+    // Macro swell slope lighting (smooth, continuous — zero Bayer pixel-banding!)
+    float fR = clamp(dot(Nmac.xz / max(Nmac.y, 0.3), L) / max(uSteep, 0.003), -2.6, 2.6);
+    float slopeLit = smoothstep(-1.35, 1.45, fR);
+    // Fine capillary slope relief catches light across calm and rough seas alike
+    float capLit = clamp(dot(Nhi.xz, L) * 1.55, -0.55, 0.65);
+    float trough = mix(0.76, 1.12, smoothstep(-1.25, 1.25, hS));
+
+    vec3 pelagic = mix(uDeep * 0.80, uMid, 0.24 + 0.56 * clamp(patchy, 0.0, 1.0)) * trough;
+    col = mix(uDeep * 0.68, pelagic, smoothstep(0.0, 0.52, slopeLit));
+    col = mix(col, mix(uMid, uLight, 0.62), smoothstep(0.45, 1.0, slopeLit) * 0.62);
+    col *= (1.0 + capLit * mix(0.22, 0.13, open));
+
+    // Optical shallows blend (harbour basin stays rich translucent emerald-teal, beaches turn sunlit turquoise)
+    float bedVis = clamp((trans.g * 0.62 + trans.r * 0.38) * mix(0.48, 0.90, hdShallow), 0.0, 0.86);
+    vec3 sandTint = mix(uMid * vec3(0.70, 0.96, 1.00), uShallow * vec3(1.02, 1.08, 1.00), clamp(hdShallow * 1.15 + trans.r * 0.42, 0.0, 1.0));
+    // Snell-refracted seabed detail (sand ripples, dark kelp/stones) seen through clear shallow water
+    vec2 refrP = wp - Nhi.xz * (0.35 + 0.25 * clamp(depthM * 0.25, 0.0, 1.0));
+    float bedTex = gNoiseD(refrP * 0.24 + 3.0).x * 0.35 + gNoiseD(refrP * 0.68 + 14.0).x * 0.15 + 0.5;
+    sandTint *= mix(0.84, 1.08, smoothstep(0.25, 0.78, bedTex));
+    col = mix(col, sandTint * (0.82 + 0.22 * slopeLit), bedVis);
+
+    // Refracted Voronoi sunlight caustics over harbour floor & shallow reefs
+    float sunVis = (1.0 - uNight * 0.90) * (1.0 - uCloud * 0.48) * (1.0 - uIce * 0.6);
+    float caustK = clamp((hdShallow * 0.92 + (1.0 - open) * 0.42 * trans.g) * sunVis, 0.0, 0.72);
+    if (caustK > 0.015) {
+      vec2 wq = refrP + vec2(gNoiseD(refrP * 0.28 + uTime * 0.06).x, gNoiseD(refrP * 0.28 + 19.0 - uTime * 0.05).x) * 1.25;
+      float c1 = 1.0 - smoothstep(0.015, max(0.095, uPix * 0.42), caust(wq / 2.7, uTime * 0.52));
+      float c2 = 1.0 - smoothstep(0.015, max(0.09, uPix * 0.48), caust(wq / 1.65 + 7.1, uTime * 0.68));
+      float net = max(c1 * 0.85, c2 * 0.65 * smoothstep(0.15, 0.65, bedVis));
+      vec3 cCol = mix(uLight * 1.25, uShallow * 1.48 * max(uSunCol, vec3(0.65)), 0.58);
+      col += cCol * (net * caustK * 0.42);
+    }
+
+    // --- True view-dependent backlit Subsurface Scattering (emerald/jade/golden wave crests) ---
+    vec3 sssDir = normalize(sDir + Nhi * 0.50);
+    float backLit = pow(clamp(dot(V, -sssDir), 0.0, 1.0), 2.3);
+    float sideLit = pow(clamp(dot(Nmac, sDir) * 0.5 + 0.5, 0.0, 1.0), 1.6);
+    float crestThin = smoothstep(-0.08, 1.42, hS) * (0.42 + 0.58 * clamp(fold * 1.5, 0.0, 1.0));
+    float sunUp = smoothstep(-0.06, 0.22, sDir.y);
+    float sssAmt = crestThin * (0.34 + 0.92 * backLit + 0.24 * sideLit) * sunUp * (1.0 - uNight * 0.88) * (1.0 - uCloud * 0.45);
+    vec3 sssCol = mix(mix(uLight, uShallow, 0.66), vec3(0.18, 0.92, 0.76), 0.36);
+    float lowSunK = 1.0 - smoothstep(0.16, 0.56, sDir.y);
+    sssCol = mix(sssCol, vec3(0.45, 0.96, 0.68) * max(uSunCol, vec3(0.6)), 0.38 * lowSunK);
+    col += sssCol * (sssAmt * 0.44);
+
+    // Subtle sunlit ridge catch on sharpest pinched lips
+    float crestEdge = smoothstep(0.85, 1.55, fR) * smoothstep(mix(0.32, 0.22, storm), mix(0.55, 0.42, storm), fold);
+    col = mix(col, mix(uLight, uFoam, 0.48), crestEdge * 0.42);
+
+    // Direct 2D physics wave-ring contrast (makes circular splashes & quay-wall bounces pop crisply even in diffuse light)
+    float ripLit = dot(simGrad, L) * 0.55 + hSim * 0.32;
+    col *= (1.0 + clamp(ripLit * 0.38, -0.24, 0.36));
+    col += mix(uLight, uFoam, 0.55) * smoothstep(0.14, 0.62, abs(hSim) * 0.65 + length(simGrad) * 0.35) * 0.20;
   } else if (uStyle > 4.5) {
-    // the old crisp bands, painted over the bright fields of look 2
     float pq = floor(patchy * 4.0 + dth) / 4.0;
     vec3 base = mix(uDeep, uMid, 0.4 + 0.45 * pq) * vec3(0.95, 1.0, 1.04);
     col = mix(mix(base, uLight, 0.36 * lit), uDeep * 0.95, 0.38 * shade);
@@ -349,75 +556,50 @@ void main() {
     float bright = step(1.5, uStyle);
     float dif = clamp(dot(Nd.xz / max(Nd.y, 0.3), L) / max(uSteep, 0.003), -2.5, 2.5);
     vec3 base = mix(uDeep, uMid, 0.25 + 0.55 * patchy + 0.15 * bright);
-    base = mix(base, uLight, smoothstep(0.4, 1.8, hS) * 0.3);                 // light through the thin water near a crest
-    base *= mix(vec3(0.78, 0.9, 1.08), vec3(0.95, 1.0, 1.04), bright);       // a deeper, bluer open sea
+    base = mix(base, uLight, smoothstep(0.4, 1.8, hS) * 0.3);
+    base *= mix(vec3(0.78, 0.9, 1.08), vec3(0.95, 1.0, 1.04), bright);
     base *= mix(vec3(1.0), vec3(0.62, 0.8, 1.12), uTune.z);
     col = base * (1.0 + 0.11 * dif) + mix(vec3(0.35, 0.5, 0.65), vec3(0.6, 0.78, 0.95), bright) * fres * 0.55 * (1.0 - 0.6 * uTune.z);
   } else {
     col = mix(mix(uMid, uLight, 0.42 * lit), uDeep, 0.4 * shade);
     col = mix(col, mix(uLight, uFoam, mix(0.3, 0.75, max(storm, 0.6 * min(1.0, uSparkle)))), glint);
-    if (sAny > 0.5) col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;     // broad darker and lighter fields
+    if (sAny > 0.5) col *= 0.92 + 0.16 * floor(patchy * 3.0 + dth) / 3.0;
   }
 
-  // --- shallows + shore foam around land ---
-  float shallow = 0.0;
-  float shore = 0.0;
-  float shoreRim = 0.0;
-  for (int i = 0; i < ${NI}; i++) {
-    vec4 isl = uIsles[i];
-    if (isl.z <= 0.0) continue;
-    float d = length(p - isl.xy) - isl.z;
-    d += (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
-    float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
-    shallow = max(shallow, sh * isl.w);
-    // breakers: finer lacy surf line in uStyle 6, broad band in legacy styles
-    float dn = d + (sN(p * 0.33 + isl.yx) - 0.5) * 3.2;
-    float wash = sin(uTime * 0.8 + isl.x + sN(p * 0.07) * 5.0);
-    float ring = dn - 1.3 - wash * 1.05;
-    float ring2 = dn - 5.8 - sin(uTime * 0.6 + isl.z + 2.0) * 1.4;
-    float rW = mix(1.5, 0.95, sPaint);
-    float f = (1.0 - smoothstep(rW * 0.32, rW, abs(ring))) + 0.68 * (1.0 - smoothstep(0.15, 0.55, abs(ring2))) * step(0.45, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
-    float inside = step(-2.5, d);
-    shoreRim = max(shoreRim, (1.0 - smoothstep(0.6, 2.2, abs(ring))) * inside);
-    shore = max(shore, f * inside);
-  }
-  float open = 1.0 - step(uCalm.x, p.x) * step(uCalm.y, p.y) * step(p.x, uCalm.z) * step(p.y, uCalm.w);
-  shore *= open; shoreRim *= open;
-  // dithered edge between open water and the pale shallows (richer Beer-Lambert absorption in uStyle 6)
-  float shBand = floor(clamp(shallow, 0.0, 0.999) * mix(5.0, 7.0, sPaint) + dth) / mix(5.0, 7.0, sPaint);
-  vec3 shCol = mix(uShallow * (0.78 + 0.32 * toneQ), mix(uShallow * 0.88, uShallow * vec3(1.06, 1.12, 1.02), shBand) * (0.82 + 0.24 * toneQ), sPaint);
-  col = mix(col, shCol, shBand * 0.86);
-  // the sea bed showing through: weed and stones as soft darker shapes
-  if (shallow > 0.3) {
-    float bed = step(0.62, sN(p * 0.23 + 3.0) * 0.7 + sN(p * 0.9) * 0.3);
-    col = mix(col, uMid * 0.88, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
-  }
-
-  // --- caustic net: a wobbling web of light over the sand of the shallows (sun-driven in uStyle 6) ---
-  {
-    float sunVis = mix(1.0, (1.0 - uNight * 0.88) * (1.0 - uCloud * 0.45), sPaint);
-    float k = 0.52 * shallow * (1.0 - uIce * 0.6) * sunVis;
+  // Legacy style shallows & caustics (uStyle 0..5)
+  if (sPaint < 0.5) {
+    float shBand = floor(clamp(shallow, 0.0, 0.999) * 5.0 + dth) / 5.0;
+    vec3 shCol = uShallow * (0.78 + 0.32 * toneQ);
+    col = mix(col, shCol, shBand * 0.86);
+    if (shallow > 0.3) {
+      float bed = step(0.62, sN(p * 0.23 + 3.0) * 0.7 + sN(p * 0.9) * 0.3);
+      col = mix(col, uMid * 0.88, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
+    }
+    float k = 0.52 * shallow * (1.0 - uIce * 0.6);
     if (k > 0.01) {
       vec2 wq = p + (vec2(sN(p * 0.35 + uTime * 0.05), sN(p * 0.35 + 19.0 - uTime * 0.04)) - 0.5) * 2.4;
       float c1 = caust(wq / 2.6, uTime * 0.55);
       float line = step(c1, max(0.045, uPix * 0.32));
       if (shallow > 0.15) line = max(line, step(caust(wq / 1.55 + 7.0, uTime * 0.7), max(0.05, uPix * 0.5)) * smoothstep(0.15, 0.5, shallow));
-      vec3 cCol = mix(uLight * 1.25, mix(uLight * 1.25, uShallow * 1.45 * max(uSunCol, vec3(0.6)), 0.55), sPaint);
-      col = mix(col, cCol, line * k);
+      col = mix(col, uLight * 1.25, line * k);
     }
   }
 
-  // --- foam: only where water meets something. A breaker carries one clean line along its top ---
+  // --- foam: organic cellular webbing on breakers, shores, wakes and steep crests ---
   float rim = 0.0;
   float foam = edge(0.95, pkE);
-  rim = max(rim, shoreRim * 0.8);
-  if (shore > 0.5) foam = max(foam, lace(p * 1.3, uTime * 1.4));
+  rim = max(rim, shoreRim * 0.68);
+  if (shore > 0.12) {
+    float shoreBreak = 0.52 + 0.48 * (gNoiseD(p * 0.18 + vec2(uTime * 0.07, -uTime * 0.05)).x * 0.5 + 0.5);
+    float sf = sPaint > 0.5 ? webFoam(p * 1.15, uTime * 0.9, shore * shoreBreak * 0.85) * smoothstep(0.14, 0.74, shore) : step(0.5, shore) * lace(p * 1.3, uTime * 1.4);
+    foam = max(foam, sf);
+  }
   foam = max(foam, cap * open * (1.0 - shallow));
+  if (windWisp > 0.01) foam = max(foam, windWisp * 0.42 * (1.0 - shallow));
+  // Faint aerated crest ring on strong physical splash impacts
+  if (sPaint > 0.5) foam = max(foam, smoothstep(0.42, 0.92, abs(hSim)) * 0.48 * webFoam(wp * 2.2, uTime * 1.2, 0.7));
 
-  // --- hulls: a dark contact shadow, a froth line along the planking, and the water a moving hull breaks ---
-  // White water piles up at the stem and breaks along both sides, two arms of short breaking crests peel off at
-  // the classic 19 degrees and fade astern, and churned pale water trails from the stern. What she leaves behind is
-  // painted into the wake map, in the sea, so it stays where it broke when she turns away and fades there.
+  // --- hulls: contact shadow, froth line along moving hulls, and dynamic wake ---
   float hullShade = 0.0, hullLift = 0.0, hullTrough = 0.0, aer = 0.0;
   float foam0 = foam;
   for (int i = 0; i < ${NH}; i++) {
@@ -428,74 +610,95 @@ void main() {
     float lz = dot(q, ha.zw);
     float lx = dot(q, vec2(ha.w, -ha.z));
     float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
-    float fwd = step(0.0, hb.z) * step(0.08, sp);                   // the wave pattern only when she makes way ahead
+    float fwd = step(0.0, hb.z) * step(0.08, sp);
     if (abs(lz) > hb.x * 2.6 + 6.0 || abs(lx) > hb.y * 3.0 + 6.0) continue;
-    // pointed-oval footprint, distance in metres (approximate)
     float nz = lz / hb.x;
     float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
     float d = (length(vec2(lx / max(wid, 0.05), nz)) - 1.0) * min(hb.y, hb.x) * 1.15;
-    float wob = (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5;
+    float wob = sPaint > 0.5 ? gNoiseD(p * 1.2 + uTime * 0.45).x * 0.22 : (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5;
     hullShade = max(hullShade, (1.0 - smoothstep(0.0, 0.5 + hb.y * 0.5, d)) * hb.w);
-    float hs = clamp(hb.y * 0.55, 0.22, 1.0);                       // small boats make a small fuss
+    float hs = clamp(hb.y * 0.55, 0.22, 1.0);
     wob *= hs;
-    // breaking water along the hull only when moving (or lightly lapping in heavy storm chop)
     float moveK = smoothstep(0.06, 0.42, sp);
     float chopLap = smoothstep(0.8, 1.45, uAmp) * 0.25;
     float hullAct = clamp(moveK + chopLap, 0.0, 1.0);
     float bowPile = smoothstep(0.2, 1.0, nz) * sp * fwd;
     float ringW = hs * (0.14 * hullAct + 0.48 * sp + 0.9 * bowPile) + uAmp * 0.08 * hullAct;
-    d += max(nz - 1.0, 0.0) * hb.x * 0.7 * fwd;                       // the piled water spreads to the sides more than ahead
-    float fr = step(d + wob, ringW) * step(-0.35, d) * hullAct;
-    rim = max(rim, step(d + wob, ringW + 0.36 * hs) * step(-0.35, d) * hb.w * 0.65 * moveK);
-    foam = max(foam, fr * lace(p * 1.6, uTime * 1.7) * hb.w);
-    foam = max(foam, step(d + wob, ringW * 0.6) * step(-0.35, d) * bowPile * hb.w);   // solid white right at the stem
-    // the water pushed up ahead and beside the bow (a lit ridge), and drawn down along her middle (a dark trough)
-    float ridge = ringW + hs * (0.25 + 0.5 * sp);
-    hullLift = max(hullLift, step(d + wob, ridge) * step(ringW * 0.8, d + wob) * smoothstep(-0.3, 0.4, nz) * sp * fwd * hb.w);
-    hullTrough = max(hullTrough, step(d + wob, ringW + hs * 0.7) * step(ringW * 0.8, d + wob) * (1.0 - smoothstep(-0.6, 0.0, abs(nz + 0.2) - 0.35)) * sp * fwd * hb.w);
+    d += max(nz - 1.0, 0.0) * hb.x * 0.7 * fwd;
+    if (sPaint > 0.5) {
+      float fr = (1.0 - smoothstep(ringW * 0.45, ringW + 0.16, d + wob)) * smoothstep(-0.35, -0.05, d) * hullAct;
+      rim = max(rim, (1.0 - smoothstep(ringW, ringW + 0.38 * hs, d + wob)) * smoothstep(-0.35, -0.05, d) * hb.w * 0.58 * moveK);
+      foam = max(foam, fr * webFoam(p * 1.5, uTime * 1.5, 0.62 + 0.3 * sp) * hb.w);
+      foam = max(foam, (1.0 - smoothstep(ringW * 0.25, ringW * 0.65, d + wob)) * smoothstep(-0.35, -0.05, d) * bowPile * hb.w);
+      float ridge = ringW + hs * (0.25 + 0.5 * sp);
+      hullLift = max(hullLift, (1.0 - smoothstep(ridge * 0.85, ridge + 0.18, d + wob)) * smoothstep(ringW * 0.65, ringW * 1.0, d + wob) * smoothstep(-0.3, 0.4, nz) * sp * fwd * hb.w);
+      hullTrough = max(hullTrough, (1.0 - smoothstep(ringW + hs * 0.45, ringW + hs * 0.82, d + wob)) * smoothstep(ringW * 0.65, ringW * 1.0, d + wob) * (1.0 - smoothstep(-0.6, 0.0, abs(nz + 0.2) - 0.35)) * sp * fwd * hb.w);
+    } else {
+      float fr = step(d + wob, ringW) * step(-0.35, d) * hullAct;
+      rim = max(rim, step(d + wob, ringW + 0.36 * hs) * step(-0.35, d) * hb.w * 0.65 * moveK);
+      foam = max(foam, fr * lace(p * 1.6, uTime * 1.7) * hb.w);
+      foam = max(foam, step(d + wob, ringW * 0.6) * step(-0.35, d) * bowPile * hb.w);
+      float ridge = ringW + hs * (0.25 + 0.5 * sp);
+      hullLift = max(hullLift, step(d + wob, ridge) * step(ringW * 0.8, d + wob) * smoothstep(-0.3, 0.4, nz) * sp * fwd * hb.w);
+      hullTrough = max(hullTrough, step(d + wob, ringW + hs * 0.7) * step(ringW * 0.8, d + wob) * (1.0 - smoothstep(-0.6, 0.0, abs(nz + 0.2) - 0.35)) * sp * fwd * hb.w);
+    }
   }
-  // what moving hulls have left in the water: the wake map holds it where it broke, fading (see Sea.updateWake)
+  // Persistent wake map
   {
     vec2 wuv = (p - uWakeC.xy) / uWakeC.z + 0.5;
     if (wuv.x > 0.0 && wuv.y > 0.0 && wuv.x < 1.0 && wuv.y < 1.0) {
       vec4 wm = texture2D(uWake, wuv);
-      float rimF = 1.0 - smoothstep(0.42, 0.5, max(abs(wuv.x - 0.5), abs(wuv.y - 0.5)));   // no hard edge where the map ends
+      float rimF = 1.0 - smoothstep(0.42, 0.5, max(abs(wuv.x - 0.5), abs(wuv.y - 0.5)));
       wm *= rimF;
-      hullLift = max(hullLift, floor(wm.b * 4.0 + dth) / 4.0);
-      hullTrough = max(hullTrough, floor(wm.a * 4.0 + dth) / 4.0);
-      foam = max(foam, step(0.12 + 0.3 * sN(p * 0.6 + 4.0), wm.r) * lace(p * 1.5, uTime * 1.3));       // breaking crests, breaking up as they fade
-      aer = max(aer, wm.g + (sN(p * 0.8 + uTime * 0.1) - 0.5) * 0.25 * step(0.02, wm.g));
-      foam = max(foam, lace(p * 1.8 + 3.0, uTime * 0.9) * step(0.5, wm.g + (sN(p * 0.55 + uTime * 0.05) - 0.5) * 0.7));
+      if (sPaint > 0.5) {
+        hullLift = max(hullLift, wm.b);
+        hullTrough = max(hullTrough, wm.a);
+        float wBreak = smoothstep(0.08, 0.48, wm.r);
+        if (wBreak > 0.01) foam = max(foam, wBreak * webFoam(p * 1.35, uTime * 1.15, 0.35 + 0.6 * wBreak));
+        float gNoise = gNoiseD(p * 0.72 + uTime * 0.08).x * 0.14;
+        aer = max(aer, clamp(wm.g + gNoise * smoothstep(0.02, 0.15, wm.g), 0.0, 1.0));
+        float sternF = smoothstep(0.28, 0.78, wm.g + gNoise * 1.6);
+        if (sternF > 0.01) foam = max(foam, sternF * webFoam(p * 1.6 + 3.0, uTime * 0.85, 0.4 + 0.5 * sternF));
+      } else {
+        hullLift = max(hullLift, floor(wm.b * 4.0 + dth) / 4.0);
+        hullTrough = max(hullTrough, floor(wm.a * 4.0 + dth) / 4.0);
+        foam = max(foam, step(0.12 + 0.3 * sN(p * 0.6 + 4.0), wm.r) * lace(p * 1.5, uTime * 1.3));
+        aer = max(aer, wm.g + (sN(p * 0.8 + uTime * 0.1) - 0.5) * 0.25 * step(0.02, wm.g));
+        foam = max(foam, lace(p * 1.8 + 3.0, uTime * 0.9) * step(0.5, wm.g + (sN(p * 0.55 + uTime * 0.05) - 0.5) * 0.7));
+      }
     }
   }
-  col = mix(col, mix(uLight, uFoam, 0.3), clamp(hullLift, 0.0, 1.0) * 0.6);   // the raised water catches the light
-  col = mix(col, uDeep * 0.85, clamp(hullTrough, 0.0, 1.0) * 0.45);
-  float hullFoam = clamp(foam - foam0, 0.0, 1.0);                           // white water a hull made: kept bright at night
-  col = mix(col, mix(mix(uLight, uShallow, 0.45 * sPaint), uFoam, 0.42), (step(0.1, aer) * 0.34 + step(0.45, aer) * 0.24));   // churned, bubbly turquoise water
-  // --- quay walls and piers: water darkens and laps along the stone ---
-  // Overlapping boxes (the pier and its wider head) count as one shape: take the nearest edge of them all first,
-  // so one box's froth never runs on into the water under another and stops there in a straight line.
-  float dQ = 1e3;
-  for (int i = 0; i < ${NQ}; i++) {
-    vec4 qb = uQuay[i];
-    if (qb.z <= 0.0) continue;
-    vec2 dq = abs(p - qb.xy) - qb.zw;
-    dQ = min(dQ, length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0));
+  col = mix(col, mix(uLight, uFoam, 0.3), clamp(hullLift, 0.0, 1.0) * 0.55);
+  col = mix(col, uDeep * 0.82, clamp(hullTrough, 0.0, 1.0) * 0.42);
+  float hullFoam = clamp(foam - foam0, 0.0, 1.0);
+  if (sPaint > 0.5) {
+    col = mix(col, mix(mix(uLight, uShallow, 0.52), uFoam, 0.42), smoothstep(0.05, 0.72, aer) * 0.52);
+  } else {
+    col = mix(col, mix(uLight, uFoam, 0.42), (step(0.1, aer) * 0.34 + step(0.45, aer) * 0.24));
   }
-  if (dQ < 4.0) {
-    float wob = (sN(p * 1.1 + uTime * 0.4) - 0.5) * 0.7;
-    float lap = 0.35 + 0.25 * sin(uTime * 1.1 + p.x * 0.4 + p.y * 0.3) + uAmp * 0.25;
-    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.2, dQ)) * 0.8);
-    // piers stand on posts: the froth runs on in under the deck and thins out there, with no hard edge at the planking
-    float under = sN(p * 0.7 + vec2(uTime * 0.15, -uTime * 0.1)) * 1.1 + 0.4;   // how far in under the deck it reaches
-    rim = max(rim, step(dQ + wob, lap + 0.5) * step(-under - 0.6, dQ + wob));
-    float thin = mix(1.0, step(0.6, sN(p * 0.9 + vec2(-uTime * 0.12, uTime * 0.08))), step(dQ, 0.0));   // looser froth in the shade
-    if (dQ + wob <= lap && dQ + wob >= -under) foam = max(foam, lace(p * 1.4, uTime * 1.2) * thin);
-  }
-  col *= 1.0 - 0.3 * floor(hullShade * 3.0 + dth) / 3.0;
-  col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.5 * (1.0 - foam));
 
-  // --- rain: small rings that open and fade, and pin-prick splashes ---
+  // --- quay walls and piers: natural shadow & delicate cellular lapping ---
+  if (dQ < 4.0) {
+    float wob = sPaint > 0.5 ? gNoiseD(p * 0.95 + uTime * 0.35).x * 0.32 : (sN(p * 1.1 + uTime * 0.4) - 0.5) * 0.7;
+    float lap = 0.28 + 0.18 * sin(uTime * 1.1 + p.x * 0.4 + p.y * 0.3) + uAmp * 0.22;
+    hullShade = max(hullShade, (1.0 - smoothstep(0.0, 2.4, dQ)) * 0.78);
+    if (sPaint > 0.5) {
+      float under = (gNoiseD(p * 0.65 + vec2(uTime * 0.12, -uTime * 0.09)).x * 0.5 + 0.5) * 0.95 + 0.35;
+      float band = (1.0 - smoothstep(lap * 0.35, lap + 0.22, dQ + wob)) * smoothstep(-under - 0.35, -under * 0.35, dQ + wob);
+      float thin = mix(1.0, 0.45, smoothstep(0.25, -0.35, dQ));
+      rim = max(rim, (1.0 - smoothstep(lap, lap + 0.42, dQ + wob)) * smoothstep(-under - 0.4, -0.1, dQ + wob) * 0.52);
+      if (band > 0.02) foam = max(foam, band * thin * webFoam(p * 1.55, uTime * 0.95, 0.58));
+    } else {
+      float under = sN(p * 0.7 + vec2(uTime * 0.15, -uTime * 0.1)) * 1.1 + 0.4;
+      rim = max(rim, step(dQ + wob, lap + 0.5) * step(-under - 0.6, dQ + wob));
+      float thin = mix(1.0, step(0.6, sN(p * 0.9 + vec2(-uTime * 0.12, uTime * 0.08))), step(dQ, 0.0));
+      if (dQ + wob <= lap && dQ + wob >= -under) foam = max(foam, lace(p * 1.4, uTime * 1.2) * thin);
+    }
+  }
+  col *= 1.0 - (sPaint > 0.5 ? 0.32 * smoothstep(0.0, 1.0, hullShade) : 0.3 * floor(hullShade * 3.0 + dth) / 3.0);
+  col = mix(col, mix(uLight, uFoam, 0.35), clamp(rim, 0.0, 1.0) * 0.45 * (1.0 - foam));
+
+  // --- rain: delicate expanding micro-rings + pin-prick splashes ---
   if (uRain > 0.01) {
     vec2 rc = floor(p / 1.5);
     vec2 rf = fract(p / 1.5) - 0.5;
@@ -504,17 +707,17 @@ void main() {
     vec2 off = (vec2(sH(rc + 3.1), sH(rc + 9.7)) - 0.5) * 0.55;
     float d = length(rf - off) * 1.5;
     float rad = t * (0.22 + 0.3 * sH(rc + 1.7));
-    float rr = (1.0 - step(max(0.04, uPix * 0.55), abs(d - rad))) * step(t, 0.6) * step(1.0 - uRain * 0.55, rh);
-    float sp = step(d, max(0.05, uPix * 0.6)) * step(t, 0.18) * step(1.0 - uRain * 0.9, sH(rc + 5.5));
-    col = mix(col, uLight * 1.2, rr * (1.0 - t / 0.6) * 0.75);
-    foam = max(foam, sp * 0.8);
+    float rr = (1.0 - smoothstep(0.015, max(0.05, uPix * 0.55), abs(d - rad))) * step(t, 0.6) * step(1.0 - uRain * 0.55, rh);
+    float sp = (1.0 - smoothstep(0.01, max(0.055, uPix * 0.6), d)) * step(t, 0.18) * step(1.0 - uRain * 0.9, sH(rc + 5.5));
+    col = mix(col, uLight * 1.2, rr * (1.0 - t / 0.6) * 0.72);
+    foam = max(foam, sp * 0.72);
   }
 
   // --- bioluminescence (deep zones at night) ---
   if (uGlow > 0.01) {
-    float fn = fbm(p * 0.33 + uDrift * 0.15);
-    float g = step(0.86, sN(p * 0.5 + uTime * 0.2)) * step(0.5, 0.3 + hS * 0.12 + fn * 0.5);
-    float g2 = step(0.93, sN(p * 0.21 - uTime * 0.05));
+    float fn = sPaint > 0.5 ? gNoiseD(wp * 0.30 + uDrift * 0.14).x * 0.5 + 0.5 : fbm(p * 0.33 + uDrift * 0.15);
+    float g = smoothstep(0.76, 0.92, sN(p * 0.5 + uTime * 0.2)) * smoothstep(0.4, 0.7, 0.3 + hS * 0.12 + fn * 0.5);
+    float g2 = smoothstep(0.86, 0.96, sN(p * 0.21 - uTime * 0.05));
     col += vec3(0.1, 0.9, 0.85) * (g * 0.8 + g2 * 0.35) * uGlow;
   }
 
@@ -523,38 +726,98 @@ void main() {
   float cloud = uCloud > 0.001 ? smoothstep(0.42, 0.62, fbm(p * 0.011 + uDrift * 0.012 + 40.0)) * uCloud : 0.0;
   vec3 wpos = vec3(vWorld.x, 0.0, vWorld.z);
   vec3 lamp = uLampN > 0 ? lampLight(wpos, vec3(0.0, 1.0, 0.0), 0.35) * 0.8 : vec3(0.0);
-  float ndl = clamp(normalize(uSunDir).y, 0.0, 1.0);                // one light for the whole sea: the bands stay flat
+  float ndl = clamp(sDir.y, 0.0, 1.0);
   vec3 light = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
   col *= light;
-  col = mix(col, uFoam * max(uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
+
+  // --- True Planar Reflections + Procedural Sky Gradient + Schlick Fresnel (uStyle 6) ---
+  if (sPaint > 0.5) {
+    vec3 R = reflect(-V, Nhi);
+    float rHoriz = clamp(1.0 - max(R.y, 0.0), 0.0, 1.0);
+    // Procedural sky gradient (richer zenith -> luminous horizon -> warm sun/moon glow)
+    vec3 skyZen = uSkyCol * mix(0.72, 0.52, uNight);
+    vec3 skyHor = mix(uSkyCol * 1.12, uSunCol * 0.85 + uSkyCol * 0.45, (1.0 - smoothstep(0.18, 0.62, sDir.y)) * (1.0 - uNight * 0.7));
+    vec3 skyRefl = mix(skyZen, skyHor, pow(rHoriz, 1.6)) * mix(1.0, 0.58, uNight) * (1.0 - cloud * 0.28);
+    float sunHalo = pow(max(dot(R, sDir), 0.0), 10.0) * (1.0 - uCloud * 0.65);
+    skyRefl += mix(uSunCol * 0.52, vec3(0.45, 0.62, 0.95) * 0.32, uNight) * sunHalo;
+
+    vec3 envRefl = skyRefl;
+    float geomMask = 0.0;
+    if (uReflOn > 0.5 && uReflStr > 0.01) {
+      vec4 rClip = uReflMat * vec4(wp.x, 0.0, wp.y, 1.0);
+      vec2 rUv = rClip.xy / max(rClip.w, 1e-5) * 0.5 + 0.5;
+      // World-space wave normal projected directly into reflection UV space (consistent across all zoom levels!)
+      vec2 distUv = (uReflMat * vec4(Nhi.x, 0.0, Nhi.z, 0.0)).xy;
+      float distAmt = mix(2.2, 3.6, open) + clamp(length(simGrad) * 2.8, 0.0, 2.8);
+      vec2 sUv = rUv + distUv * distAmt;
+      float rEdge = smoothstep(0.0, 0.045, min(min(sUv.x, 1.0 - sUv.x), min(sUv.y, 1.0 - sUv.y)));
+      if (rEdge > 0.001) {
+        vec4 rSamp = texture2D(uReflTex, clamp(sUv, vec2(0.002), vec2(0.998)));
+        geomMask = clamp(rSamp.a * rEdge, 0.0, 1.0);
+        // rSamp is premultiplied against clear(0,0,0,0), so silhouettes blend with zero dark halo!
+        vec3 sceneRefl = rSamp.rgb * vec3(0.90, 0.96, 1.02);
+        envRefl = sceneRefl * rEdge + skyRefl * (1.0 - geomMask);
+      }
+    }
+
+    // Schlick Fresnel tuned for 38-deg isometric viewing angle: subtle sky sheen on open sea,
+    // crisp mirror reflection of buildings/boats/windows/lamps in calm harbour & near shores.
+    float ndv = clamp(dot(Nhi, V), 0.0, 1.0);
+    float schlick = 0.02 + 0.98 * pow(1.0 - ndv, 3.6);
+    float skyK = clamp(schlick * mix(0.42, 0.58, open) * (1.0 - uNight * 0.18), 0.04, 0.58);
+    // Boost real geometry reflection clarity in sheltered harbour & night-time lit windows/lamps
+    float geomK = clamp(max(skyK, mix(0.36, 0.62, (1.0 - open) * 0.65 + uNight * 0.45)) * uReflStr, 0.0, 0.78);
+    float reflAmt = mix(skyK, geomK, geomMask) * (1.0 - clamp(foam * 1.15, 0.0, 1.0));
+    col = mix(col, envRefl, reflAmt);
+  }
+
+  // --- foam sits crisply on top of water & reflections (stays luminous cream-white at sunset instead of dull pink) ---
+  vec3 foamSun = sPaint > 0.5 ? mix(uSunCol, vec3(length(uSunCol) * 0.58) * vec3(1.02, 0.99, 0.95), 0.36) : uSunCol;
+  col = mix(col, uFoam * max(uAmbient + foamSun * 0.80 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
   if (spark > 0.0) col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
-  // --- golden sun & silver-blue moon shimmer along 3D wave crests (uStyle 6) ---
+  // --- Crisp dual-lobe GGX sun & moon specular glints on high-res + physics normals (uStyle 6) ---
   if (sPaint > 0.5) {
-    vec3 sDir = normalize(uSunDir);
-    vec3 sHalf = normalize(sDir + V);
-    vec3 sAim = normalize(mix(sHalf, vec3(sDir.x * 0.45, 0.9, sDir.z * 0.45), 0.45));
-    float ndh = max(dot(normalize(mix(N, Nd, 0.55)), sAim), 0.0);
-    // Align shimmer texture with the 3D wave field (pw) rather than flat screen scanlines
-    float crestTex = smoothstep(0.48, 0.78, sN(vec2(pw.x * 0.55 + uTime * 0.35, pw.y * 0.32 - uTime * 0.12)));
-    float spec = smoothstep(0.968, 0.996, ndh) * smoothstep(0.05, 1.15, hS) * (0.45 + 0.55 * crestTex);
-    float lowF = 1.0 - smoothstep(0.26, 0.72, sDir.y);
-    float shim = spec * mix(0.14, 1.05, lowF) * (1.0 - uCloud * 0.7) * (1.0 - foam);
-    vec3 shimCol = mix(uSunCol * 1.4, vec3(0.75, 0.9, 1.25), uNight);
-    col += shimCol * (shim * mix(0.58, 0.42, uNight)) * mix(0.35, 1.0, shadow);
+    vec3 H = normalize(sDir + V);
+    vec3 Hspec = normalize(mix(H, normalize(vec3(sDir.x * 0.55, 0.88, sDir.z * 0.55) + V * 0.28), 0.24));
+    float ndh = max(dot(Nhi, Hspec), 0.0);
+    float rough = mix(0.062, 0.125, storm) + smoothstep(0.06, 0.28, uPix) * 0.048;
+    float a2 = rough * rough;
+    float d1 = ndh * ndh * (a2 - 1.0) + 1.0;
+    float ggxCore = a2 / (3.14159265 * d1 * d1 + 1e-5);
+    float rough2 = rough * 2.6;
+    float a2b = rough2 * rough2;
+    float d2 = ndh * ndh * (a2b - 1.0) + 1.0;
+    float ggxBroad = a2b / (3.14159265 * d2 * d2 + 1e-5);
+
+    float lowF = 1.0 - smoothstep(0.22, 0.74, sDir.y);
+    float specEnergy = (min(ggxCore, 28.0) * 0.036 + min(ggxBroad, 8.0) * 0.042) * mix(0.45, 1.35, lowF);
+    // Boost glints slightly on wave crests and 2D physics ripples
+    float ripBoost = 1.0 + clamp(length(simGrad) * 1.6, 0.0, 1.4);
+    float vis = (1.0 - uCloud * 0.72) * (1.0 - clamp(foam * 1.1, 0.0, 1.0)) * mix(0.28, 1.0, shadow);
+    vec3 specCol = mix(uSunCol * 1.55, vec3(0.76, 0.90, 1.30), uNight);
+    col += specCol * (specEnergy * ripBoost * vis * mix(0.85, 0.55, uNight) * (0.7 + 0.6 * uTune.x));
   }
 
-  // --- lantern reflections: a stack of short bright bars running toward the camera ---
+  // --- lantern shimmer streaks on rippled water (subtle complement to true planar reflections in uStyle 6) ---
   if (uLampN > 0) {
-    vec3 rh = cellSteps(uPix * 2.0, 0.02);
-    vec3 rl = lampRows(r, rh.x);
-    if (rh.z > 0.001) rl = mix(rl, lampRows(r, rh.y), rh.z);
-    col += rl * 0.5 * (1.0 - foam);
+    if (sPaint > 0.5) {
+      // High-res normal-distorted lantern shimmer (replaces chunky horizontal scanline bars)
+      float wob = (Nhi.x - Nhi.z) * 1.9 + gNoiseD(wp * 1.6 + vec2(0.0, uTime * 1.4)).x * 0.35;
+      float ripSpark = smoothstep(-0.15, 0.65, dot(Nhi.xz, vec2(0.7071, 0.7071)) * 3.5 + 0.35);
+      vec3 rl = lampStreak(wpos, 0.26 + uAmp * 0.20, wob) * (0.35 + 0.65 * ripSpark);
+      col += rl * 0.21 * (1.0 - clamp(foam * 1.1, 0.0, 1.0));
+    } else {
+      vec3 rh = cellSteps(uPix * 2.0, 0.02);
+      vec3 rl = lampRows(r, rh.x);
+      if (rh.z > 0.001) rl = mix(rl, lampRows(r, rh.y), rh.z);
+      col += rl * 0.5 * (1.0 - foam);
+    }
   }
 
-  // Encode water reflection mask in alpha (solid geometry writes 1.0; calm harbour/near-quay water writes ~0.18..0.45)
+  // Encode legacy water reflection mask in alpha (unused when planar reflection is active in uStyle 6)
   float reflCalm = clamp((1.0 - open) * 0.9 + smoothstep(14.0, 0.0, dQ) * 0.9 + shallow * 0.45 + hullShade * 0.55, 0.0, 0.95) * (1.0 - clamp(foam * 1.5, 0.0, 1.0));
-  gl_FragColor = vec4(col, 0.84 - reflCalm * 0.66);
+  gl_FragColor = vec4(col, sPaint > 0.5 ? 1.0 : (0.84 - reflCalm * 0.66));
   #include <colorspace_fragment>
 }
 `;
@@ -615,18 +878,18 @@ void main() {
     // in a turn the far end of an arm would sweep across the water faster than she moves: paint only the part
     // near her, and let what was painted before stay where it is and fade
     fade *= 1.0 - smoothstep(0.3, 0.8, abs(uHullC[i].y) * back / max(abs(hb.z), 0.5));
-    float env = step(0.0, back) * step(c, armW) * step(-armW * 2.2, c);
+    float env = smoothstep(-0.2, 0.45, back) * (1.0 - smoothstep(armW * 0.45, armW * 1.15, c)) * smoothstep(-armW * 2.4, -armW * 1.2, c);
     float lam = max(2.6, hb.x * 0.9);
-    float fv = fract((uHullC[i].x - back + side * 1.35) / lam + (sN(p * 0.45) - 0.5) * 0.25);
-    float crest = step(fv, 0.32) * env;
-    float hollow = step(0.32, fv) * step(fv, 0.6) * env;
+    float fv = fract((uHullC[i].x - back + side * 1.35) / lam + (sN(p * 0.45) - 0.5) * 0.28);
+    float crest = (1.0 - smoothstep(0.16, 0.36, fv)) * smoothstep(0.0, 0.06, fv) * env;
+    float hollow = smoothstep(0.28, 0.40, fv) * (1.0 - smoothstep(0.52, 0.66, fv)) * env;
     s.b = max(s.b, crest * fade * sp);
     s.a = max(s.a, hollow * fade * sp * 0.8);
     // near the boat the crests break white; further back only their outer tips still break
     float breakLen = hb.x * (1.2 + 2.8 * sp);
-    float tip = step(-armW * 0.6, c);
-    float brk = crest * step(back, breakLen * mix(0.55, 1.0, tip)) * step(0.25, fade) * step(0.25, sp);
-    s.r = max(s.r, brk * step(fv, 0.08 + 0.16 * (1.0 - back / max(breakLen, 0.01))) * (0.5 + 0.5 * sp));
+    float tip = smoothstep(-armW * 0.9, -armW * 0.2, c);
+    float brk = crest * (1.0 - smoothstep(breakLen * mix(0.45, 0.85, tip), breakLen * mix(0.7, 1.1, tip), back)) * smoothstep(0.20, 0.40, fade) * smoothstep(0.22, 0.42, sp);
+    s.r = max(s.r, brk * (1.0 - smoothstep(0.06, 0.22 + 0.14 * (1.0 - back / max(breakLen, 0.01)), fv)) * (0.45 + 0.55 * sp));
     // churned water just astern of her stern; it stays behind as she runs on
     float sb = back - hb.x * 1.8;
     float wob = (sN(p * 1.4 + uTime * 0.5) - 0.5) * 0.5 * hs;
@@ -634,6 +897,125 @@ void main() {
     s.g = max(s.g, wk);
   }
   gl_FragColor = max(v, s);
+}
+`;
+
+// 2D GPU shallow-water wave-equation simulation (ping-pong HalfFloat heightfield).
+// Channels: r = h(t), g = h(t - dt). Waves propagate at CFL-safe speed, absorb at the box edge,
+// and reflect physically (Neumann zero-flux boundary condition) off quay walls, piers, and shores.
+const SIM_RES = 256, SIM_W = 88;
+const SIM_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uPrev;
+uniform vec2 uShift;
+uniform float uFresh;
+uniform vec4 uMap;        // centre x, z, width (m), one texel in uv
+uniform float uTime;
+uniform float uRain;
+uniform float uInject;    // 1.0 on substep 0 (inject discrete impulses & hull/rain), 0.0 on extra substeps
+uniform vec4 uHull[${NH}];
+uniform vec4 uHullB[${NH}];
+uniform vec4 uQuay[${NQ}];
+uniform vec4 uIsles[${NI}];
+uniform vec4 uRip[${NR}]; // x, z, radius (m), strength
+uniform int uRipN;
+varying vec2 vUv;
+${NOISE_GLSL}
+
+vec2 prevAt(vec2 uv) {
+  return (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec2(0.0) : texture2D(uPrev, uv).rg;
+}
+
+bool isWall(vec2 wp) {
+  for (int i = 0; i < ${NQ}; i++) {
+    vec4 qb = uQuay[i];
+    if (qb.z <= 0.0) continue;
+    vec2 dq = abs(wp - qb.xy) - qb.zw;
+    if (max(dq.x, dq.y) < 0.0) return true;
+  }
+  for (int i = 0; i < ${NI}; i++) {
+    vec4 isl = uIsles[i];
+    if (isl.z <= 0.0) continue;
+    vec2 d = wp - isl.xy;
+    if (dot(d, d) < isl.z * isl.z * 0.85) return true;
+  }
+  return false;
+}
+
+void main() {
+  vec2 p = uMap.xy + (vUv - 0.5) * uMap.z;
+  if (uFresh > 0.5 || isWall(p)) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec2 suv = vUv + uShift;
+  vec2 cur = prevAt(suv);
+  float h = cur.r;
+  float hp = cur.g;
+
+  float e = uMap.w;
+  float em = uMap.z * e;
+  // Neumann boundary condition: mirror height across solid quay walls & shores so waves bounce cleanly
+  float hL = isWall(p - vec2(em, 0.0)) ? h : prevAt(suv - vec2(e, 0.0)).r;
+  float hR = isWall(p + vec2(em, 0.0)) ? h : prevAt(suv + vec2(e, 0.0)).r;
+  float hD = isWall(p - vec2(0.0, em)) ? h : prevAt(suv - vec2(0.0, e)).r;
+  float hU = isWall(p + vec2(0.0, em)) ? h : prevAt(suv + vec2(0.0, e)).r;
+
+  float lap = (hL + hR + hD + hU) - 4.0 * h;
+  // Verlet 2D wave integration (c^2 = 0.19 < 0.25 CFL stability ceiling)
+  float hn = (2.0 * h - hp + 0.19 * lap) * 0.980;
+
+  if (uInject > 0.5) {
+    // Discrete splashes, bobber casts, fish jumps, oars, ducks, harpoons, lightning
+    for (int i = 0; i < ${NR}; i++) {
+      if (i >= uRipN) break;
+      vec4 rp = uRip[i];
+      vec2 d = p - rp.xy;
+      float r2 = max(rp.z * rp.z, 0.12);
+      float d2 = dot(d, d);
+      if (d2 < r2 * 6.5) {
+        hn += rp.w * exp(-d2 / r2);
+      }
+    }
+    // Moving hulls radiate true physical bow waves & stern troughs (stationary hulls stay completely calm!)
+    for (int i = 0; i < ${NH}; i++) {
+      vec4 hb = uHullB[i];
+      if (hb.w <= 0.0) continue;
+      float sp = clamp(abs(hb.z) / 6.0, 0.0, 1.0);
+      if (sp < 0.06) continue;
+      vec4 ha = uHull[i];
+      float sgn = hb.z >= 0.0 ? 1.0 : -1.0;
+      vec2 bow = ha.xy + ha.zw * (hb.x * 0.78 * sgn);
+      vec2 stn = ha.xy - ha.zw * (hb.x * 0.70 * sgn);
+      float rB = max(0.55, hb.y * 0.72);
+      float dB2 = dot(p - bow, p - bow);
+      if (dB2 < rB * rB * 6.0) {
+        hn += 0.34 * sp * hb.w * exp(-dB2 / (rB * rB));
+      }
+      float dS2 = dot(p - stn, p - stn);
+      if (dS2 < rB * rB * 6.0) {
+        hn -= 0.22 * sp * hb.w * exp(-dS2 / (rB * rB));
+      }
+    }
+    // Physical rain droplet impulses
+    if (uRain > 0.05) {
+      vec2 cell = floor(p / 2.8);
+      vec2 fc = fract(p / 2.8) - 0.5;
+      float tick = floor(uTime * 16.0);
+      float rh = sH(cell + tick * 13.7);
+      if (rh > 1.0 - uRain * 0.065) {
+        vec2 off = (vec2(sH(cell + tick * 7.1 + 3.0), sH(cell + tick * 5.3 + 9.0)) - 0.5) * 0.6;
+        float d2 = dot((fc - off) * 2.8, (fc - off) * 2.8);
+        hn -= 0.26 * exp(-d2 / 0.22);
+      }
+    }
+  }
+
+  // Absorbing sponge border so waves never reflect off the simulation box edge
+  float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+  hn *= smoothstep(0.0, 0.085, edge);
+  hn = clamp(hn, -1.6, 1.6);
+  gl_FragColor = vec4(hn, h, 0.0, 1.0);
 }
 `;
 
@@ -683,6 +1065,9 @@ export class Sea {
         uHull: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uHullB: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
         uWake: { value: null }, uWakeC: { value: new THREE.Vector3(0, 0, 1) },
+        uSim: { value: null }, uSimC: { value: new THREE.Vector4(0, 0, SIM_W, 1 / SIM_RES) },
+        uReflTex: { value: null }, uReflMat: { value: new THREE.Matrix4() },
+        uReflStr: { value: 0.8 }, uReflOn: { value: 0 },
         uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
         uCalm: { value: new THREE.Vector4(0, 0, -1, -1) },
         uDeep: { value: new THREE.Color(0x14507a) },
@@ -714,6 +1099,17 @@ export class Sea {
       uHull: this.uniforms.uHull, uHullB: this.uniforms.uHullB,
       uHullC: { value: Array.from({ length: NH }, () => new THREE.Vector4()) },
     };
+    this._simU = {
+      uPrev: { value: null }, uShift: { value: new THREE.Vector2() }, uFresh: { value: 1 },
+      uMap: { value: new THREE.Vector4(0, 0, SIM_W, 1 / SIM_RES) },
+      uTime: { value: 0 }, uRain: this.uniforms.uRain, uInject: { value: 1 },
+      uHull: this.uniforms.uHull, uHullB: this.uniforms.uHullB,
+      uQuay: this.uniforms.uQuay, uIsles: this.uniforms.uIsles,
+      uRip: { value: Array.from({ length: NR }, () => new THREE.Vector4()) },
+      uRipN: { value: 0 },
+    };
+    this._ripQ = [];
+    this._simAcc = 0;
     this.hulls = [];  // {x, z, heading, L, B, speed} — filled by the game each frame
     this.quays = [];  // {x, z, hx, hz}
     this.material = new THREE.ShaderMaterial({
@@ -725,6 +1121,11 @@ export class Sea {
     this.mesh.name = 'sea';
     this.mesh.renderOrder = 2;                // after the hulls' water masks (see buildBoat): no sea inside a boat
     this._refresh();
+  }
+
+  // Queue a physical 2D wave-equation ripple impulse at world (x, z).
+  ripple(x, z, strength = 0.65, radius = 0.85) {
+    if (this._ripQ.length < NR * 4) this._ripQ.push(x, z, radius, strength);
   }
 
   // dir: where the wind blows now; goal: where it is turning to (the waves turn there in one go)
@@ -848,9 +1249,9 @@ export class Sea {
     }
   }
 
-  // The wake map: a square of sea round the view, WAKE_W metres a side, that moving hulls paint their breaking
-  // crests and churned water into each frame. It fades by itself and scrolls with the view, so what a boat
-  // breaks stays in the water where she left it. Call once per drawn frame, before the scene is drawn.
+  // The wake map + 2D GPU wave-equation heightfield simulation:
+  // Both scroll with the view so boat wakes and propagating ripples stay pinned in world space.
+  // Call once per drawn frame, before the scene (and reflection pass) is drawn.
   updateWake(renderer) {
     const res = WAKE_RES, W = WAKE_W, tx = W / res;
     if (!this._wakeRT) {
@@ -859,10 +1260,17 @@ export class Sea {
       this._wakeScene = new THREE.Scene();
       this._wakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       this._wakeMat = new THREE.ShaderMaterial({ uniforms: this._wakeU, vertexShader: WAKE_VERT, fragmentShader: WAKE_FRAG, depthTest: false, depthWrite: false });
-      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._wakeMat);
-      quad.frustumCulled = false;
-      this._wakeScene.add(quad);
+      this._simMat = new THREE.ShaderMaterial({ uniforms: this._simU, vertexShader: WAKE_VERT, fragmentShader: SIM_FRAG, depthTest: false, depthWrite: false });
+      this._wakeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._wakeMat);
+      this._wakeQuad.frustumCulled = false;
+      this._wakeScene.add(this._wakeQuad);
       this._wakeC = null;
+      const mkSim = () => new THREE.WebGLRenderTarget(SIM_RES, SIM_RES, {
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        type: THREE.HalfFloatType, depthBuffer: false,
+      });
+      this._simRT = [mkSim(), mkSim()];
+      this._simC = null;
     }
     const cx = Math.round((this._fx ?? 0) / tx) * tx, cz = Math.round((this._fz ?? 0) / tx) * tx;
     const u = this._wakeU, prev = this._wakeRT[0], next = this._wakeRT[1];
@@ -875,13 +1283,60 @@ export class Sea {
     u.uPrev.value = prev.texture;
     u.uDt.value = dt; u.uTime.value = this.time % 3600;
     const keep = renderer.getRenderTarget();
+    this._wakeQuad.material = this._wakeMat;
     renderer.setRenderTarget(next);
     renderer.render(this._wakeScene, this._wakeCam);
-    renderer.setRenderTarget(keep);
     this._wakeRT = [next, prev];
     this._wakeC = { x: cx, z: cz };
     this.uniforms.uWake.value = next.texture;
     this.uniforms.uWakeC.value.set(cx, cz, W);
+
+    // --- 2D GPU wave-equation physics heightfield (fixed CFL-safe substeps) ---
+    if (this.uniforms.uStyle.value >= 5.5) {
+      const sTx = SIM_W / SIM_RES;
+      const scx = Math.round((this._fx ?? 0) / sTx) * sTx;
+      const scz = Math.round((this._fz ?? 0) / sTx) * sTx;
+      const ssx = this._simC ? (scx - this._simC.x) / SIM_W : 9;
+      const ssz = this._simC ? (scz - this._simC.z) / SIM_W : 9;
+      const fresh = Math.abs(ssx) >= 1 || Math.abs(ssz) >= 1 ? 1 : 0;
+
+      // Upload queued discrete impulses (splashes, bobber casts, fish jumps, oars, ducks...)
+      const su = this._simU;
+      const nRip = Math.min(NR, this._ripQ.length >> 2);
+      su.uRipN.value = nRip;
+      for (let i = 0; i < nRip; i++) {
+        const k = i * 4;
+        su.uRip.value[i].set(this._ripQ[k], this._ripQ[k + 1], this._ripQ[k + 2], this._ripQ[k + 3]);
+      }
+      this._ripQ.length = 0;
+
+      // Fixed substep cadence (~42 Hz) so wave propagation speed is independent of frame rate
+      const subDt = 1 / 42;
+      this._simAcc = Math.min(this._simAcc + dt, subDt * 3.5);
+      let steps = fresh ? 1 : Math.floor(this._simAcc / subDt);
+      if (steps > 0) this._simAcc = Math.max(0, this._simAcc - steps * subDt);
+      // Always step at least once when fresh, shifted, or discrete impulses arrived
+      if (steps === 0 && (fresh || nRip > 0 || ssx !== 0 || ssz !== 0)) steps = 1;
+      steps = Math.min(steps, 3);
+
+      su.uMap.value.set(scx, scz, SIM_W, 1 / SIM_RES);
+      su.uTime.value = this.time % 3600;
+      this._wakeQuad.material = this._simMat;
+      for (let s = 0; s < steps; s++) {
+        const sp = this._simRT[0], sn = this._simRT[1];
+        su.uPrev.value = sp.texture;
+        su.uShift.value.set(s === 0 ? ssx : 0, s === 0 ? ssz : 0);
+        su.uFresh.value = s === 0 ? fresh : 0;
+        su.uInject.value = s === 0 ? 1 : 0;
+        renderer.setRenderTarget(sn);
+        renderer.render(this._wakeScene, this._wakeCam);
+        this._simRT = [sn, sp];
+      }
+      this._simC = { x: scx, z: scz };
+      this.uniforms.uSim.value = this._simRT[0].texture;
+      this.uniforms.uSimC.value.set(scx, scz, SIM_W, 1 / SIM_RES);
+    }
+    renderer.setRenderTarget(keep);
   }
 
   setIsles(list) {

@@ -82,8 +82,9 @@ export class Fx {
     });
     this.foam = new Pool(scene, foamGeo, foamMat, 420);
     this.foam.mesh.renderOrder = 2;
-    const ring = new THREE.RingGeometry(0.42, 0.5, 12); ring.rotateX(-Math.PI / 2);
-    this.rings = new Pool(scene, ring, MAT.foam, 40);
+    const ring = new THREE.RingGeometry(0.455, 0.5, 28); ring.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide });
+    this.rings = new Pool(scene, ring, ringMat, 40);
     this.rings.mesh.renderOrder = 2;
     this.spray = new Pool(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 420, true);
     this.smoke = new Pool(scene, new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }), 120, true);
@@ -132,13 +133,17 @@ export class Fx {
   foamAt(x, z, size = 1, life = 2.2, vx = 0, vz = 0) {
     this.foam.add({ x, z, vx, vz, size, life, rot: rand(TAU) });
   }
-  ringAt(x, z, size = 1.5, life = 1.1) { this.rings.add({ x, z, size, life }); }
+  ringAt(x, z, size = 1.5, life = 1.1, emitSim = true) {
+    this.rings.add({ x, z, size, life });
+    if (emitSim) this.sea?.ripple?.(x, z, clamp(0.42 + size * 0.22, 0.38, 1.15), clamp(0.45 + size * 0.22, 0.48, 1.4));
+  }
   splash(x, y, z, n = 10, power = 3, color = 0xeaf6ff, size = 0.14) {
     for (let i = 0; i < n; i++) {
       const a = rand(TAU), sp = rand(0.3, 1) * power;
       this.spray.add({ x, y, z, vx: Math.cos(a) * sp * 0.6, vy: rand(0.6, 1.3) * power, vz: Math.sin(a) * sp * 0.6, size: size * rand(0.6, 1.4), life: rand(0.5, 1.2), color, grav: 12 });
     }
-    this.ringAt(x, z, 1 + power * 0.5);
+    this.ringAt(x, z, 1 + power * 0.5, 0.9, false);
+    this.sea?.ripple?.(x, z, -clamp(0.55 + power * 0.24, 0.55, 1.55), clamp(0.55 + power * 0.16, 0.55, 1.45));
     for (let i = 0; i < Math.min(6, n / 2); i++) this.foamAt(x + rand(-0.5, 0.5) * power * 0.3, z + rand(-0.5, 0.5) * power * 0.3, rand(0.4, 0.9) * (0.6 + power * 0.15), rand(1, 2));
   }
   // directional spray (bow slamming into a wave)

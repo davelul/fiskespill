@@ -265,6 +265,10 @@ export class Gfx {
     this.viewH = 34;
     this.viewHTarget = 34;
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 700);
+    this.reflCam = new THREE.OrthographicCamera(-10, 10, 10, -10, 1, 700);
+    this._reflClip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.10)];
+    this._reflMat = new THREE.Matrix4();
+    this.rtRefl = null;
     this.target = new THREE.Vector3();
     this.shake = 0;
     this._shakeV = new THREE.Vector3();
@@ -339,7 +343,7 @@ export class Gfx {
       this.sun.shadow.mapSize.set(sm, sm);
       this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
     }
-    for (const t of [this.rt, this.rtOut, ...(this.rtBloom || [])]) if (t) { t.depthTexture?.dispose(); t.dispose(); }
+    for (const t of [this.rt, this.rtOut, this.rtRefl, ...(this.rtBloom || [])]) if (t) { t.depthTexture?.dispose(); t.dispose(); }
     this.rt = new THREE.WebGLRenderTarget(this.w, this.h, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
       type: THREE.HalfFloatType, depthBuffer: true,
@@ -349,6 +353,10 @@ export class Gfx {
     const lin = (w, h, type) => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type, depthBuffer: false });
     this.rtOut = this.directOut ? null : lin(this.w, this.h, THREE.UnsignedByteType);
     const w2 = Math.ceil(this.w / 2), h2 = Math.ceil(this.h / 2), w4 = Math.ceil(this.w / 4), h4 = Math.ceil(this.h / 4);
+    this.rtRefl = new THREE.WebGLRenderTarget(Math.max(2, w2), Math.max(2, h2), {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      type: THREE.HalfFloatType, depthBuffer: true,
+    });
     this.rtBloom = [lin(w2, h2, THREE.HalfFloatType), lin(w2, h2, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType)];
     const u = this.post.uniforms;
     u.tColor.value = this.rt.texture;
@@ -435,6 +443,59 @@ export class Gfx {
     this.renderer.render(this.postScene, this.postCam);
   }
 
+  // True orthographic planar reflection pass across y = 0 into half-res HDR target.
+  // Clears to (0,0,0,0) so reflected geometry carries premultiplied RGB with alpha=1 while sky stays alpha=0.
+  renderReflection(sea, time = 0) {
+    if (!this.rtRefl || !sea) return;
+    const c = this.camera, rc = this.reflCam, r = this.renderer;
+    const pad = 1.08;
+    rc.left = c.left * pad; rc.right = c.right * pad;
+    rc.top = c.top * pad; rc.bottom = c.bottom * pad;
+    rc.near = c.near; rc.far = c.far;
+    rc.updateProjectionMatrix();
+
+    // Mirror camera position & forward direction across y = 0; up=(0,1,0) keeps right-handed front-face winding!
+    rc.position.set(c.position.x, -c.position.y, c.position.z);
+    _v0.set(0, 0, -1).transformDirection(c.matrixWorld);
+    _v1.set(rc.position.x + _v0.x * 100, rc.position.y - _v0.y * 100, rc.position.z + _v0.z * 100);
+    rc.up.set(0, 1, 0);
+    rc.lookAt(_v1);
+    rc.updateMatrixWorld();
+
+    this._reflMat.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+    sea.uniforms.uReflMat.value.copy(this._reflMat);
+    sea.uniforms.uReflTex.value = this.rtRefl.texture;
+    sea.uniforms.uReflOn.value = 1;
+
+    const prevVis = sea.mesh.visible;
+    const prevBg = this.scene.background;
+    const prevClip = r.clippingPlanes;
+    const prevShadowAuto = r.shadowMap.autoUpdate;
+    const prevTexel = WORLD_U.uTexel.value;
+    r.getClearColor(_cTmp);
+    const prevClearAlpha = r.getClearAlpha();
+
+    sea.mesh.visible = false;
+    this.scene.background = null;
+    r.clippingPlanes = this._reflClip;
+    // Reuse the existing shadow map once populated so the reflection pass incurs zero shadow-pass overhead
+    if (this.sun.shadow.map) r.shadowMap.autoUpdate = false;
+    WORLD_U.uTexel.value = this.texel * 2;
+    WORLD_U.uWTime.value = time % 3600;
+    r.setClearColor(0x000000, 0);
+    r.setRenderTarget(this.rtRefl);
+    r.clear(true, true, false);
+    r.render(this.scene, rc);
+
+    r.setRenderTarget(null);
+    r.setClearColor(_cTmp, prevClearAlpha);
+    r.clippingPlanes = prevClip;
+    r.shadowMap.autoUpdate = prevShadowAuto;
+    WORLD_U.uTexel.value = prevTexel;
+    this.scene.background = prevBg;
+    sea.mesh.visible = prevVis;
+  }
+
   render(time) {
     const u = this.post.uniforms, r = this.renderer;
     u.uTime.value = time % 3600;
@@ -490,3 +551,4 @@ export class Gfx {
 }
 
 const _v0 = new THREE.Vector3(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _cTmp = new THREE.Color();

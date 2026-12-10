@@ -569,6 +569,7 @@ class Game {
       this._lights();
       this.gfx.updateCamera();
       sea.updateWake(this.gfx.renderer);
+      if (sea.uniforms.uStyle.value >= 5.5) this.gfx.renderReflection(sea, this.time);
       this.gfx.render(this.time);
     }
 
