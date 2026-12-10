@@ -25,7 +25,7 @@ export class Observe {
     if (L.pod.on) out.push({ animal: 'dolphin', x: L.pod.list[0].x, z: L.pod.list[0].z, reach: 16, still: false, key: L.pod });
     if (L.turtle.on) out.push({ animal: 'turtle', x: L.turtle.x, z: L.turtle.z, reach: 14, still: true, key: L.turtle });
     if (L.seal.on) out.push({ animal: L.seal.kind === 'otter' ? 'otter' : 'seal', x: L.seal.x, z: L.seal.z, reach: 14, still: true, key: L.seal });
-    if (L.levi.on) out.push({ animal: 'shadow', x: L.levi.x, z: L.levi.z, reach: 34, still: false, key: L.levi });
+    if (L.levi.on) out.push({ animal: 'shadow', x: L.levi.x, z: L.levi.z, reach: 34, still: false, key: L.levi.key ?? L.levi });   // a new key each time it passes
     return out;
   }
 
@@ -37,7 +37,7 @@ export class Observe {
     let best = null, bd = 1e9;
     const st = g.quests.step;
     const wantedPlaces = st?.type === 'observe' && st.places ? st.places.filter((p) => !G.s.quest.got[p]) : [];
-    const wantedAnimals = st?.type === 'observe' && st.animals ? st.animals.filter((a) => !G.s.quest.got[a]) : [];
+    const wantedAnimals = st?.type === 'observe' && st.animals ? st.animals.filter((a) => !G.s.quest.got[a]) : st?.type === 'observe' && st.animal && st.n ? [st.animal] : [];
     for (const c of this._candidates(ship)) {
       if (this.seen.has(c.key) || (c.still && !slow)) continue;
       const priority = (c.place && wantedPlaces.includes(c.place)) || wantedAnimals.includes(c.animal);
@@ -66,6 +66,6 @@ export class Observe {
     if (!this.target) return null;
     // a real bar that fills while you lie still (in 2% steps, so the prompt is not rebuilt every frame)
     const a = ANIMAL_BY_ID[this.target.animal], pct = Math.min(100, Math.round(this.k * 50) * 2);
-    return `${ico('book')} Sketching the ${a.name.toLowerCase()}… <span class="sketchbar"><i style="width:${pct}%"></i></span>`;
+    return `${ico('book')} Sketching the ${a.name.toLowerCase().replace(/^the /, '')}… <span class="sketchbar"><i style="width:${pct}%"></i></span>`;
   }
 }

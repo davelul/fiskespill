@@ -19,6 +19,10 @@
 //   cargo    bring `n` loads of `item` (CARGO in state.js) to `npc`; you can hand them over a few at a time
 //   netkg    land `kg` kilos of fish with the net
 //   tow      pass a line to the boat aground at `place`, and tow her to `to`
+//   lifeboats  find each of `boats` (PLACES) adrift and tow it in to the nearest harbour (world/rescue.js)
+//   wrecks   stop over each of `wrecks` (PLACES) and winch up what is there; `cards` says what comes up
+// A `pay` step may `give` cargo; a `deliver` step may want `minRarity` and put them on the `trophy` wall;
+// an `observe` step with `animal` and `n` wants that many separate sightings of it.
 // A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon).
 // A `survey` step may say what you `found` at each mark, and `spawn` a creature when the last is done.
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
@@ -161,7 +165,7 @@ export const SHOPS = {
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
-export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green' };
+export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green', 5: 'Blue Water' };
 
 export const QUESTS = [
   {
@@ -836,6 +840,176 @@ export const QUESTS = [
     ],
     reward: { money: 800 },
     banner: ['CHAPTER FOUR COMPLETE', 'Deep Green', 'A light at the edge of the blue.'],
+  },
+  // ---- Chapter 5: Blue Water ---------------------------------------------------------------------
+  {
+    id: 'q30', ch: 5, title: 'The Long Line', giver: 'meg',
+    offer: [
+      ['meg', 'The trawler works. But the fish that pay are out in the open blue, and you do not catch those with a net. You catch them on a line a mile long.'],
+      ['meg', 'A longliner needs a steam winch to haul that line, and a steam winch needs Hattie. Tell her it is for me. She will grumble, and then she will build it.'],
+      ['meg', 'It is not cheap. Take two thousand with you.'],
+    ],
+    steps: [
+      {
+        type: 'pay', npc: 'hattie', money: 2000, give: { winch: 1 }, text: 'Have Hattie build a steam winch on Ironholm (2,000 coins)',
+        short: [['hattie', 'A steam winch, for Meg? Two thousand, and not a penny of it in fish.']],
+        lines: [
+          ['hattie', 'Two thousand. Come back in a month. No, I lie. I built one last winter, out of boredom. Here.'],
+          ['hattie', 'It takes up half your deck. Mind your toes, and do not let Meg paint it yellow.'],
+        ],
+      },
+      {
+        type: 'cargo', npc: 'meg', item: 'winch', n: 1, text: 'Carry the steam winch home to Meg',
+        short: [['meg', 'No winch? Hattie on Ironholm, two thousand coins and a strong back.']],
+        lines: [
+          ['meg', 'Look at her. Brass, iron and bad temper. She will haul a mile of line, or a wreck off the bottom.'],
+          ['meg', 'The Ironbelly Longliner is yours to buy. And I have rigged a little winch on your own boat too, while you were not looking. You can lift things off the seabed now.'],
+        ],
+      },
+    ],
+    reward: { money: 900, hull: 1, flag: 'winch' }, got: 'The Ironbelly Longliner can be built, and your boat has a winch',
+  },
+  {
+    id: 'q31', ch: 5, side: true, title: 'The Trophy Wall', giver: 'molly',
+    offer: [
+      ['molly', 'Every proper tavern has a wall of fish that nobody can prove were caught. Mine has a hook, a nail and a bare patch.'],
+      ['molly', 'Bring me five different rare fish, the ones people argue about, and I will mount them over the bar.'],
+    ],
+    steps: [
+      {
+        type: 'deliver', npc: 'molly', n: 5, kinds: true, minRarity: 2, trophy: true, text: 'Bring Molly 5 different rare fish (Rare or better) for the trophy wall',
+        short: [['molly', 'Rare ones, love. Blue on the scale or better, and five different kinds.']],
+        lines: [
+          ['molly', 'Look at that. Five fish, five arguments. The wall is finished, and so is the bare patch.'],
+          ['molly', 'You have earned a bigger sea chest, too. I had a spare one. Do not ask where from.'],
+        ],
+      },
+    ],
+    reward: { money: 500 }, got: 'Your fish on the wall of the Rusty Anchor, and room to carry a third relic',
+  },
+  {
+    id: 'q32', ch: 5, title: 'Mayday in the Reach', giver: 'amos',
+    offer: [
+      ['amos', 'The radio has been crackling all night. A cargo ship went down in Storm Reach, out past Ironholm. Her crew got away in two lifeboats.'],
+      ['amos', 'Storm Reach does not let go of anything easily. The boats are drifting somewhere out there in the rain.'],
+      ['amos', 'Find them and tow them in to the nearest harbour, one at a time. Hurry, but do not drown doing it.'],
+    ],
+    steps: [
+      { type: 'lifeboats', boats: ['lifeA', 'lifeB'], text: 'Find the 2 lifeboats adrift in Storm Reach and tow them in', textTowed: 'Tow the lifeboat in to the nearest harbour, slow and steady' },
+      {
+        type: 'talk', npc: 'amos', text: 'Tell Amos the lifeboat crews are safe',
+        lines: [
+          ['amos', 'Eleven sailors, wet through and every one of them alive. I heard it on the radio and I sat down on the floor.'],
+          ['amos', 'One of them came in on the mail boat this morning to find you. Ruth Gale, navigator. She says she owes you her life and would rather pay it off at sea.'],
+        ],
+      },
+    ],
+    reward: { money: 1200, crew: { role: 'navigator', name: 'Ruth Gale' } }, got: 'Ruth Gale, navigator, joins your crew',
+  },
+  {
+    id: 'q33', ch: 5, side: true, title: 'Thunderfish', giver: 'amos',
+    offer: [
+      ['amos', 'When I was young we had a saying: when the sky cracks, the sailfish bite. Nobody believed it. Everybody tried it.'],
+      ['amos', 'The Boltnose Sailfish. It only rises in a thunderstorm, out in Storm Reach. Catch one and you will never fear the weather again. Or you will fear it properly, which is better.'],
+    ],
+    steps: [
+      { type: 'catch', n: 1, fish: 'boltnose_sailfish', where: 'boat', text: 'Catch a Boltnose Sailfish in Storm Reach, in a thunderstorm' },
+      {
+        type: 'talk', npc: 'amos', text: 'Tell Amos about the Boltnose Sailfish',
+        lines: [
+          ['amos', 'A storm-fish. My father would have bought you a drink. I will give you this instead.'],
+          ['amos', 'A storm glass. When the crystals cloud over, the sea is about to turn. Keep it by the wheel.'],
+        ],
+      },
+    ],
+    reward: { money: 700, relic: 'stormglass' }, got: 'Relic: Stormglass',
+  },
+  {
+    id: 'q34', ch: 5, title: 'The Big Shadow', giver: 'wren',
+    offer: [
+      ['wren', 'Sailors coming in from the open blue all say the same thing. A shadow under the boat, longer than the boat, that never comes up.'],
+      ['wren', 'I need two sketches of it, from two different sightings. Not one shadow drawn twice: two times it passed.'],
+      ['wren', 'Go out past the kelp into the open blue, in fair weather. When the water goes dark under you, keep alongside it and draw.'],
+    ],
+    steps: [
+      { type: 'observe', animal: 'shadow', n: 2, text: 'Sketch the big shadow twice in the open blue (keep alongside it)' },
+      {
+        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches of the shadow',
+        lines: [
+          ['wren', 'Two sightings. The same shape, the same length, a long way apart.'],
+          ['wren', 'It is not a whale. It is not anything in my books. And each time, it was heading for land.'],
+          ['wren', 'Whatever the Howl was, I no longer think it was weather.'],
+        ],
+      },
+    ],
+    reward: { money: 1000 }, got: 'Something is moving out there',
+  },
+  {
+    id: 'q35', ch: 5, title: 'Wreck of the Marigold', giver: 'brine',
+    offer: [
+      ['brine', 'The Marigold was this town\'s ship. The biggest trawler on the coast. The night of the Howl she went out to bring the boats in, and never came back.'],
+      ['brine', 'Meg\'s trawler carries her name. I would like the old one to come home too, in pieces if that is all there is.'],
+      ['brine', 'There are wrecks out in the open blue. Use that winch of yours. Find her bell, and her captain\'s log.'],
+    ],
+    steps: [
+      {
+        type: 'wrecks', wrecks: ['wreckA', 'wreckB', 'wreckC'], text: 'Winch up the 3 wrecks in the Open Blue (stop over each, E)',
+        cards: {
+          wreckA: 'The winch groans and a cage of rotten ribs breaks the surface. Not the Marigold: a little herring drifter, and a crate of rusted tins.',
+          wreckB: 'Chain, then weed, then a bronze bell with MARIGOLD cut round its lip. The winch nearly stalls on it.',
+          wreckC: 'A wheelhouse, torn clean off its hull. In the chart drawer, wrapped in oilcloth, a logbook that is still dry inside.',
+        },
+      },
+      {
+        type: 'talk', npc: 'brine', text: 'Bring the bell and the logbook to Mayor Brine',
+        lines: [
+          ['brine', 'Her bell. I would know that note anywhere.'],
+          ['brine', 'The last entry in the log. "Water boiling under us. No wind. Something answered the horn." Then nothing.'],
+          ['brine', 'Something answered the horn. Amos told me the same, and I told him he had been at the lamp oil.'],
+          ['brine', 'The bell goes back up on the harbour office, where it belongs. If anything answers it again, we will hear.'],
+        ],
+      },
+    ],
+    reward: { money: 1500, flag: 'bell' }, got: 'The Marigold\'s bell is home. The Howl was not only weather',
+  },
+  {
+    id: 'q36', ch: 5, title: 'A Proper Port', giver: 'brine',
+    offer: [
+      ['brine', 'Boats from the reef, iron from Ironholm, sailors from the Reach sleeping three to a bed. We are not a fishing village any more. We are a port.'],
+      ['brine', 'A proper port needs a dry dock, so Meg can build ships too big for the slip. Thirty stone, twenty iron, thirty timber and five thousand coins. The town will match it.'],
+    ],
+    steps: [
+      {
+        type: 'cargo', npc: 'brine', item: 'stone', n: 30, text: 'Bring Mayor Brine 30 stone for the dry dock',
+        short: [['brine', 'Stone first. Marlow still has most of a fort.']],
+        part: [['brine', 'Every stone counts. Bring the rest.']],
+        lines: [['brine', 'That is the walls. Now iron for the gates.']],
+      },
+      {
+        type: 'cargo', npc: 'brine', item: 'iron', n: 20, text: 'Bring Mayor Brine 20 iron for the dock gates',
+        short: [['brine', 'Iron for the gates. Hattie on Ironholm.']],
+        part: [['brine', 'Heavy stuff. More, please.']],
+        lines: [['brine', 'Gates. Now timber for the blocks and the shed.']],
+      },
+      {
+        type: 'cargo', npc: 'brine', item: 'timber', n: 30, text: 'Bring Mayor Brine 30 timber for the blocks and the shed',
+        short: [['brine', 'Timber, from Coral Quay.']],
+        part: [['brine', 'Stack it by the office. More.']],
+        lines: [['brine', 'That is every stick we need.']],
+      },
+      {
+        type: 'pay', npc: 'brine', money: 5000, text: 'Bring Mayor Brine 5,000 coins toward the dry dock',
+        short: [['brine', 'Five thousand, and the town matches it. I have checked the ledger twice.']],
+        lines: [['brine', 'Five thousand. Meg! Wake up. You have a dock to build.']],
+        then: { card: 'A month of noise. Coffer dams, pumps, cranes, and Meg asleep on a pile of drawings.' },
+        lines2: [
+          ['meg', 'There. A dry dock. I can build anything now, up to and including the Tempest Seiner. She is already on the blocks.'],
+          ['brine', 'Saltwhistle, a port. Somebody write that down.'],
+        ],
+      },
+    ],
+    reward: { money: 0, stage: 4 }, got: 'A dry dock, and the Tempest Seiner can be built',
+    banner: ['CHAPTER FIVE COMPLETE', 'Blue Water', 'Saltwhistle is a proper port.'],
   },
 ];
 

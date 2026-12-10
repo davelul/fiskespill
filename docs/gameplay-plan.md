@@ -242,8 +242,12 @@ Utsatt til senere milepæler:
 **Milepæl 4 deles i to.** Første del er kapittel 4, «Deep Green» (oppdrag 23–29), bygd 10. desember 2026:
 Ironholm med Hattie Flint (jern, lampeolje, handelsrute og pristavle), revne garn og den første haien,
 harpunen låses opp, tareskoger på kartet, Singing Ling og Tobias's Whistle, det ytre fyret på Marrow Rock,
-verdenskart med tåke (M), og nødrop på radioen etter oppdrag 20. Andre del er kapittel 5 (oppdrag 30–36):
-berging med vinsj, trofévegg, storm, kjempeskyggen og by-trinn 4.
+verdenskart med tåke (M), og nødrop på radioen etter oppdrag 20. Andre del er kapittel 5, «Blue Water» (oppdrag 30–36),
+bygd samme dag: dampvinsj fra Hattie, trofévegg i vertshuset, to livbåter å slepe inn fra Storm Reach,
+Boltnose Sailfish og Stormglass, kjempeskyggen tegnet to ganger, tre vrak med Marigold, og by-trinn 4.
+
+Avvik i kapittel 5: by-trinn 4 er en tørrdokk (portalkran over slippen), ikke lang molo og stor kai, fordi
+moloen ville endret vannet og skummet ved kaia. Navigatøren Ruth Gale blir med gratis som belønning.
 
 Avvik fra tabellen: The One That Sings krever skumring, ikke tåke i tillegg (det ble for sjeldent).
 Harbour Lights tenner et nytt ytre fyr, fordi det store fyret allerede lyser.

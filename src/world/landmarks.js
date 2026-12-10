@@ -23,6 +23,12 @@ export const PLACES = {
   // chapter 4: Hattie's smelter at the edge of the open blue (built by world/ironholm.js), and Amos's outer light
   ironholm: { x: -770, z: 850, name: 'Ironholm', kind: 'port' },
   outerLight: { x: -430, z: 735, name: 'Marrow Rock', kind: 'tower' },
+  // chapter 5: three wrecks in the open blue (quest 35), and where the two lifeboats drift in Storm Reach (quest 32)
+  wreckA: { x: 950, z: -820, name: 'a herring drifter', kind: 'wreck' },
+  wreckB: { x: -1220, z: -480, name: 'the Marigold', kind: 'wreck' },
+  wreckC: { x: 260, z: -1440, name: 'a torn-off wheelhouse', kind: 'wreck' },
+  lifeA: { x: -1360, z: 1290, name: 'the first lifeboat', kind: 'drift' },
+  lifeB: { x: -1560, z: 1020, name: 'the second lifeboat', kind: 'drift' },
 };
 // where Mayor Brine wants soundings taken (quest 15)
 export const SURVEY_SPOTS = {
@@ -159,6 +165,10 @@ export class Landmarks {
         this.tower = t; this.towerProp = { group: new THREE.Group(), x: pl.x, z: pl.z, r: 0, isle: null, ph: 0, light: null };
         this.props.push(this.towerProp);
         pl.r = Math.max(rock.r, 6);
+      } else if (pl.kind === 'wreck') {
+        const def = PROPS.wreck(rnd, ZONES[5]); def.group.rotation.y = rnd() * TAU;
+        pl.prop = put(def, pl.x, pl.z, { place: id });
+        pl.r = Math.max(def.r ?? 6, 6);
       } else if (pl.kind === 'rocks') {
         for (const [dx, dz] of [[0, 0], [5, -3], [-4, 4], [2, 6]]) { const def = PROPS.rock(rnd, zone2); def.group.rotation.y = rnd() * TAU; put(def, pl.x + dx, pl.z + dz, { place: id }); }
         pl.r = 10;

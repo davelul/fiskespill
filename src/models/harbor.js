@@ -1403,6 +1403,36 @@ function warehouseRow(b, ctx) {
   b.pop();
 }
 
+// Town stage 4: the slipway becomes a dry dock (A Proper Port, quest 36). A steel gantry straddles the top of the
+// slip with a travelling hoist, keel blocks and a stack of plate. Land only: nothing here touches the water.
+const DRY = { x0: 44.6, x1: 55.4, z: 9.0, top: QY + 8.6 };
+function dryDock(b, ctx) {
+  const { x0, x1, z, top } = DRY, yel = 0xe0a83a, xc = (x0 + x1) / 2;
+  b.surf(SURF.METAL);
+  for (const x of [x0, x1]) {
+    b.with(SURF.STONE, () => b.box(x, QY - 0.1, z, 1.3, 0.5, 3.2, C.stoneA, { noBottom: true, topColor: C.cap }));
+    for (const dz of [-1.1, 1.1]) b.beam([x, QY + 0.4, z + dz], [x, top, z + dz * 0.35], 0.16, yel, 4);
+    for (let k = 1; k < 5; k++) { const y = QY + 0.4 + (top - QY - 0.4) * k / 5, w = 1.1 - 0.75 * k / 5; b.beam([x, y, z - w], [x, y + 1.2, z + w], 0.05, yel, 3); }
+    b.box(x, top - 0.1, z, 0.9, 0.4, 1.4, yel);
+  }
+  // the girder: two plate beams and a walkway
+  for (const dz of [-0.45, 0.45]) b.box(xc, top, z + dz, x1 - x0 + 1.0, 0.9, 0.12, yel);
+  b.box(xc, top + 0.9, z, x1 - x0 + 1.0, 0.08, 1.1, 0x5a5e62);
+  for (let x = x0; x <= x1 + 0.01; x += 0.9) for (const dz of [-0.55, 0.55]) b.box(x, top + 0.98, z + dz, 0.05, 0.7, 0.05, C.iron);
+  for (const dz of [-0.55, 0.55]) b.box(xc, top + 1.62, z + dz, x1 - x0 + 0.1, 0.06, 0.06, C.iron);
+  // the travelling hoist and its hook, over the head of the slip
+  const hx = xc - 0.6;
+  b.box(hx, top - 0.55, z, 1.6, 0.55, 1.5, 0x34506b);
+  for (const dx of [-0.25, 0.25]) b.beam([hx + dx, top - 0.55, z], [hx + dx, QY + 3.4, z + 0.1], 0.025, C.iron, 3);
+  b.box(hx, QY + 3.0, z + 0.1, 0.7, 0.45, 0.45, 0xd8402e);
+  b.beam([hx, QY + 3.0, z + 0.1], [hx, QY + 2.6, z + 0.25], 0.06, C.iron, 4);
+  b.surf(0);
+  // keel blocks and a stack of plate waiting for the next hull
+  for (let i = 0; i < 3; i++) b.with(SURF.WOOD, () => b.box(44.0, QY + i * 0.3, 11.4 + (i % 2) * 0.1, 1.2, 0.28, 1.6, i % 2 ? C.woodB : C.dark), 0.6);
+  for (let i = 0; i < 5; i++) b.with(SURF.METAL, () => b.box(56.6, QY + i * 0.12, 6.8 + (i % 2) * 0.06, 2.2, 0.1, 1.4, shade(0x6a6e74, 0.9 + (i % 3) * 0.05)), 0.7);
+  shopSign(b, ctx, 'SALTWHISTLE DRY DOCK', xc, top + 0.45, z + 0.52, 7.6, 0.66, { bg: 0x2f5f6a });
+}
+
 // ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
@@ -1525,6 +1555,14 @@ export function buildHarbor() {
   const stage3 = b3.build(); stage3.visible = false; town.add(stage3);
   if (typeof document !== 'undefined') for (const sg of ctx3.signs) stage3.add(signMesh(sg));
   const rowColliders = [{ x: 61, z: -1, r: 5.2 }, { x: 67, z: -1, r: 5.2 }, { x: 61.5, z: 7.5, r: 6.2 }, { x: 67.5, z: 7, r: 6.2 }, { x: 66, z: 11.5, r: 3.4 }, { x: 69.5, z: 11.5, r: 3.4 }];
+  // town stage 4: the dry dock gantry over the slip
+  const ctx4 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] }, b4 = new Builder();
+  dryDock(b4, ctx4);
+  const stage4 = b4.build(); stage4.visible = false; town.add(stage4);
+  if (typeof document !== 'undefined') for (const sg of ctx4.signs) stage4.add(signMesh(sg));
+  const dryColliders = [{ x: DRY.x0, z: DRY.z, r: 1.2 }, { x: DRY.x1, z: DRY.z, r: 1.2 }, { x: 44.0, z: 11.4, r: 1.0 }, { x: 56.6, z: 6.8, r: 1.3 }];
+  const dryLights = [DRY.x0, DRY.x1].map((x) => ({ x, y: +(DRY.top + 0.5).toFixed(2), z: DRY.z + 0.7, color: 0xffd9a0, range: 12, power: 0.9 }));
+  let dryOn = false;
   const rowLights = ctx3.lamps.map((p, i) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1, st: 3 }));
   let townRev = 0;
   let tris = 0;
@@ -1884,7 +1922,12 @@ export function buildHarbor() {
       ROW.on = stage3.visible = n >= 3; townRev++;
       for (const c of rowColliders) { const i = colliders.indexOf(c); if (ROW.on && i < 0) colliders.push(c); else if (!ROW.on && i >= 0) colliders.splice(i, 1); }
     }
+    if (dryOn !== n >= 4) {
+      dryOn = stage4.visible = n >= 4; townRev++;
+      for (const c of dryColliders) { const i = colliders.indexOf(c); if (dryOn && i < 0) colliders.push(c); else if (!dryOn && i >= 0) colliders.splice(i, 1); }
+    }
     if (ROW.on) for (const l of rowLights) lights.push(l);
+    if (dryOn) for (const l of dryLights) lights.push(l);
     lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });
     for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
     for (const p of people) p.ch.group.visible = p.st <= n;

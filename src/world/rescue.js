@@ -4,6 +4,8 @@
 // At most one call a day; a call you leave alone is over by the same hour next day (her skipper got the engine
 // going). The call is kept in the save (G.s.rescue), but a tow in progress is not: after a reload she waits
 // where the line parted.
+// The same tow carries the lifeboats of Mayday in the Reach (quest 32, step type 'lifeboats'): while that step
+// runs there are no calls, and the boat to find is the first of the step's `boats` not yet brought in.
 
 import * as THREE from 'three';
 import { buildBoat } from '../models/boat.js';
@@ -29,6 +31,7 @@ const SKIPPERS = [
   { name: 'Ezra', outfit: { coat: 0xd9402e, pants: 0x2a2a2e, skin: 0xf0c8a0, hat: 'cap', hatCol: 0x22323f, boots: 0x4a3a2a } },
   { name: 'Gwen', outfit: { coat: 0x5a8f4a, pants: 0x6e5a40, skin: 0xd9a070, hat: 'none', hair: 0xb5532a, boots: 0x4a3a2a } },
 ];
+const LIFEBOAT = { hull: 0xe8702a, bottom: 0xe8702a, stripe: 0xf4efe2, deck: 0xd9d2c0, cabin: 0xe8702a, roof: 0xf4efe2, trim: 0x2a2a2e };
 const fee = (zone) => Math.round(60 + ZONES[zone].value * 5);
 const clock = (s) => s.day * 24 + s.time;
 
@@ -47,6 +50,7 @@ export class Rescue {
     this.col = { group: new THREE.Group(), x: 0, z: 0, r: 0, isle: null, ph: 0, soft: true };
     game.landmarks.props.push(this.col);
     this.saved = null;     // a boat you brought in, still lying where you left her until you sail off
+    this.qpos = {};        // where a lifeboat was left when its tow line parted (not saved)
   }
 
   // May the radio ring at all? Dory has a radio from Stuck Fast on.
@@ -60,10 +64,25 @@ export class Rescue {
     return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
   }
 
+  // The boat that needs a tow right now: a lifeboat the story wants, or a radio call. Null if none.
+  _cur() {
+    const st = this.g.quests?.step;
+    if (st?.type === 'lifeboats') {
+      const k = st.boats.findIndex((b) => !G.s.quest.got[b]);
+      if (k < 0) return null;
+      const id = st.boats[k], p = this.qpos[id] ?? PLACES[id];
+      return { quest: true, id, x: p.x, z: p.z, h: p.h ?? 0.8, seed: 900001 + k, zone: zoneInfo(p.x, p.z).zone.id };
+    }
+    return G.s.rescue;
+  }
+  get _questTow() { return this.g.quests?.step?.type === 'lifeboats'; }
+
   // The places the call wants you at, for the quest marks and the minimap (quests.seaSpots adds them).
   spots(out) {
-    const r = G.s.rescue;
+    const r = this._cur();
     if (!r || this.g.mode !== 'sea') return;
+    // the last lifeboat is still lying in harbour: point at where the next one drifts, she is built once you sail off
+    if (this.saved) { if (r.quest) out.push({ x: r.x, z: r.z, r: 30, label: 'A lifeboat adrift', act: () => {} }); return; }
     if (this.towing) { const hv = this._havens(this.tb.x, this.tb.z)[0]; out.push({ x: hv.x, z: hv.z, r: hv.r, auto: true, label: '', act: () => this._arrive(hv) }); }
     else out.push({ x: this.tb.x, z: this.tb.z, r: 15, label: 'Pass her a tow line', act: () => this._start() });
   }
@@ -89,10 +108,11 @@ export class Rescue {
   }
 
   _build() {
-    const r = G.s.rescue;
+    const r = this._cur();
     if (!r || this.seed === r.seed) return;
     this._dispose();
-    const def = { ...SHIP_BY_ID.skiff, col: HULLS[r.seed % HULLS.length] };
+    const def = { ...SHIP_BY_ID.skiff, col: r.quest ? LIFEBOAT : HULLS[r.seed % HULLS.length] };
+    this.cur = r;
     this.def = def;
     this.boat = buildBoat(def, { engine: 1, lights: 1 });
     this.boatG = new THREE.Group(); this.boatG.rotation.order = 'YXZ'; this.boatG.add(this.boat.group);
@@ -115,7 +135,7 @@ export class Rescue {
   }
 
   _start() {
-    if (!G.s.rescue || this.towing) return;
+    if (!this._cur() || this.towing) return;
     this.towing = true; this.g.ship.towing = true; this.saved = null;
     audio.play('equip'); audio.play('creak', { delay: 0.3, volume: 0.5 });
     const hv = this._havens(this.tb.x, this.tb.z)[0];
@@ -123,16 +143,26 @@ export class Rescue {
     this.g.quests.rev++;
   }
   _drop(why) {
-    const r = G.s.rescue;
+    const r = this._cur();
     this.towing = false; this.g.ship.towing = false; this.rope.visible = false;
-    if (r) { r.x = this.tb.x; r.z = this.tb.z; r.h = this.tb.h; G.dirty = true; }
+    if (r?.quest) this.qpos[r.id] = { x: this.tb.x, z: this.tb.z, h: this.tb.h };
+    else if (r) { r.x = this.tb.x; r.z = this.tb.z; r.h = this.tb.h; G.dirty = true; }
     if (why) this.g.hud.toast(`${ico('warn')} ${why}`, 5);
     this.g.quests.rev++;
   }
   _arrive(hv) {
-    const s = G.s, r = s.rescue;
+    const s = G.s, r = this._cur();
     if (!r || !this.towing) return;
     this.towing = false; this.g.ship.towing = false; this.rope.visible = false;
+    if (r.quest) {   // a lifeboat from the Reach
+      s.quest.got[r.id] = true; G.dirty = true; this.saved = true; this.seed = -2;
+      audio.play('dock'); audio.play('bell', { delay: 0.4, volume: 0.4 });
+      const st = this.g.quests.step, n = st.boats.filter((b) => s.quest.got[b]).length;
+      this.g.hud.toast(`${ico('check')} Lifeboat brought in to ${hv.name}: <b>${n} of ${st.boats.length}</b>`, 5);
+      this.g.quests.rev++;
+      if (n >= st.boats.length) this.g.quests._advance(); else saveGame();
+      return;
+    }
     const pay = fee(r.zone);
     s.money += pay; s.stats.earned += pay; s.rescue = null; G.dirty = true;
     this.saved = true;
@@ -150,10 +180,11 @@ export class Rescue {
       s.rescue = null; G.dirty = true;
       if (atSea) g.hud.toast(`${ico('chat')} <b>Dory on the radio:</b> "Never mind that tow. She got her engine going again."`, 5);
     }
-    if (!s.rescue && !this.saved && this.boatG) this._dispose();
-    if (s.rescue && !this.boatG) this._build();
-    // now and then, the radio
-    if (atSea && this.on && !s.rescue && !this.saved && s.rescueDay !== s.day && !ship.towing && !g.coop?.active && Math.hypot(ship.x, ship.z) > 150) {
+    const cur = this._cur();
+    if (!cur && !this.saved && this.boatG) this._dispose();
+    if (cur && !this.saved && (!this.boatG || this.seed !== cur.seed)) this._build();
+    // now and then, the radio (not while the story has you hunting for lifeboats)
+    if (atSea && this.on && !this._questTow && !s.rescue && !this.saved && s.rescueDay !== s.day && !ship.towing && !g.coop?.active && Math.hypot(ship.x, ship.z) > 150) {
       this.checkT -= dt;
       if (this.checkT <= 0) { this.checkT = rand(40, 70); if (Math.random() < 0.18) this._call(); }
     }

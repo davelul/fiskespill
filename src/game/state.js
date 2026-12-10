@@ -49,6 +49,7 @@ export function newState() {
     tpos: null,      // where you stood ashore {x,z}
     boatPos: null,   // where your boat was moored ashore {x,z,h}
     chart: '',       // the world map: which 100 m squares of sea you have seen (ui/worldmap.js)
+    trophies: [],    // rare fish mounted on the wall of the Rusty Anchor (quest 31), by species id
     rescue: null,    // a boat calling for a tow (world/rescue.js): { x, z, h, zone, seed, until, to }
   };
 }
@@ -109,7 +110,7 @@ export function boatStats(s = G.s) {
     hpMax: Math.round(ship.hp * (t('armor').hp ?? 1)),
     guard: t('armor').guard ?? 0,
     wave: ship.wave * (t('keel').wave ?? 1),
-    waveDmgMult: 1 - crewLevel('navigator') * 0.07 * cb,
+    waveDmgMult: (1 - crewLevel('navigator') * 0.07 * cb) * carried(s).reduce((m, r) => m * (r.waveDmg ?? 1), 1),
     speed: ship.speed * t('engine').speed * (1 + crewLevel('engineer') * 0.04 * cb) * carried(s).reduce((m, r) => m * (r.speed ?? 1), 1),
     accel: ship.accel * (0.8 + t('engine').speed * 0.3),
     turn: ship.turn,
@@ -206,6 +207,8 @@ export const CARGO = {
   iron: { name: 'Iron', one: 'iron', icon: 'ingot', price: 42, port: 'iron' },
   oil: { name: 'Lamp oil', one: 'barrel of oil', icon: 'barrel', price: 30, port: 'iron' },
   saltfish: { name: 'Salt fish', one: 'barrel of salt fish', icon: 'barrel', price: 0 },
+  // chapter 5: the steam winch Hattie builds for Meg's longliner (quest 30)
+  winch: { name: 'Steam winch', one: 'steam winch', icon: 'gear', price: 0 },
 };
 export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n) => a + n, 0);
 // Fish caught from the shore go in the basket you carry (h.bk). It is small and has nothing to do

@@ -451,6 +451,17 @@ export class Panels {
       }, 'small red')));
       body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(r.icon)), mid, right));
     }
+    // the trophy wall (quest 31): every rare fish you mounted, with the best you ever landed of her
+    const tw = s.trophies ?? [];
+    if (tw.length) {
+      body.append(h('div', { class: 'sec' }, `THE TROPHY WALL ${tw.length}`));
+      for (const id of tw) {
+        const sp = FISH_BY_ID[id], j = s.journal[id];
+        if (!sp) continue;
+        body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, loadFishThumb(h('img', { class: 'px' }), id)),
+          h('div', { class: 'mid' }, h('div', { class: 't ' + rarClass(sp.rarity) }, sp.name), h('div', { class: 'd' }, `Mounted over the bar. Your best: ${j ? fmtWeight(j.maxKg) : 'unknown'}.`))));
+      }
+    }
     body.append(h('div', { class: 'sec' }, 'A BED AND A PINT'));
     const hour = s.time;
     body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('bed')),

@@ -200,6 +200,7 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 .actions { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
 .fishrow { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 16px; }
 .fishrow img { width: 66px; height: 44px; }
+.item .ico img.px { width: 100%; height: 100%; }
 .fishrow .n { flex: 1; } .fishrow .w { color: var(--dim); width: 80px; text-align: right; font-variant-numeric: tabular-nums; } .fishrow .v { width: 92px; text-align: right; }
 .fishrow.log { padding: 7px 8px; font-size: 15px; } .fishrow.log .n { color: var(--dim); }
 .hot { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; color: var(--warn); font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; }

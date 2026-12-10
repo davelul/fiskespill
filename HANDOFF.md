@@ -197,9 +197,22 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
 - **Calls for a tow** (`src/world/rescue.js`): after quest 20, at most once a day at sea, Dory radios about a
   boat with a dead engine 170–260 m away. E passes a line; towing her into the nearest known harbour pays
   60 + 5 × the zone's value. An unanswered call ends after a day. Not in co-op.
-- Not done: host-driven story in co-op (each player still has their own story), and chapter 5.
-- Tests: the chapter 4 flow test lived in the thread (`/tmp/m4/flow.js`, not kept); it uses `tools/m2kit.js`
-  and walks quests 23–29 in order.
+- **Quests 30–36 (chapter 5, "Blue Water"):** The Long Line (Hattie builds a steam winch for 2,000 with
+  `pay` + `give`, carried home as cargo `winch`; sets `flags.winch`, opens the Ironbelly Longliner), The Trophy
+  Wall (side: 5 different Rare-or-better fish to Molly, `deliver` with `minRarity` + `trophy`; they go in
+  `G.s.trophies` and show in the tavern; one more relic slot), Mayday in the Reach (step type `lifeboats`: two
+  orange lifeboats in Storm Reach, `PLACES.lifeA/lifeB`, towed in by `rescue.js` like a radio call; reward crew
+  `navigator` Ruth Gale for free), Thunderfish (side: Boltnose Sailfish; relic Stormglass, -10% wave damage),
+  The Big Shadow (`observe` with `animal` + `n`: two separate passes of the shadow in zone 5+; it comes every
+  ~15 s while the quest wants it), Wreck of the Marigold (step type `wrecks`: stop over three fixed wrecks,
+  `PLACES.wreckA/B/C`, and press E; a card each), A Proper Port (30 stone, 20 iron, 30 timber, 5,000 coins;
+  town stage 4 and the Tempest Seiner).
+- **Town stage 4** is the dry dock: a steel gantry over the top of the slip with a hoist, keel blocks, plate
+  and a "SALTWHISTLE DRY DOCK" sign (`dryDock()` in `harbor.js`, shown by `setStage(n >= 4)`). It is land only.
+  The long breakwater from the plan was left out because it would change the water and quay foam.
+- Not done: host-driven story in co-op (each player still has their own story).
+- Tests: the chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
+  they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–4.
 
 ## 5. What comes next
 
@@ -220,9 +233,7 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
    The full table is in `docs/gameplay-plan.md`, section 4, chapter 2.
 3. **Later milestones:**
    - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
-   - **Milestone 4:** part 1 (chapter 4, quests 23–29) built, see section 4. Part 2 is chapter 5
-     (quests 30–36): the steam winch and salvage from wrecks, the trophy wall, the storm quests, the big
-     shadow, and town stage 4.
+   - **Milestone 4:** built (chapters 4 and 5, quests 23–36), see section 4.
    - **Milestone 5:** Frostfang Station, ice-breaking, the lightship, the final fight, town stage 5.
    - **After quest 50:** the maelstrom and an underwater map.
 4. **Owner decisions already made (plan section 9):**

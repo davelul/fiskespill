@@ -810,8 +810,11 @@ export class Life {
     const V = this.levi, ship = c.ship, z = c.zone.id;
     if (!V.on) {
       V.cd -= dt;
+      const st = this.g.quests?.step;
+      if (st?.type === 'observe' && st.animal === 'shadow' && z >= 5) V.cd = Math.min(V.cd, 14);   // Dr. Wren is waiting for it
       if (V.cd > 0) return;
       if (!(c.sea && z >= 5 && !c.storm)) { V.cd = 15; return; }
+      V.key = {};
       V.glow = !!c.zone.glow || c.night > 0.6; V.m.material = V.glow ? V.glowMat : V.darkMat;
       V.len = z >= 8 ? rand(26, 36) : rand(13, 19);
       const a = rand(TAU), off = rand(-5, 5);

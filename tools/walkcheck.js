@@ -80,7 +80,7 @@ function check(stage) {
     for (let i = 0; i < 400 && (g.dialogue.open || g.quests.busy); i++) { await new Promise((r) => setTimeout(r, 0)); if (g.dialogue.open) g.pressed.push('Space'); g.tick(1 / 30, false); }
   });
   let bad = 0; const seenLine = new Set();
-  for (const stage of [0, 1, 2, 3]) {
+  for (const stage of [0, 1, 2, 3, 4]) {
     for (const p of await page.evaluate(check, stage)) {
       if (p.verdict !== 'ok') bad++;
       const line = `${p.verdict.padEnd(4)} ${p.name.padEnd(38)} ${p.x.toFixed(1).padStart(6)},${p.z.toFixed(1).padStart(5)}  straight ${p.straight.toFixed(0).padStart(3)} m  walk ${p.walk == null ? '  -' : p.walk.toFixed(0).padStart(3)} m`;
