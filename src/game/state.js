@@ -55,7 +55,11 @@ export function newState() {
   };
 }
 
-export const G = { s: newState(), dirty: false };
+// G.own: while you crew for a host in co-op, the story is theirs (net/coop.js puts their STORY_KEYS into G.s);
+// your own story waits here, and it is what gets saved.
+export const G = { s: newState(), dirty: false, own: null };
+// The parts of a save that are the story and the town, as opposed to your boat, purse and gear.
+export const STORY_KEYS = ['done', 'quest', 'flags', 'stage', 'open', 'buoys', 'lamps', 'lane', 'hull', 'trophies'];
 
 export function loadGame() {
   try {
@@ -75,12 +79,12 @@ export function loadGame() {
   }
 }
 export function saveGame() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.s)); } catch (e) { /* storage full or blocked */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.own ? { ...G.s, ...G.own } : G.s)); } catch (e) { /* storage full or blocked */ }
 }
 export function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
 export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* */ } G.s = newState(); }
 export function exportSave() {
-  const bytes = new TextEncoder().encode(JSON.stringify(G.s));
+  const bytes = new TextEncoder().encode(JSON.stringify(G.own ? { ...G.s, ...G.own } : G.s));
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);

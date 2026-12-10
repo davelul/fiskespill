@@ -231,7 +231,7 @@ er nullstilt) og oppdrag 1–7.
 
 Utsatt til senere milepæler:
 
-- Oppdragene følger hver spillers egen lagring. At historien styres av verten kommer med «sammen på én båt» i milepæl 3.
+- Historien og byen styres av verten i co-op. Gjesten ser vertens oppdrag og får halvparten av pengebelønningen; egen lagring ligger urørt til man forlater mannskapet.
 - Venner til fots vises ikke for hverandre ennå, bare skipene.
 - Kurven rommer like mye som lasterommet. Flere turer, kjerre og kran kommer med større skip.
 - By-trinnene endrer foreløpig lykter, folk og skilt på dørene, ikke selve husene.

@@ -8,6 +8,10 @@
 // One player hosts and owns the clock and the weather; everyone simulates
 // their own boat and simply tells the others where it is ("ghosts").
 //
+// The story belongs to the host: a crew sees the host's quests, town and ports while aboard, and cannot move
+// them on; each finished quest pays the crew half its coin. Your own story is kept aside (G.own) and saved,
+// and comes back when you leave.
+//
 // Sharing a boat: come alongside a friend who is lying still and E climbs aboard. Your own boat is left
 // behind (hidden), you walk their deck and fish off it with your own gear, into your own hold, while they
 // steer. E takes you back to your own boat, alongside wherever you are by then.
@@ -20,16 +24,17 @@ import { buildCharacter, OUTFITS } from '../models/character.js';
 import { buildFish, buildFishShadow, animateFish } from '../models/fishmodel.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { FISH_BY_ID } from '../data/fish.js';
+import { QUEST_BY_ID } from '../data/story.js';
 import { RARITY } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { WATER } from '../render/water.js';
-import { G } from '../game/state.js';
+import { G, STORY_KEYS, saveGame, newState } from '../game/state.js';
 import { bus } from '../game/bus.js';
 import { audio } from '../audio/audio.js';
 import { h, rarClass } from '../ui/hud.js';
 import { ico } from '../ui/icons.js';
-import { clamp, lerp, damp, angDiff, rand } from '../util.js';
+import { clamp, lerp, damp, angDiff, rand, fmtMoney } from '../util.js';
 
 const PROTO = 1;
 export const MAX_CREW = 4;
@@ -248,6 +253,8 @@ export class Coop {
     bus.on('catch', (c) => this._onCatch(c));
     bus.on('crewCatch', (c) => this._onCatch(c));
     bus.on('monster', (c) => { if (this.active) this._event({ k: 'mon', sp: c.sp.id }); });
+    bus.on('questDone', (q) => { if (this.active && this.isHost) this._event({ k: 'quest', id: q.id, money: q.reward?.money ?? 0 }); });
+    this.storyKey = ''; this.storyT = 0;
   }
 
   mount(root) { root.append(this.tags, this.layer); }
@@ -300,7 +307,8 @@ export class Coop {
     if (!this.active) return;
     if (this.aboard != null) this.leaveBoat(null);
     try { this.t?.close(); } catch { /* */ }
-    this.t = null; this.active = false; this.isHost = false; this.code = '';
+    this._unfollow();
+    this.t = null; this.active = false; this.isHost = false; this.code = ''; this.storyKey = '';
     for (const p of this.players.values()) p.ghost.dispose();
     this.players.clear();
     for (const m of this.mons.values()) this._dropMon(m);
@@ -326,6 +334,7 @@ export class Coop {
     ghost.setName(name); ghost.setInfo(info);
     const p = { id, name, ghost, slot, last: performance.now() };
     this.players.set(id, p);
+    this.storyKey = '';                       // a new crew member needs the story
     this.g.hud.toast(`${ico('crew')} <b style="color:${css(ghost.color)}">${esc(name)}</b> joined the crew`, 5);
     this.onChange?.();
     return p;
@@ -391,6 +400,7 @@ export class Coop {
       if (m.t === 'in') { this._addPlayer(m.p.id, String(m.p.name).slice(0, 16), m.p.info || {}).info = m.p.info; return; }
       if (m.t === 'out') { this._removePlayer(m.id); return; }
       if (m.t === 'env') { this._applyEnv(m); return; }
+      if (m.t === 'story') { this._follow(m.st); return; }
     }
     const p = this.players.get(m.i);
     if (!p) return;
@@ -414,6 +424,14 @@ export class Coop {
       if (d < 90 && p.ghost.group.visible) { p.ghost.group.localToWorld(_v.set(0, 3, 0)); const s = g.gfx.worldToScreen(_v); g.hud.floater(sp.name, s.x, s.y, RARITY[sp.rarity]?.color ?? '#fff'); }
     } else if (e.k === 'sunk') g.hud.toast(`${ico('warn')} ${nm} was wrecked and towed home`, 6);
     else if (e.k === 'mon') { const sp = FISH_BY_ID[e.sp]; if (sp) g.hud.toast(`${ico('warn')} Something is hunting ${nm}: <b class="${rarClass(sp.rarity)}">${esc(sp.name)}</b>`, 5); }
+    else if (e.k === 'quest' && p.id === 0 && !this.isHost) { // the host finished a quest: the crew's share
+      const q = QUEST_BY_ID[e.id], share = Math.round((+e.money || 0) / 2);
+      if (!q) return;
+      if (share > 0) { G.s.money += share; G.s.stats.earned += share; G.dirty = true; saveGame(); }
+      audio.play('levelup');
+      g.hud.toast(`${ico('check')} ${nm} finished <b>${esc(q.title)}</b>${share > 0 ? `<br>Your share: <span class="money">${fmtMoney(share)}</span>` : ''}`, 6);
+      if (q.banner) g.hud.showBanner(q.banner[0], q.banner[1], q.banner[2], 6);
+    }
     else if (e.k === 'pk') { // a rogue breaker someone else spotted
       if (Math.hypot(e.x - g.ship.x, e.z - g.ship.z) < 500) g.sea.spawnPacket(e.x, e.z, e.d, e.a, e.w, e.hl, e.sp, e.life);
     } else if (e.k === 'rest') g.hud.toast(`${ico('moon')} ${e.by ? (e.by === this.name ? '<b>You</b>' : `<b>${esc(e.by)}</b>`) : nm} slept at the tavern — it is now ${String(Math.floor(e.hour)).padStart(2, '0')}:${e.hour % 1 ? '30' : '00'}`, 5);
@@ -427,6 +445,28 @@ export class Coop {
   // Tell the crew about a rogue wave this client just spawned.
   packet(x, z, d, a, w, hl, sp, life) { if (this.active) this._event({ k: 'pk', x: r2(x), z: r2(z), d: r3(d), a: r2(a), w, hl, sp, life }); }
   sunk() { if (this.active) this._event({ k: 'sunk' }); }
+
+  // ------------------------------------------------------------- the story
+  _story() { const o = {}; for (const k of STORY_KEYS) o[k] = G.s[k]; return o; }
+  // Crew: take on the host's story, keeping your own aside the first time.
+  _follow(st) {
+    if (!st || typeof st !== 'object') return;
+    const g = this.g, first = !G.own, base = newState();
+    if (first) { G.own = {}; for (const k of STORY_KEYS) G.own[k] = G.s[k]; }
+    for (const k of STORY_KEYS) G.s[k] = st[k] != null ? JSON.parse(JSON.stringify(st[k])) : base[k];
+    g.quests.boss = null; g.quests.rev++;
+    g.town.refresh(); g.landmarks.refresh();
+    if (first) g.hud.toast(`${ico('crew')} You sail in your host's story now: their quests, their town. Your own picks up again when you leave the crew.`, 7);
+  }
+  _unfollow() {
+    if (!G.own) return;
+    const g = this.g;
+    for (const k of STORY_KEYS) G.s[k] = G.own[k];
+    G.own = null;
+    g.quests.boss = null; g.quests.rev++;
+    g.town.refresh(); g.landmarks.refresh();
+    saveGame();
+  }
 
   // ------------------------------------------------------------- clock + sky
   _env() {
@@ -515,6 +555,13 @@ export class Coop {
       });
       const key = JSON.stringify(this._info());
       if (key !== this.infoKey) { this.infoKey = key; this._send({ t: 'me', info: this._info() }); }
+    }
+    // --- the host tells the crew where the story is, whenever it moves ---
+    this.storyT -= dt;
+    if (this.isHost && this.players.size && this.storyT <= 0) {
+      this.storyT = 0.5;
+      const st = this._story(), key = JSON.stringify(st);
+      if (key !== this.storyKey) { this.storyKey = key; this.t.send(null, { t: 'story', st }); }
     }
     this.monT -= dt;
     if (this.monT <= 0) {

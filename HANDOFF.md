@@ -250,7 +250,12 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
   with a gangway; you walk on her deck. **The Maw** is a ring of black spires open toward the lane.
 - **Dialogue choices:** `dialogue.choose(who, text, options)` resolves with the index (keys 1–4 or a click).
 - **Town stage 5:** bunting, a bronze fisher statue by the plaza (`STATUE`), people cheering.
-- Not done: host-driven story in co-op (each player still has their own story), the maelstrom after quest 50.
+- **Co-op story belongs to the host** (`net/coop.js`): the host sends `STORY_KEYS` (state.js: done, quest,
+  flags, stage, open, buoys, lamps, lane, hull, trophies) whenever they change; a crew member swaps them in and
+  keeps their own in `G.own`, which is what `saveGame` writes. While following (`quests.follower`) you see the
+  host's quests, town and ports but cannot move them on; each quest the host finishes pays the crew half its
+  coin. Ship gates still follow your own story. Leaving the crew puts your own story back.
+- Not done: the maelstrom after quest 50.
 - Tests: the chapter 7 flow test lived in the thread (`/tmp/t7.js`, not kept). The chapter 6 flow test lived in the thread (`/tmp/t6.js`, not kept). The chapter 4 and 5 flow tests lived in the thread (`/tmp/m4/flow.js`, `/tmp/m5/flow5.js`, not kept);
   they use `tools/m2kit.js` and walk quests 23–36 in order. `tools/walkcheck.js` now checks town stages 0–5.
 
@@ -275,7 +280,8 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
    - **Milestone 3:** built (see section 4); waiting for the owner's play-test.
    - **Milestone 4:** built (chapters 4 and 5, quests 23–36), see section 4.
    - **Milestone 5:** built (chapters 6 and 7, quests 37–50, the ending and town stage 5, see section 4).
-   - **After quest 50:** the maelstrom and an underwater map.
+   - **After quest 50:** the maelstrom and an underwater map (not started; plan it with the owner first).
+   - **Co-op:** the host owns the story (built, see section 4).
 4. **Owner decisions already made (plan section 9):**
    - Existing saves are wiped.
    - You walk to the shops, and the catch is carried ashore.

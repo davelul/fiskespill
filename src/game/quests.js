@@ -27,6 +27,8 @@ export class Quests {
   // the quest waiting to be picked up (the story is a straight line for now)
   get next() { return G.s.quest ? null : QUESTS.find((q) => !G.s.done[q.id]) ?? null; }
   get finished() { return !G.s.quest && !this.next; }
+  // Crewing for a host in co-op: the story on screen is theirs, and only they can move it on (net/coop.js).
+  get follower() { return !!G.own; }
 
   // Is this shop open for business?
   isOpen(id) { return !!G.s.open[id]; }
@@ -105,6 +107,7 @@ export class Quests {
     this.busy = true;
     const D = this.g.dialogue;
     try {
+      if (this.follower) { await D.say([[id, this._chat(id)]]); this.g.hud.showHint('This is your host\'s story. Do it together, and they will hand it in.', 4); return; }
       const st = this.step;
       if (st && st.npc === id && st.type === 'cargo') { await this._cargo(st, id); return; }
       if (st && st.npc === id && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay')) {
@@ -198,7 +201,7 @@ export class Quests {
   }
 
   async _advance(npc = null) {
-    if (this._advancing) return;
+    if (this._advancing || this.follower) return;
     const s = G.s, q = this.q;
     if (!q) return;
     this._advancing = true;
@@ -212,6 +215,7 @@ export class Quests {
 
   async _complete(q, npc) {
     const s = G.s, g = this.g, r = q.reward ?? {};
+    bus.emit('questDone', q);                                  // a crew in co-op gets a share
     s.done[q.id] = s.day; s.quest = null;
     const got = [];
     if (r.money) { s.money += r.money; s.stats.earned += r.money; got.push(`<span class="money">${fmtMoney(r.money)}</span>`); }
@@ -243,7 +247,7 @@ export class Quests {
   // ---- things that happen in the world ---------------------------------------
   _onCatch(c) {
     const st = this.step;
-    if (!st || st.type !== 'catch' || !c.ok) return;
+    if (this.follower || !st || st.type !== 'catch' || !c.ok) return;
     const where = this.g.mode === 'town' ? 'shore' : 'boat';
     if (st.where && st.where !== where) return;
     if (st.fish && c.sp?.id !== st.fish) return;
@@ -252,7 +256,7 @@ export class Quests {
   }
   _onNet({ caught }) {
     const st = this.step;
-    if (st?.type !== 'netn') return;
+    if (st?.type !== 'netn' || this.follower) return;
     G.s.quest.n = Math.floor(G.s.quest.n) + caught.length; this.rev++; G.dirty = true;   // floor: old saves counted kilos here
     if (G.s.quest.n >= st.n) this._advance();
   }
@@ -260,31 +264,35 @@ export class Quests {
   get wantedFish() { const st = this.step; return st?.type === 'catch' && st.fish ? st.fish : null; }
   _onSold(items) {
     const st = this.step;
-    if (!st || st.type !== 'kinds') return;
+    if (!st || st.type !== 'kinds' || this.follower) return;
     for (const it of items) G.s.quest.got[it.id] = true;
     this.rev++;
     if (Object.keys(G.s.quest.got).length >= st.n) this._advance();
   }
   pickup(id) {
     const st = this.step;
-    if (!st || st.type !== 'fetch' || !st.items.includes(id) || G.s.quest.got[id]) return false;
+    if (!st || st.type !== 'fetch' || !st.items.includes(id) || G.s.quest.got[id] || this.follower) return false;
     G.s.quest.got[id] = true; this.rev++; G.dirty = true;
     audio.play('equip');
     if (st.items.every((k) => G.s.quest.got[k])) this._advance();
     return true;
   }
-  wants(id) { const st = this.step; return !!st && st.type === 'fetch' && st.items.includes(id) && !G.s.quest.got[id]; }
+  wants(id) { const st = this.step; return !!st && !this.follower && st.type === 'fetch' && st.items.includes(id) && !G.s.quest.got[id]; }
   // Why Meg will not sell this ship yet (the story builds them on her slip), or null.
   shipGate(ship) {
-    if (this.finished || ship.tier <= 1) return null;
-    if (ship.tier === 2) return G.s.done.q9 ? null : 'Being built on the slip. Meg needs timber.';
-    if (ship.tier === 3) return G.s.done.q17 ? null : 'Meg needs twelve lengths of timber to lay her keel.';
-    if (ship.tier === 4) return G.s.done.q26 ? null : 'Steel frames need iron, and nobody has any.';
-    if (ship.tier === 5) return G.s.done.q30 ? null : 'A longliner needs a steam winch. Hattie on Ironholm could build one.';
-    if (ship.tier === 6) return G.s.done.q36 ? null : 'Too big for the slip. She needs a dry dock.';
-    if (ship.tier === 7) return G.s.done.q39 ? null : 'An icebreaker needs drawings, and nobody here has ever seen one.';
-    if (ship.tier === 8) return G.s.done.q44 ? null : 'Nobody has glass that will take the pressure down there.';
-    if (ship.tier === 9) return G.s.done.q48 ? null : 'A ship like that takes a whole town to build.';
+    if (this.follower) return this._gate(ship, G.own.done, QUESTS.every((q) => G.own.done[q.id]));   // your boat, your own story
+    return this._gate(ship, G.s.done, this.finished);
+  }
+  _gate(ship, done, finished) {
+    if (finished || ship.tier <= 1) return null;
+    if (ship.tier === 2) return done.q9 ? null : 'Being built on the slip. Meg needs timber.';
+    if (ship.tier === 3) return done.q17 ? null : 'Meg needs twelve lengths of timber to lay her keel.';
+    if (ship.tier === 4) return done.q26 ? null : 'Steel frames need iron, and nobody has any.';
+    if (ship.tier === 5) return done.q30 ? null : 'A longliner needs a steam winch. Hattie on Ironholm could build one.';
+    if (ship.tier === 6) return done.q36 ? null : 'Too big for the slip. She needs a dry dock.';
+    if (ship.tier === 7) return done.q39 ? null : 'An icebreaker needs drawings, and nobody here has ever seen one.';
+    if (ship.tier === 8) return done.q44 ? null : 'Nobody has glass that will take the pressure down there.';
+    if (ship.tier === 9) return done.q48 ? null : 'A ship like that takes a whole town to build.';
     return 'Meg will lay her down once the town has grown.';
   }
 
@@ -294,6 +302,10 @@ export class Quests {
     const st = this.step, s = G.s, out = [];
     this.g.rescue?.spots(out);           // a boat calling for a tow
     if (!st) return out;
+    if (this.follower) return this._seaSpots(st, s, out).map((p) => ({ x: p.x, y: p.y, z: p.z, onFoot: p.onFoot, place: p.place, r: 0, label: '', act: () => {} }));   // marks to follow, nothing to do
+    return this._seaSpots(st, s, out);
+  }
+  _seaSpots(st, s, out) {
     if (st.type === 'spot') {
       const p = PLACES[st.place];
       if (st.place === 'bottleIsle' && this.g.landmarks?.chestPos) {
@@ -421,6 +433,7 @@ export class Quests {
   // An animal sketched into the journal. `place` is the landmark it was seen at, if any.
   observed(animal, place) {
     const st = this.step;
+    if (this.follower) return;
     if (st?.type === 'observe' && st.animal && st.n && !st.places) {   // separate sightings of one animal
       if (animal !== st.animal) return;
       G.s.quest.n++; this.rev++; G.dirty = true;
@@ -454,6 +467,7 @@ export class Quests {
   // A thing came aboard. True if the story took it.
   salvaged(kind) {
     const st = this.step;
+    if (this.follower) return false;
     if (st?.type !== 'salvage' || st.item !== kind) return false;
     G.s.quest.n++; this.rev++; G.dirty = true;
     this.g.hud.toast(`${ico('crate')} ${st.got ?? 'Hauled aboard'}: <b>${G.s.quest.n} of ${st.n}</b>`, 3);
@@ -461,7 +475,7 @@ export class Quests {
     return true;
   }
 
-  get lighting() { return this.step?.type === 'lamps'; }
+  get lighting() { return this.step?.type === 'lamps' && !this.follower; }
   lamp(i) {
     if (!this.lighting || G.s.lamps[i] || !this.g.harbor.lamps[i]?.quest) return false;
     G.s.lamps[i] = true; this.rev++; G.dirty = true;
@@ -472,6 +486,7 @@ export class Quests {
 
   update(dt = 0) {
     const st = this.step, g = this.g;
+    if (this.follower) { this.drill = null; this.boss = null; return; }
     // the Maw Beneath slipped away (you ran, or sank): it waits for you at the Maw
     if (this.boss && (st?.type !== 'howl' || !g.hunt.creatures.includes(this.boss))) {
       this.boss = null; this.rev++;
