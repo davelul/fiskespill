@@ -21,17 +21,17 @@ function track(id, name, icon, blurb, mult, tiers) {
 }
 
 export const UPGRADES = [
-  track('rod', 'Fishing Rod', 'rod', 'Control when reeling, casting range and how tough a fish you can fight.', 1.2, [
+  track('rod', 'Fishing Rod', 'rod', 'How tough a fish you can land, control when reeling and casting range. Bigger rods need a bigger boat to brace against.', 1.2, [
     { name: 'Bamboo Pole', desc: 'A stick with ambitions.', power: 1, cast: 9, window: 0.75, col: 0xc9a35a },
     { name: 'Willow Rod', desc: 'Whippy and forgiving.', power: 2, cast: 11, window: 0.8, col: 0x8c6a3c },
-    { name: 'Fiberglass Rod', desc: 'Bends without complaining.', power: 3, cast: 13, window: 0.85, col: 0xe9e3cf },
-    { name: 'Graphite Rod', desc: 'Light, fast and sensitive.', power: 4, cast: 15, window: 0.9, col: 0x3a3f4a },
-    { name: 'Carbon Pro', desc: 'Tournament-grade backbone.', power: 5, cast: 17, window: 0.95, col: 0xc0392b },
-    { name: 'Bluewater Rod', desc: 'Built for fish that pull back hard.', power: 6, cast: 19, window: 1.0, col: 0x2471a3 },
-    { name: 'Stormcaller Rod', desc: 'Hums when lightning is near.', power: 7, cast: 21, window: 1.05, col: 0xf1c40f },
-    { name: 'Glacier Rod', desc: 'Cold-forged. Never ices up.', power: 8, cast: 23, window: 1.1, col: 0x9fe3f5 },
-    { name: 'Abyssal Rod', desc: 'Reaches where light gives up.', power: 9, cast: 25, window: 1.15, col: 0x7d3cff },
-    { name: "Tidemother's Whisper", desc: 'The sea itself seems to help.', power: 10.5, cast: 28, window: 1.25, col: 0xffd76a, econ: 9, pm: 3 },
+    { name: 'Fiberglass Rod', desc: 'Bends without complaining.', ship: 2, power: 3, cast: 13, window: 0.85, col: 0xe9e3cf },
+    { name: 'Graphite Rod', desc: 'Light, fast and sensitive.', ship: 3, power: 4, cast: 15, window: 0.9, col: 0x3a3f4a },
+    { name: 'Carbon Pro', desc: 'Tournament-grade backbone.', ship: 4, power: 5, cast: 17, window: 0.95, col: 0xc0392b },
+    { name: 'Bluewater Rod', desc: 'Built for fish that pull back hard.', ship: 5, power: 6, cast: 19, window: 1.0, col: 0x2471a3 },
+    { name: 'Stormcaller Rod', desc: 'Hums when lightning is near.', ship: 6, power: 7, cast: 21, window: 1.05, col: 0xf1c40f },
+    { name: 'Glacier Rod', desc: 'Cold-forged. Never ices up.', ship: 7, power: 8, cast: 23, window: 1.1, col: 0x9fe3f5 },
+    { name: 'Abyssal Rod', desc: 'Reaches where light gives up.', ship: 8, power: 9, cast: 25, window: 1.15, col: 0x7d3cff },
+    { name: "Tidemother's Whisper", desc: 'The sea itself seems to help.', ship: 8, power: 10.5, cast: 28, window: 1.25, col: 0xffd76a, econ: 9, pm: 3 },
   ]),
   track('line', 'Line & Reel', 'spool', 'Line strength. Heavier fish stress weak line until it snaps.', 0.8, [
     { name: 'Cotton Twine', desc: 'Mostly knots.', kg: 3, col: 0xe8e2cf },

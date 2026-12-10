@@ -22,7 +22,7 @@ import { h, root, rarClass } from './hud.js';
 import { icon, ico } from './icons.js';
 import { audio } from '../audio/audio.js';
 import { bus } from '../game/bus.js';
-import { fmtMoney, fmtWeight } from '../util.js';
+import { fmtMoney, fmtWeight, clamp } from '../util.js';
 
 const METHOD_IC = { rod: 'rod', net: 'net', harpoon: 'harpoon' };
 const WHEN_IC = { day: 'sun', night: 'moon', dawn: 'dawn', dusk: 'dusk' };
@@ -38,7 +38,7 @@ const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('spa
 // One-line summary of what a tier of an upgrade track does.
 function tierStats(id, t) {
   switch (id) {
-    case 'rod': return `Power ${t.power} · Cast ${t.cast}m`;
+    case 'rod': return `Power ${t.power} · Cast ${t.cast}m · Made for ${ZONES[clamp(Math.floor(t.power), 1, ZONE_COUNT)].name}`;
     case 'line': return `Holds fish up to ${t.kg} kg`;
     case 'lure': return `Rare luck +${pct(t.luck)} · Bites ×${t.bite}`;
     case 'harpoon': return t.power ? `Power ${t.power} · Range ${t.range}m · Reload ${t.reload}s` : 'Not fitted';

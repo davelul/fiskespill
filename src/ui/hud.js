@@ -519,7 +519,7 @@ export class Hud {
         const bar = this.mgQte.querySelector('i');
         if (bar) bar.style.width = qtePct + '%';
       }
-      const infoHtml = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:${progCol}"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>line stress${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : ''}`;
+      const infoHtml = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:${progCol}"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>strain (full = lost)${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : m.tooStrong ? '<br><b style="color:var(--bad);font-size:14px">Too strong for your rod!</b>' : m.running ? '<br><b style="color:var(--warn);font-size:14px">It is running! Get back on it.</b>' : ''}`;
       if (this._mgInfo !== infoHtml) { this._mgInfo = infoHtml; this.mgInfo.innerHTML = infoHtml; }
     }
     // horizontal overlay: harpoon fight / net haul / charge meters

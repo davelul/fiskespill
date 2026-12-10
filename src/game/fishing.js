@@ -16,7 +16,14 @@ export function behaviorOf(sp) {
   return BEHAVIOR[sp.shape] ?? ['calm', 'darter', 'sinker', 'floater', 'erratic'][hashStr(sp.id) % 5];
 }
 
+// How far past the rod a fish may be (fishLevel - rod power). Up to EASY it fights fair; up to REACH it
+// is hard work (the strain creeps up even while you hold it); beyond REACH the rod cannot land it at all.
+export const ROD_EASY = 0.8, ROD_REACH = 1.8;
+// The cheapest rod that can land this species.
+export const rodNeeded = (sp) => UPGRADE_BY_ID.rod.tiers.find((t) => t.power >= fishLevel(sp) - ROD_REACH) ?? null;
+
 const LINE_PTS = 14;
+const _red = new THREE.Color(0xff3a2a), _lc = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3();
 
 export class Fishing {
@@ -256,12 +263,13 @@ export class Fishing {
     const lvl = fishLevel(sp), gap = lvl - st.rodPower;
     const sc = sizeClass(sp, kg);
     const ratio = kg / st.lineKg;
+    const tooStrong = gap > ROD_REACH;
     this.mg = {
-      sp, kg, behavior: behaviorOf(sp), lvl, gap, ratio,
+      sp, kg, behavior: behaviorOf(sp), lvl, gap, ratio, tooStrong, need: tooStrong ? rodNeeded(sp) : null,
       zone: clamp(0.27 - gap * 0.034, 0.1, 0.38) * (sc === 2 ? 0.9 : 1),
       p: 0.3, pv: 0, f: 0.4, fv: 0, ft: 0.5, fTimer: 0,
       speed: 0.42 + lvl * 0.065 + Math.max(0, gap) * 0.09,
-      progress: 0.32, stress: 0, inZone: false,
+      progress: 0.32, stress: 0, inZone: false, running: false,
       gain: 0.24 / (1 + lvl * 0.05 + sc * 0.15), loss: 0.15 + Math.max(0, gap) * 0.03,
       qte: null, qteTimer: rand(3, 5), qteOn: sp.rarity >= 2 || gap > 1.5,
       frenzy: 0, frenzied: false, time: 0, tick: 0, flash: 0, known: !!G.s.journal[sp.id],
@@ -271,6 +279,7 @@ export class Fishing {
     audio.play('hook');
     bus.emit('fishState', this.state);
     if (ratio > 2.5) bus.emit('hint', 'This one is far too heavy for your line!');
+    else if (tooStrong) bus.emit('hint', `This one is too strong for your ${UPGRADE_BY_ID.rod.tiers[G.s.up.rod].name}.${this.mg.need ? ` It needs a ${this.mg.need.name} from the Tackle Shop.` : ''}`);
   }
 
   _reel(dt, input) {
@@ -302,19 +311,26 @@ export class Fishing {
     if (m.p < half) { m.p = half; m.pv = Math.abs(m.pv) * 0.25; }
     if (m.p > 1 - half) { m.p = 1 - half; m.pv = -Math.abs(m.pv) * 0.25; }
     m.inZone = Math.abs(m.f - m.p) <= half;
-    // --- progress + line stress ---
+    // --- progress + strain ---
+    // Strain is the only way to lose a fish: when it reaches the top, the fish is gone (the line snaps
+    // if it was too heavy for it, otherwise the hook tears free). Progress only says how close it is to the boat.
     const heavy = Math.max(0, m.ratio - 1);
+    // a fish beyond your rod pulls harder than you can hold, even in the zone
+    const pull = Math.max(0, m.gap - ROD_EASY) * 0.12 + (m.tooStrong ? 0.24 + (m.gap - ROD_REACH) * 0.08 : 0);
     if (m.inZone) {
       m.progress += m.gain * dt;
-      m.stress -= 0.22 * dt;
+      m.stress += (pull - 0.22) * dt;
       m.tick -= dt; if (m.tick <= 0) { m.tick = 0.09; audio.play('reel', { volume: 0.35, pitch: 0.9 + m.progress * 0.6 }); }
     } else {
       m.progress -= m.loss * dt;
-      m.stress += 0.24 * clamp(m.ratio, 0.35, 3) * dt;
+      // out of the zone the fish takes line; once it has run all the way out (progress at 0) it pulls on the hook itself
+      m.stress += ((0.24 + Math.max(0, m.gap) * 0.05) * (0.8 + 0.4 * clamp(m.ratio, 0, 2)) * (m.running ? 1.8 : 1) + pull) * dt;
     }
+    m.running = m.progress <= 0;
+    m.progress = clamp(m.progress, 0, m.tooStrong ? 0.9 : 1); // a rod that is too weak never gets it to the boat
     m.stress += heavy * 0.09 * dt + (m.ratio > 2.5 ? 0.35 * dt : 0);
     m.stress = Math.max(0, m.stress);
-    if (m.stress > 0.75 && Math.random() < dt * 3) audio.play('strain', { volume: 0.4 });
+    if (m.stress > 0.7 && Math.random() < dt * (2 + m.stress * 3)) audio.play('strain', { volume: 0.3 + m.stress * 0.3 });
     // --- QTE jerks ---
     m.flash = m.flash > 0 ? Math.max(0, m.flash - dt * 3) : Math.min(0, m.flash + dt * 3);
     if (m.qteOn) {
@@ -347,13 +363,13 @@ export class Fishing {
     // --- outcomes ---
     if (m.stress >= 1) {
       G.s.seen[m.sp.id] = true;
-      this._reelIn(m.ratio > 1.5 ? `SNAP! Whatever that was, it needs stronger line (${Math.round(m.kg)} kg+).` : 'The line snapped!', 'snap');
-      bus.emit('lineSnap', m);
-      return;
-    }
-    if (m.progress <= 0) {
-      G.s.seen[m.sp.id] = true;
-      this._reelIn(`${m.known ? 'The ' + m.sp.name : 'It'} got away…`, 'escape');
+      const it = m.known ? 'The ' + m.sp.name : 'It';
+      if (m.ratio > 1.2) {
+        this._reelIn(m.ratio > 1.5 ? `SNAP! Whatever that was, it needs stronger line (${Math.round(m.kg)} kg+).` : 'The line snapped!', 'snap');
+        bus.emit('lineSnap', m);
+      } else if (m.tooStrong) {
+        this._reelIn(`${it} was too strong for your rod and tore free.${m.need ? ` A ${m.need.name} could hold it.` : ''}`, 'escape');
+      } else this._reelIn(`${it} tore free of the hook…`, 'escape');
       return;
     }
     if (m.progress >= 1) {
@@ -376,9 +392,15 @@ export class Fishing {
     const b = this.bob;
     this.bobber.position.set(b.x, b.y, b.z);
     this.bobber.visible = this.state !== 'landing';
+    // the line glows red as the strain nears breaking point
+    const strain = this.state === 'reel' && this.mg ? clamp((this.mg.stress - 0.45) / 0.5, 0, 1) : 0;
+    if (strain > 0 || this._lineHot) {
+      _lc.setHex(UPGRADE_BY_ID.line.tiers[G.s.up.line].col).lerp(_red, strain);
+      this.lineMat.color.copy(_lc); this._lineHot = strain > 0;
+    }
     const pos = this.line.geometry.attributes.position;
     const taut = this.state === 'reel' || this.state === 'bite' || this.state === 'landing';
-    const sag = taut ? 0.15 : Math.min(2.5, Math.hypot(b.x - tip.x, b.z - tip.z) * 0.12);
+    const sag = taut ? 0.15 * (1 - strain) : Math.min(2.5, Math.hypot(b.x - tip.x, b.z - tip.z) * 0.12);
     for (let i = 0; i < LINE_PTS; i++) {
       const k = i / (LINE_PTS - 1);
       pos.setXYZ(i, lerp(tip.x, b.x, k), lerp(tip.y, b.y + 0.3, k) - Math.sin(k * Math.PI) * sag, lerp(tip.z, b.z, k));
