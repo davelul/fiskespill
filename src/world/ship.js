@@ -269,13 +269,13 @@ export class PlayerShip {
     const sp = Math.abs(this.speed);
     this.wakeT -= dt * (sp + 0.3);
     if (this.wakeT <= 0 && sp > 0.6) {
-      this.wakeT = 0.45;
-      const k = clamp(sp / 10, 0.25, 1.6), w = this.B * 0.3;
-      const sx = this.x - fx_ * this.L * 0.48, sz = this.z - fz_ * this.L * 0.48;
-      for (const sg of [1, -1]) this.fx.foamAt(sx + px_ * w * sg + rand(-0.2, 0.2), sz + pz_ * w * sg + rand(-0.2, 0.2), (0.6 + k) * (0.6 + this.B * 0.12), 3.2 + k * 2.2, px_ * sg * 0.9 - fx_ * 0.3, pz_ * sg * 0.9 - fz_ * 0.3);
+      this.wakeT = 0.52;
+      const k = clamp(sp / 10, 0.25, 1.5), w = this.B * 0.24;
+      const sx = this.x - fx_ * this.L * 0.5, sz = this.z - fz_ * this.L * 0.5;
+      for (const sg of [1, -1]) this.fx.foamAt(sx + px_ * w * sg + rand(-0.45, 0.45), sz + pz_ * w * sg + rand(-0.45, 0.45), (0.45 + k * 0.65) * (0.55 + this.B * 0.09), 2.0 + k * 1.4, px_ * sg * (0.6 + rand(0, 0.5)) - fx_ * 0.25, pz_ * sg * (0.6 + rand(0, 0.5)) - fz_ * 0.25);
       if (sp > 2) {
         const bx = this.x + fx_ * this.L * 0.36, bz = this.z + fz_ * this.L * 0.36;
-        for (const sg of [1, -1]) this.fx.foamAt(bx + px_ * w * sg, bz + pz_ * w * sg, 0.5 + k * 0.5, 1.2, px_ * sg * (1.5 + k), pz_ * sg * (1.5 + k));
+        for (const sg of [1, -1]) this.fx.foamAt(bx + px_ * w * sg + rand(-0.2, 0.2), bz + pz_ * w * sg + rand(-0.2, 0.2), 0.38 + k * 0.36, 1.0, px_ * sg * (1.4 + k), pz_ * sg * (1.4 + k));
         if (sp > 6 && Math.random() < 0.5) this.fx.sprayDir(bx, hBow + 0.2, bz, px_ * (Math.random() < 0.5 ? 1 : -1), pz_ * (Math.random() < 0.5 ? 1 : -1), 2, 2.5);
       }
     }
@@ -304,6 +304,11 @@ export class PlayerShip {
     }
     if (parts.radar) parts.radar.rotation.y += dt * 2.4;
     if (parts.flag) waveFlag(parts.flag, t, angDiff(this.heading, weather.windDir), clamp(weather.wind + sp * 0.03, 0.1, 1));
+    if (parts.searchlight) {
+      const sl = clamp((weather.night - 0.18) / 0.4, 0, 1) * (1 + weather.p.fog * 0.55) + weather.p.fog * 0.28;
+      parts.searchlight.visible = sl > 0.02 && !this.frozen;
+      if (parts.searchlight.visible) parts.searchlight.material.uniforms.uOp.value = Math.min(0.42, sl * 0.31);
+    }
     this.creakT -= dt * (0.3 + this.rough);
     if (this.creakT <= 0 && !this.frozen) { this.creakT = rand(4, 9); if (this.rough > 0.45) audio.play('creak', { volume: clamp(this.rough * 0.5, 0.15, 0.6), pitch: rand(0.8, 1.2) }); }
 

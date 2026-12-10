@@ -1441,14 +1441,30 @@ export function buildHarbor() {
   const sailPivot = new THREE.Group();
   sailPivot.position.copy(ctx.sailAt); sailPivot.rotation.y = PI / 4; sailPivot.add(sails); group.add(sailPivot);
 
-  // lighthouse beam
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff1b8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const beamGeo = new THREE.CylinderGeometry(4.2, 0.45, 80, 6, 1, true);
-  beamGeo.rotateX(HP); beamGeo.translate(0, 0, 41);
+  // lighthouse beam: feathered volumetric additive cones so the twin shafts soften at their edges
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uOp: { value: 0 }, uCol: { value: new THREE.Color(0xfff0b2) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vVN;
+      void main() { vUv = uv; vVN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `precision highp float;
+      uniform float uOp; uniform vec3 uCol; varying vec2 vUv; varying vec3 vVN;
+      void main() {
+        float edge = pow(abs(normalize(vVN).z), 1.65);
+        float along = smoothstep(0.0, 0.06, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.45);
+        float a = edge * along * uOp;
+        gl_FragColor = vec4(uCol * (0.85 + 0.65 * (1.0 - vUv.y)), a);
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const beamGeo = new THREE.CylinderGeometry(4.8, 0.45, 82, 16, 1, true);
+  beamGeo.rotateX(HP); beamGeo.translate(0, 0, 42);
   const beam = new THREE.Group();
   const bm1 = new THREE.Mesh(beamGeo, beamMat), bm2 = new THREE.Mesh(beamGeo, beamMat);
   bm2.rotation.y = PI; bm1.rotation.x = bm2.rotation.x = 0.05;
   beam.add(bm1, bm2); beam.position.copy(ctx.beamAt); beam.visible = false; group.add(beam);
+  // Sweeping dynamic world lights that travel along the twin beams, illuminating piers, boats and water
+  const beamL1 = { x: ctx.beamAt.x, y: 4.2, z: ctx.beamAt.z, color: 0xfff0b2, range: 22, power: 0, steady: true };
+  const beamL2 = { x: ctx.beamAt.x, y: 4.2, z: ctx.beamAt.z, color: 0xfff0b2, range: 22, power: 0, steady: true };
 
   // smoke
   const smokeMat = toon(0xf1ede6), smokeGeo = new THREE.IcosahedronGeometry(0.5, 0);
@@ -1472,11 +1488,20 @@ export function buildHarbor() {
     gulls.push({ g: gg, wr, wl, cx, cz, r, h, sp, ph: cx * 0.7 + cz });
   }
 
-  // mooring buoys
+  // mooring buoys with subtle pulsing night beacons
   const buoyB = new Builder();
   buoyB.sphere(0, 0.1, 0, 0.42, 0xe8502e, 6, 0.4, 0.42, { botColor: 0xc23b2e }); buoyB.cyl(0, 0.05, 0, 0.44, 0.44, 0.12, 0xf4efe2, 6, { noTop: true, noBottom: true }); buoyB.cyl(0, 0.45, 0, 0.05, 0.05, 0.25, C.iron, 4);
   const buoyGeo = buoyB.geometry();
-  const buoys = [[30.5, 44], [21, 50.5], [31, 58], [60, 30], [24, 66]].map(([x, z], i) => { const m = new THREE.Mesh(buoyGeo, MAT.main); m.position.set(x, 0, z); m.castShadow = true; group.add(m); return { m, x, z, ph: i * 1.9 }; });
+  const beaconGeo = new THREE.SphereGeometry(0.085, 5, 4);
+  const beaconMats = [
+    new THREE.MeshBasicMaterial({ color: 0xff5a4a, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0x52ff98, toneMapped: false }),
+  ];
+  const buoys = [[30.5, 44], [21, 50.5], [31, 58], [60, 30], [24, 66]].map(([x, z], i) => {
+    const m = new THREE.Mesh(buoyGeo, MAT.main); m.position.set(x, 0, z); m.castShadow = true; group.add(m);
+    const bc = new THREE.Mesh(beaconGeo, beaconMats[i % 2]); bc.position.set(0, 0.73, 0); bc.visible = false; m.add(bc);
+    return { m, bc, x, z, ph: i * 1.9 };
+  });
 
   // moored boats
   const S = SHIP_BY_ID;
@@ -1573,7 +1598,16 @@ export function buildHarbor() {
     if (!group.visible) return;
     const bk = clamp((night - 0.3) / 0.35, 0, 1);
     beam.visible = bk > 0;
-    if (bk > 0) { beam.rotation.y = t * 0.55; beamMat.opacity = (ashore ? 0.035 : 0.1) * bk; }   // softer when it sweeps right over your head
+    if (bk > 0) {
+      const a = t * 0.55, sx = Math.sin(a), cz = Math.cos(a);
+      beam.rotation.y = a;
+      beamMat.uniforms.uOp.value = (ashore ? 0.14 : 0.24) * bk;
+      // Place two sweeping lights along the twin beams so piers, moored hulls and water catch the sweep
+      beamL1.x = ctx.beamAt.x + sx * 36; beamL1.z = ctx.beamAt.z + cz * 36; beamL1.range = 19; beamL1.power = 0.78 * bk;
+      beamL2.x = ctx.beamAt.x - sx * 36; beamL2.z = ctx.beamAt.z - cz * 36; beamL2.range = 19; beamL2.power = 0.78 * bk;
+    } else {
+      beamL1.power = beamL2.power = 0;
+    }
     if (!ashore && dist > 220) return;
 
     const dusk = night > 0.2;
@@ -1616,7 +1650,7 @@ export function buildHarbor() {
     }
     ropeGeo.attributes.position.needsUpdate = true;
 
-    for (const bu of buoys) { bu.m.position.y = (sea ? sea.height(bu.x, bu.z) : 0) + Math.sin(t * 1.7 + bu.ph) * 0.03; bu.m.rotation.x = Math.sin(t * 1.1 + bu.ph) * 0.14; bu.m.rotation.z = Math.cos(t * 0.9 + bu.ph) * 0.14; }
+    for (const bu of buoys) { bu.m.position.y = (sea ? sea.height(bu.x, bu.z) : 0) + Math.sin(t * 1.7 + bu.ph) * 0.03; bu.m.rotation.x = Math.sin(t * 1.1 + bu.ph) * 0.14; bu.m.rotation.z = Math.cos(t * 0.9 + bu.ph) * 0.14; bu.bc.visible = dusk && Math.sin(t * 2.1 + bu.ph) > 0.25; }
 
     if (stage.visible) pontoon.position.y = (sea ? sea.height(DOCK.x - 3, DOCK.z) : 0) * 0.8;
     STAGE.lift = stage.visible ? pontoon.position.y : 0;
@@ -1674,8 +1708,9 @@ export function buildHarbor() {
     { x: 50, y: QY + 2.2, z: 7.8, color: 0xff9a4a, range: 9, power: 0.8 },                       // shipyard forge glowing in the doorway
     { x: 7.4, y: QY + 2.2, z: 45.5, color: 0xffd294, range: 7, power: 0.7, st: 1 },              // tackle shop windows
     { x: 7.6, y: QY + 2.0, z: 24.5, color: 0xffb866, range: 7, power: 0.7 },                     // tavern windows
-    { x: PIER.hx0 + 0.55, y: QY + 2.75, z: PIER.z1 - 1.4, color: 0x8dffb0, range: 6, power: 0.6 }, // pier-head beacon
-    { x: r2(ctx.beamAt.x), y: r2(ctx.beamAt.y), z: r2(ctx.beamAt.z), color: 0xffe9a0, range: 20, power: 1.1 }, // lighthouse lantern
+    { x: PIER.hx0 + 0.55, y: QY + 2.75, z: PIER.z1 - 1.4, color: 0x8dffb0, range: 6, power: 0.6, steady: true }, // pier-head beacon
+    { x: r2(ctx.beamAt.x), y: r2(ctx.beamAt.y), z: r2(ctx.beamAt.z), color: 0xffe9a0, range: 20, power: 1.1, steady: true }, // lighthouse lantern
+    beamL1, beamL2,
   );
   // the lit panes of the street lamps: one small mesh each, so a lamp can stand dark (and they burn only after dusk)
   const fl = new Builder();

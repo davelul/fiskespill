@@ -84,6 +84,9 @@ uniform sampler2D tBloomA;
 uniform sampler2D tBloomB;
 uniform float uBloom;
 uniform float uLevels;     // colour steps per channel (ordered dither), 0 = off
+uniform float uAoStr;      // contact ambient occlusion strength
+uniform vec3 uAoTint;      // cool tint applied inside contact creases
+uniform float uReflStr;    // calm harbour/shore water reflection strength
 varying vec2 vUv;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
@@ -100,9 +103,27 @@ float vnoise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 
+// Khronos PBR Neutral tone mapper: preserves vibrant stylized colours below 0.78
+// while rolling off bright HDR highlights (lamps, windows, sunset, bloom) smoothly.
+vec3 toneMapNeutral(vec3 color) {
+  const float startCompression = 0.78;
+  const float desaturation = 0.14;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return max(color, vec3(0.0));
+  float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return mix(vec3(newPeak), color, g);
+}
+
 void main() {
   vec2 px = 1.0 / uRes;
-  vec3 col = texture2D(tColor, vUv).rgb;
+  vec4 baseTex = texture2D(tColor, vUv);
+  vec3 col = baseTex.rgb;
   float d = texture2D(tDepth, vUv).r;
 
   // Depth outlines: darken pixels that sit in front of something much farther away.
@@ -117,6 +138,60 @@ void main() {
   float near = min(min(dl, dr), min(du, dd));
   float rim = step(0.55, (d - near) * uRange) * (1.0 - edge);
   col *= 1.0 - rim * 0.12 * uOutline;
+
+  // Symmetric 4-pair orthographic contact AO: cancels flat tilted planes (water,
+  // cobbles, roofs) and grounds crates, walls, piers and characters in cool shade.
+  if (uAoStr > 0.005) {
+    float ang = bayer4(gl_FragCoord.xy) * 1.570796;
+    float ao = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float a = ang + float(i) * 0.785398;
+      float rad = (i == 0 || i == 2) ? 2.2 : 4.6;
+      vec2 off = vec2(cos(a), sin(a)) * rad * px;
+      float dA = texture2D(tDepth, vUv + off).r;
+      float dB = texture2D(tDepth, vUv - off).r;
+      float diffA = (d - dA) * uRange;
+      float diffB = (d - dB) * uRange;
+      float wA = 1.0 - smoothstep(1.1, 2.6, abs(diffA));
+      float wB = 1.0 - smoothstep(1.1, 2.6, abs(diffB));
+      float avg = 0.5 * (diffA * wA + diffB * wB);
+      ao += smoothstep(0.05, 0.68, avg);
+    }
+    ao = clamp(ao * 0.34, 0.0, 1.0);
+    col *= mix(vec3(1.0), uAoTint, ao * uAoStr);
+  }
+
+  // Rippled screen-space reflections in calm harbour & near-quay water (tagged via alpha < 0.85)
+  if (baseTex.a < 0.82 && uReflStr > 0.005) {
+    float calm = clamp((0.84 - baseTex.a) / 0.66, 0.0, 1.0);
+    float edgeY = -1.0;
+    float prevY = vUv.y;
+    for (int i = 1; i <= 7; i++) {
+      float sy = vUv.y + float(i) * 0.022;
+      if (sy > 0.99) break;
+      if (texture2D(tColor, vec2(vUv.x, sy)).a > 0.92) {
+        // Refine shoreline edge halfway back for a crisp mirror pivot
+        float midY = 0.5 * (prevY + sy);
+        edgeY = texture2D(tColor, vec2(vUv.x, midY)).a > 0.92 ? midY : sy;
+        break;
+      }
+      prevY = sy;
+    }
+    if (edgeY > 0.0) {
+      float dist = edgeY - vUv.y;
+      float mirY = clamp(edgeY + dist * 0.82, 0.0, 0.995);
+      float row = floor(vUv.y * uRes.y * 0.5);
+      float rip = (sin(row * 0.85 + uTime * 2.8 + vUv.x * 22.0) * 0.6 + sin(row * 1.9 - uTime * 2.1) * 0.4) * 0.0028 * (0.35 + dist * 4.5);
+      vec2 suv = vec2(clamp(vUv.x + rip, 0.002, 0.998), mirY);
+      vec4 ref = texture2D(tColor, suv);
+      float dRef = texture2D(tDepth, suv).r;
+      if (ref.a > 0.92 && (d - dRef) * uRange > -26.0) {
+        float fade = (1.0 - smoothstep(0.015, 0.16, dist)) * smoothstep(0.002, 0.012, dist);
+        float bars = 0.72 + 0.28 * step(0.35, fract(row * 0.5 + bayer4(gl_FragCoord.xy) * 0.4));
+        col = mix(col, ref.rgb * vec3(0.86, 0.94, 1.02), calm * fade * bars * uReflStr);
+      }
+    }
+  }
 
   // Bloom: lanterns, lit windows, sun glitter and lightning spill light.
   vec3 bloom = texture2D(tBloomA, vUv).rgb * 0.55 + texture2D(tBloomB, vUv).rgb * 0.75;
@@ -137,7 +212,7 @@ void main() {
     col += uRayCol * band * uRays * (0.35 + 0.65 * vUv.y) * (0.25 + 1.5 * clamp(l, 0.0, 1.0));
   }
 
-  // Fog: thicker toward the screen edges, with slow rolling banks.
+  // Fog: thicker toward the screen edges, with slow rolling banks and warm lantern scattering.
   if (uFog > 0.01) {
     vec2 c = (vUv - vec2(0.5, 0.46)) * vec2(uRes.x / uRes.y, 1.25);
     float r = length(c);
@@ -147,6 +222,8 @@ void main() {
     f = clamp(f, 0.0, 0.97);
     f = floor(f * 24.0 + bayer4(gl_FragCoord.xy)) / 24.0;
     col = mix(col, uFogCol, f);
+    // Warm lanterns and windows scatter softly through mist instead of vanishing into flat grey
+    col += bloom * uBloom * (0.32 + 0.58 * f) * uFog;
   }
 
   col += vec3(0.75, 0.82, 1.0) * uFlash;
@@ -156,8 +233,8 @@ void main() {
   col *= 1.0 - vig * uVig;
   col = mix(col, vec3(0.75, 0.05, 0.05), vig * uHurt);
 
-  // Encode to sRGB here (the upscale pass just copies) and reduce the palette
-  // with an ordered dither, which is what turns smooth gradients into pixel art.
+  // Filmic highlight rolloff, then sRGB encode and ordered dither.
+  col = toneMapNeutral(max(col, vec3(0.0)));
   col = clamp(col, 0.0, 1.0);
   col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
   if (uLevels > 0.5) col = floor(col * uLevels + bayer4(gl_FragCoord.xy)) / uLevels;
@@ -171,7 +248,7 @@ export class Gfx {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = true;
 
     this.pixelScale = 2;
@@ -197,7 +274,7 @@ export class Gfx {
     this.sun = new THREE.DirectionalLight(0xfff2d8, 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0015;
+    this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.05;
     const sc = this.sun.shadow.camera;
     sc.near = 1; sc.far = 400;
@@ -219,6 +296,8 @@ export class Gfx {
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
         tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 72 },
+        uAoStr: { value: 0.52 }, uAoTint: { value: new THREE.Color(0x3a4d78) },
+        uReflStr: { value: 0.28 },
       },
       vertexShader: FS_VERT,
       fragmentShader: POST_FRAG,
@@ -340,9 +419,8 @@ export class Gfx {
       sc.updateProjectionMatrix();
     }
     const st = (span * 2) / this.sun.shadow.mapSize.x;
-    // push the lookup out by a good texel, or faces that graze the sun (hull
-    // flanks, cliffs) shadow themselves in comb stripes
-    this.sun.shadow.normalBias = st * 2.0;
+    // push the lookup out cleanly for PCF so grazing faces never shadow themselves in comb stripes
+    this.sun.shadow.normalBias = st * 1.65;
     const sx = Math.round(this.target.x / st) * st, sz = Math.round(this.target.z / st) * st;
     this.sun.target.position.set(sx, 0, sz);
     this.sun.position.set(sx, 0, sz).addScaledVector(this.sunDir, 180);

@@ -330,7 +330,9 @@ const LIGHTS = [
     for (const sg of [1, -1]) b.beam([r.x + sg * r.w * 0.4, r.y, z], [r.x + sg * r.w * 0.4, y, z], 0.04 * k, IRON, 4);
     b.box(r.x, y, z, r.w * 0.95, 0.08 * k, 0.1 * k, IRON);
     for (let i = 0; i < 4; i++) { const x = r.x - r.w * 0.36 + i * r.w * 0.24; b.box(x, y + 0.08 * k, z, 0.3 * k, 0.26 * k, 0.2 * k, 0x4a545c); c.b.layer('glow').box(x, y + 0.1 * k, z + 0.11 * k, 0.24 * k, 0.2 * k, 0.03, 0xfff6d0).layer('main'); }
-    c.parts.lights.push({ x: r.x, y, z: z + 3, color: 0xfff6d0, range: 16 });
+    c.parts.spotAt = { x: r.x, y: y + 0.12 * k, z: z + 0.15 * k, tier: c.up.lights ?? 4 };
+    c.parts.lights.push({ x: r.x, y, z: z + 3, color: 0xfff6d0, range: 16, steady: true });
+    c.parts.lights.push({ x: r.x, y: 1.6, z: z + 13, color: 0xfff4cc, range: 20, power: 0.95, steady: true });
   },
   (c) => {
     LIGHTS[4](c);
@@ -338,7 +340,7 @@ const LIGHTS = [
     b.cyl(p.x, p.y - 0.9 * k, p.z, 0.2 * k, 0.2 * k, 0.12 * k, BRASS, 8);
     b.layer('glow').cyl(p.x, p.y - 0.78 * k, p.z, 0.16 * k, 0.16 * k, 0.5 * k, 0xbfe9ff, 8).layer('main');
     b.cyl(p.x, p.y - 0.28 * k, p.z, 0.22 * k, 0.05, 0.16 * k, BRASS, 8);
-    c.parts.lights.push({ x: p.x, y: p.y, z: p.z, color: 0xbfe9ff, range: 24 });
+    c.parts.lights.push({ x: p.x, y: p.y, z: p.z, color: 0xbfe9ff, range: 24, steady: true });
   },
 ];
 function spot(c, dx, r) {
@@ -349,7 +351,9 @@ function spot(c, dx, r) {
   b.cyl(0, -0.14 * k, 0, r * 0.7 * k, r * k, 0.3 * k, 0x4a545c, 7);
   b.layer('glow').cyl(0, 0.16 * k, 0, r * 0.85 * k, r * 0.85 * k, 0.03, 0xfff6d0, 7).layer('main');
   b.pop();
-  c.parts.lights.push({ x, y: rf.y + 0.4 * k, z: z + 2.5, color: 0xfff6d0, range: 13 });
+  c.parts.spotAt = { x, y: rf.y + 0.42 * k, z: z + 0.18 * k, tier: c.up.lights ?? 3 };
+  c.parts.lights.push({ x, y: rf.y + 0.4 * k, z: z + 2.5, color: 0xfff6d0, range: 13, steady: true });
+  c.parts.lights.push({ x, y: 1.4, z: z + 10.5, color: 0xfff2c2, range: 16, power: 0.85, steady: true });
 }
 
 // ---------------------------------------------------------------------------

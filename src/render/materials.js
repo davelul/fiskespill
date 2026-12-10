@@ -33,6 +33,17 @@ export const WORLD_U = {
   uWet: { value: 0 },                                                                    // 0 dry .. 1 soaked
   uSkyRef: { value: new THREE.Color(0x9fb4c4) },                                         // what puddles reflect
   uWTime: { value: 0 },
+  uNight: { value: 0 },                                                                  // 0 day .. 1 deep night
+  uHour: { value: 12 },                                                                  // 0..24 hour of day
+  uSunDir: { value: new THREE.Vector3(-0.45, 0.8, 0.35).normalize() },                   // world sun / moon dir
+  uCloud: { value: 0 },                                                                  // cloud shadow cover (matches sea)
+  uCloudDrift: { value: new THREE.Vector2() },                                           // sea.uniforms.uDrift for seamless cloud shadows
+  uShadowTint: { value: new THREE.Color(0x88a8dc) },                                     // cool shadow colour shift
+  uBounceCol: { value: new THREE.Color(0x42a8b0) },                                      // subtle sea-to-quay bounce
+  uRimCol: { value: new THREE.Color(0xffbe72) },                                         // golden-hour / moonlight rim colour
+  uRimStr: { value: 0 },                                                                 // rim light intensity
+  uWindVec: { value: new THREE.Vector2(0.18, 0.14) },                                    // wind direction * strength for foliage sway
+  uWarmBounce: { value: new THREE.Color(0xdca878) },                                     // warm indirect ground-bounce (fake GI)
 };
 
 // Hash / noise / dither helpers shared by the surface shader and the sea.
@@ -101,6 +112,15 @@ uniform float uTexel;
 uniform float uWet;
 uniform vec3 uSkyRef;
 uniform float uWTime;
+uniform float uNight;
+uniform vec3 uSunDir;
+uniform float uCloud;
+uniform vec2 uCloudDrift;
+uniform vec3 uShadowTint;
+uniform vec3 uBounceCol;
+uniform vec3 uRimCol;
+uniform float uRimStr;
+uniform vec3 uWarmBounce;
 varying vec4 vSurf;
 float sTx; // size of one screen texel in pattern units
 varying vec3 vWPos;
@@ -425,7 +445,18 @@ export function extendToon(mat) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WORLD_U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nvarying vec4 vSurf;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nuniform float uWTime;\nuniform vec2 uWindVec;\nvarying vec4 vSurf;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        if (abs(surf.z - 16.0) < 0.5) {
+          vec3 wp0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          float wSp = length(uWindVec);
+          float swayH = smoothstep(0.6, 4.2, wp0.y);
+          float ph = wp0.x * 0.65 + wp0.z * 0.55 + uWTime * (1.7 + wSp * 2.2);
+          float gust = sin(ph) * 0.65 + sin(ph * 2.1 + 1.3) * 0.35;
+          float amp = (0.045 + wSp * 0.14) * swayH;
+          transformed.xz += (uWindVec * 0.45 + vec2(gust, gust * 0.7)) * amp;
+          transformed.y += sin(ph * 1.4) * amp * 0.22;
+        }`)
       // (a negative surf.w marks a patch painted onto a creature's skin: it is pulled a
       // little toward the camera, so it never sinks into the surface it lies on)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSurf = surf;\nif (surf.w < 0.0) { mvPosition.z += 0.007 * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mvPosition; }\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
@@ -433,22 +464,24 @@ export function extendToon(mat) {
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         vec3 wN = inverseTransformDirection(normal, viewMatrix);
+        int gSid = int(vSurf.z + 0.5);
         {
           // soft ground (grass, sand, snow) is lit as if it were smoother than
           // its triangles, so hills shade in broad sweeps and not facet by facet
-          int gid = int(vSurf.z + 0.5);
-          if ((gid == 9 || gid == 10 || gid == 21) && wN.y > 0.35) {
+          if ((gSid == 9 || gSid == 10 || gSid == 21) && wN.y > 0.35) {
             wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), 0.62));
             normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
           }
         }
         sFw = fwidth(vSurf.xy);
         diffuseColor.rgb = surfColor(diffuseColor.rgb, vSurf, vWPos);
+        // Automatic wet waterline darkening & sheen on pilings, quays, sea rocks and hulls
+        float wlWet = smoothstep(0.46, 0.02, vWPos.y + sin(vWPos.x * 1.3 + vWPos.z * 1.1 + uWTime * 1.8) * 0.06);
+        diffuseColor.rgb *= mix(1.0, 0.72, wlWet);
         float sWet = uWet * smoothstep(0.5, 0.9, wN.y);
         float sPud = 0.0;
         if (sWet > 0.01) {
-          int sid = int(vSurf.z + 0.5);
-          bool ground = sid == 7 || sid == 13 || sid == 14 || sid == 2 || sid == 3 || sid == 1;
+          bool ground = gSid == 7 || gSid == 13 || gSid == 14 || gSid == 2 || gSid == 3 || gSid == 1;
           float pn = sN(vWPos.xz * 0.33 + 17.0) * 0.7 + sN(vWPos.xz * 1.3) * 0.3;
           sPud = ground ? step(1.02 - 0.42 * sWet, pn + 0.1 * bayer4(gl_FragCoord.xy)) : 0.0;
           diffuseColor.rgb *= 1.0 - 0.3 * sWet;
@@ -460,10 +493,40 @@ export function extendToon(mat) {
         }`)
       // Faces that only graze the sun count as shaded. Otherwise the shadow map
       // decides texel by texel along the terminator and draws saw teeth there.
+      // Drifting cloud shadows match the water shader's world coordinates seamlessly.
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
         'getDirectionalLightInfo( directionalLight, directLight );',
-        'getDirectionalLightInfo( directionalLight, directLight );\n\t\tif ( receiveShadow ) directLight.color *= step( 0.24, dot( geometryNormal, directLight.direction ) );'))
+        `getDirectionalLightInfo( directionalLight, directLight );
+        if ( receiveShadow ) directLight.color *= step( 0.24, dot( geometryNormal, directLight.direction ) );
+        if ( uCloud > 0.001 ) {
+          vec2 cp = vWPos.xz * 0.011 + uCloudDrift * 0.012 + 40.0;
+          float cf = sN( cp ) * 0.6 + sN( cp * 2.1 + 7.3 ) * 0.3 + sN( cp * 4.3 + 1.7 ) * 0.1;
+          float cl = smoothstep( 0.42, 0.62, cf ) * uCloud;
+          directLight.color *= ( 1.0 - cl * 0.38 );
+        }`))
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
+        {
+          // Cool shadow colour shift + warm indirect GI sun-bounce + turquoise sea bounce + water caustics
+          float dLum = max(reflectedLight.directDiffuse.r, max(reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b));
+          float cLum = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) + 0.001;
+          float shAmt = clamp(1.0 - dLum / (cLum * 0.5), 0.0, 1.0);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), uShadowTint, shAmt * 0.55);
+          // Warm indirect ground-bounce (fake GI): shaded walls & eaves pick up sunlit warmth from cobbles/sand
+          float backF = clamp(-dot(wN, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+          float giH = smoothstep(14.0, 0.5, vWPos.y) * (1.0 - uNight * 0.85);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uWarmBounce * (shAmt * backF * giH * 0.22);
+          // Sea bounce + sunlit dancing water caustics projected onto quay walls, pier pilings and hulls
+          float seaB = smoothstep(5.5, 0.0, vWPos.y) * smoothstep(0.45, -0.35, wN.y) * (1.0 - uNight * 0.65);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounceCol * (seaB * 0.16);
+          float cMask = smoothstep(2.6, 0.08, vWPos.y) * smoothstep(0.55, -0.35, wN.y) * (1.0 - uNight * 0.9) * (1.0 - uCloud * 0.55);
+          if (cMask > 0.01) {
+            vec2 cuv = (vWPos.xz + vec2(vWPos.y * 0.45, -vWPos.y * 0.35)) * 0.55;
+            float cA = abs(sN(cuv + vec2(uWTime * 0.28, -uWTime * 0.22)) - 0.5);
+            float cB = abs(sN(cuv * 1.65 - vec2(uWTime * 0.24, uWTime * 0.31) + 7.1) - 0.5);
+            float caustWeb = 1.0 - smoothstep(0.02, 0.11, min(cA, cB));
+            reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounceCol * (caustWeb * cMask * 0.48);
+          }
+        }
         reflectedLight.directDiffuse += lampLight(vWPos, wN, 0.0) * diffuseColor.rgb;
         if (sGloss > 0.0) { // creature skins: one soft wet highlight from the sun, a soft sheen at grazing angles
           vec3 sV = normalize(vViewPosition);
@@ -472,6 +535,26 @@ export function extendToon(mat) {
           reflectedLight.directDiffuse += directionalLights[0].color * (sGloss * 0.04 * smoothstep(0.1, 0.9, sSp));
           #endif
           reflectedLight.indirectDiffuse *= 1.0 + 0.35 * sGloss * pow(1.0 - abs(dot(normal, sV)), 3.0);
+        } else {
+          vec3 mV = normalize(vViewPosition);
+          // Stylized crisp specular gleam on metal/copper plates, ice, painted hulls and wet surfaces
+          float mSpec = (gSid == 12 || gSid == 23) ? 0.58 : (gSid == 24) ? 0.72 : (gSid == 19) ? 0.26 : 0.0;
+          mSpec = max(mSpec, max(sWet * 0.45, wlWet * 0.58));
+          if (mSpec > 0.01) {
+            #if NUM_DIR_LIGHTS > 0
+            vec3 mH = normalize(directionalLights[0].direction + mV);
+            float mSp = pow(max(dot(normal, mH), 0.0), (gSid == 24 || gSid == 23) ? 36.0 : 22.0);
+            reflectedLight.directDiffuse += directionalLights[0].color * (mSpec * 0.2 * smoothstep(0.18, 0.55, mSp));
+            #endif
+          }
+          if (uRimStr > 0.01) { // subtle golden-hour & moonlight rim edge
+            float fres = pow(1.0 - abs(dot(normal, mV)), 2.6);
+            float sunSide = smoothstep(-0.2, 0.65, dot(wN, uSunDir));
+            float upMask = smoothstep(-0.25, 0.35, wN.y);
+            float rim = fres * (0.32 + 0.68 * sunSide) * upMask;
+            rim = floor(rim * 5.0 + bayer4(gl_FragCoord.xy)) / 5.0;
+            reflectedLight.directDiffuse += uRimCol * (rim * uRimStr) * (0.45 + 0.55 * diffuseColor.rgb);
+          }
         }
         totalEmissiveRadiance += vec3(0.5 * sGlint);
         if (sWet > 0.01) {
@@ -479,7 +562,55 @@ export function extendToon(mat) {
           totalEmissiveRadiance += lampStreak(vWPos, 0.55, (sN(vWPos.xz * 1.7) - 0.5) * 0.5) * (0.16 * sWet * gl + 0.5 * sPud);
         }`);
   };
-  mat.customProgramCacheKey = () => 'saltwhistle-toon-7';
+  mat.customProgramCacheKey = () => 'saltwhistle-toon-9';
+  return mat;
+}
+
+// Living window glass: subtle sky glint by day; varied warm hearth/oil-lamp
+// tones, interior curtain shading, gentle flicker and dark upper rooms by night.
+function extendWindow(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, WORLD_U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLPos;\nvarying vec3 vWPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvLPos = position;\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\nuniform float uNight;\nuniform float uHour;\nuniform float uWTime;\nuniform vec3 uSkyRef;\nvarying vec3 vLPos;\nvarying vec3 vWPos;')
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        {
+          // Object-space cell keeps boat cabin windows steady while sailing; merged town uses world coords.
+          vec3 cell = floor(vLPos * vec3(0.72, 0.45, 0.72) + 0.12);
+          float h1 = sH(cell.xz + cell.y * 19.3);
+          float h2 = sH(cell.zx * 1.7 + cell.y * 37.1 + 11.0);
+          float gy = fract(vLPos.y * 0.75 + 0.15);
+          // Daytime glass: deeper teal interior + crisp diagonal sky glint
+          float glint = smoothstep(0.55, 0.85, fract((vLPos.x + vLPos.z) * 0.9 - vLPos.y * 1.1 + h1));
+          vec3 dayGlass = mix(vec3(0.11, 0.24, 0.34), mix(vec3(0.24, 0.44, 0.58), uSkyRef * 0.9, 0.55), 0.35 + 0.55 * glint);
+          dayGlass *= mix(0.76, 1.08, gy);
+          // Thumbnail renderer forces MAT.window.color to cool blue (r < b); respect that automatically.
+          float nightAmt = clamp((diffuseColor.r - diffuseColor.b) * 2.5, 0.0, 1.0) * smoothstep(0.04, 0.7, uNight);
+          if (nightAmt > 0.005) {
+            // Ground-floor shops & boat cabins stay warmly lit; upper bedrooms turn off progressively at night
+            float late = smoothstep(21.0, 23.5, uHour) + (1.0 - smoothstep(1.0, 4.5, uHour));
+            float offChance = vWPos.y > 5.2 ? mix(0.26, 0.44, clamp(late, 0.0, 1.0)) : 0.0;
+            float isLit = offChance > 0.001 ? smoothstep(offChance - 0.04, offChance + 0.06, h1) : 1.0;
+            vec3 warm = h2 < 0.28 ? vec3(1.18, 0.62, 0.22)
+                      : h2 < 0.62 ? vec3(1.14, 0.84, 0.38)
+                      : h2 < 0.86 ? vec3(1.12, 0.95, 0.62)
+                      : vec3(1.16, 0.74, 0.44);
+            // Warmer & brighter lower down (lamp/table), softly shaded near top lintel/curtain
+            float roomGrad = mix(1.16, 0.68, smoothstep(0.2, 0.92, gy));
+            float flick = h1 > 0.62 ? (0.93 + 0.07 * sin(uWTime * (4.6 + h2 * 3.8) + h1 * 41.0)) : 1.0;
+            float boost = 1.0 + 0.85 * nightAmt;
+            vec3 darkNight = vec3(0.06, 0.10, 0.19) + uSkyRef * (0.08 * glint);
+            vec3 litCol = warm * roomGrad * flick * boost;
+            diffuseColor.rgb = mix(dayGlass, mix(darkNight, litCol, isLit), nightAmt);
+          } else {
+            diffuseColor.rgb = dayGlass;
+          }
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'saltwhistle-window-1';
   return mat;
 }
 
@@ -487,8 +618,8 @@ export const MAT = {
   main: extendToon(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp, side: THREE.DoubleSide })),
   // Lamps, windows, bioluminescence. Brightness is driven globally by time of day.
   glow: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
-  // Glass: dark blue by day, warm and lit at night (colour driven by time of day).
-  window: new THREE.MeshBasicMaterial({ color: 0x3f6f8c, side: THREE.DoubleSide, toneMapped: false }),
+  // Glass: sky-glinted marine glass by day, varied warm hearth/lamp glow by night.
+  window: extendWindow(new THREE.MeshBasicMaterial({ color: 0x3f6f8c, side: THREE.DoubleSide, toneMapped: false })),
   // Always fully lit (sparks, UI-ish world markers)
   flat: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
   // Under-water silhouettes

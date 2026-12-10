@@ -56,8 +56,31 @@ export class Fx {
   constructor(scene, sea) {
     this.scene = scene;
     this.sea = sea;
-    const disc = new THREE.CircleGeometry(0.5, 7); disc.rotateX(-Math.PI / 2);
-    this.foam = new Pool(scene, disc, MAT.foam, 420);
+    const foamGeo = new THREE.PlaneGeometry(1.15, 1.15); foamGeo.rotateX(-Math.PI / 2);
+    const foamMat = new THREE.ShaderMaterial({
+      vertexShader: `varying vec2 vUv;
+        void main() { vUv = uv; vec4 mv = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          mv = instanceMatrix * mv;
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * mv; }`,
+      fragmentShader: `precision highp float;
+        varying vec2 vUv;
+        float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+        void main() {
+          vec2 q = vUv - 0.5;
+          float r = length(q) * 2.0;
+          float wob = n(vUv * 5.5) * 0.55 + n(vUv * 11.5 + 3.7) * 0.45;
+          float ring = smoothstep(0.92, 0.18, r + (wob - 0.5) * 0.58);
+          float holes = smoothstep(0.38, 0.66, wob + (0.38 - r * 0.55));
+          float a = ring * holes * 0.36;
+          if (a < 0.04) discard;
+          gl_FragColor = vec4(0.88, 0.96, 1.0, a);
+        }`,
+      transparent: true, depthWrite: false, toneMapped: false,
+    });
+    this.foam = new Pool(scene, foamGeo, foamMat, 420);
     this.foam.mesh.renderOrder = 2;
     const ring = new THREE.RingGeometry(0.42, 0.5, 12); ring.rotateX(-Math.PI / 2);
     this.rings = new Pool(scene, ring, MAT.foam, 40);
@@ -89,6 +112,20 @@ export class Fx {
     this.bolts = [];
     this.boltMat = new THREE.LineBasicMaterial({ color: 0xf4f8ff, toneMapped: false });
     this.streakTimer = 0;
+
+    // Quiet atmosphere motes: sunlit dust by day, warm moths round harbour lamps at night, biolum wisps in the deep
+    this.moteN = 64;
+    this.motes = new THREE.InstancedMesh(
+      new THREE.OctahedronGeometry(0.065, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+      this.moteN,
+    );
+    this.motes.frustumCulled = false;
+    this.motes.count = 0;
+    this.motes.renderOrder = 4;
+    this.motes.setColorAt(0, _col.set(0xfff2c2));
+    scene.add(this.motes);
+    this.moteData = Array.from({ length: this.moteN }, () => ({ x: rand(-1, 1), y: rand(0, 1), z: rand(-1, 1), ph: rand(TAU), sp: rand(0.6, 1.4), sz: rand(0.6, 1.35) }));
   }
 
   // --- emitters -------------------------------------------------------------
@@ -144,7 +181,7 @@ export class Fx {
   }
 
   // --- per frame ------------------------------------------------------------
-  update(dt, cam, weather) {
+  update(dt, cam, weather, env = {}) {
     const sea = this.sea;
     this.foam.update(dt, (p, d) => { p.x += p.vx * d; p.z += p.vz * d; p.vx *= 1 - d * 1.5; p.vz *= 1 - d * 1.5; }, (p) => {
       const k = p.age / p.life;
@@ -240,6 +277,74 @@ export class Fx {
         this.scene.remove(b);
         this.bolts.splice(i, 1);
       }
+    }
+
+    // quiet atmosphere motes
+    const calm = clamp(1 - rain * 1.4 - snow * 1.2, 0, 1);
+    const night = weather.night ?? 0, lowSun = weather.lowSun ?? 0;
+    const glow = env.glow ?? 0, lamps = env.lamps;
+    const t = this.clock;
+    let mn = 0;
+    if (calm > 0.05) {
+      _q.identity();
+      if (night > 0.45 && lamps && lamps.length > 0) {
+        // tiny warm golden moths / fireflies orbiting gently round nearby street & pier lamps
+        const count = Math.min(44, lamps.length * 2);
+        const fade = clamp((night - 0.45) / 0.35, 0, 1) * calm;
+        for (let i = 0; i < count; i++) {
+          const l = lamps[i % lamps.length];
+          if (!l || l.steady || (l.power ?? 1) <= 0.2 || l.range > 18) continue;
+          const m = this.moteData[i];
+          const a = t * (1.2 + m.sp * 0.9) + m.ph;
+          const r = 0.38 + (i & 1) * 0.32 + Math.sin(t * 0.9 + m.ph) * 0.16;
+          const s = m.sz * fade * (0.45 + 0.55 * Math.max(0, Math.sin(t * 2.4 * m.sp + m.ph)));
+          if (s < 0.08) continue;
+          _p.set(l.x + Math.cos(a) * r, l.y + 0.1 + Math.sin(t * 1.7 + m.ph * 2) * 0.36, l.z + Math.sin(a) * r);
+          _s.set(s, s, s);
+          _m.compose(_p, _q, _s);
+          this.motes.setMatrixAt(mn, _m);
+          this.motes.setColorAt(mn, _col.setHex(i % 3 === 0 ? 0xffc86a : 0xffe8a0));
+          mn++;
+        }
+      } else if (night > 0.35 && glow > 0.15) {
+        // bioluminescent wisps drifting over deep dark water
+        const count = Math.floor(36 * clamp(glow, 0, 1) * calm);
+        for (let i = 0; i < count; i++) {
+          const m = this.moteData[i];
+          const x = cam.x + m.x * 26 + Math.sin(t * 0.35 * m.sp + m.ph) * 1.8;
+          const z = cam.z + m.z * 26 + Math.cos(t * 0.3 * m.sp + m.ph) * 1.8;
+          const y = sea.height(x, z) + 0.35 + m.y * 2.4 + Math.sin(t * 1.1 + m.ph) * 0.3;
+          const s = m.sz * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 1.8 * m.sp + m.ph)));
+          _p.set(x, y, z); _s.set(s, s, s);
+          _m.compose(_p, _q, _s);
+          this.motes.setMatrixAt(mn, _m);
+          this.motes.setColorAt(mn, _col.setHex(i % 2 ? 0x56f5e8 : 0x92fff4));
+          mn++;
+        }
+      } else if (night <= 0.45 && (lowSun > 0.05 || (weather.p.rays ?? 0) > 0.08)) {
+        // sunlit dust / pollen drifting lazily on clear or golden-hour days
+        const vis = clamp((lowSun * 0.9 + (weather.p.rays ?? 0) * 1.4) * (1 - night * 1.8) * calm, 0, 1);
+        const count = Math.floor(34 * vis);
+        const colHex = lowSun > 0.25 ? 0xffd082 : 0xfff4c8;
+        for (let i = 0; i < count; i++) {
+          const m = this.moteData[i];
+          const x = cam.x + m.x * 24 + Math.sin(t * 0.28 * m.sp + m.ph) * 2.2;
+          const z = cam.z + m.z * 24 + Math.cos(t * 0.24 * m.sp + m.ph) * 2.2;
+          const y = 1.6 + m.y * 9.5 + Math.sin(t * 0.65 + m.ph) * 0.45;
+          const s = m.sz * vis * (0.35 + 0.65 * Math.max(0, Math.sin(t * 1.2 * m.sp + m.ph)));
+          if (s < 0.08) continue;
+          _p.set(x, y, z); _s.set(s, s, s);
+          _m.compose(_p, _q, _s);
+          this.motes.setMatrixAt(mn, _m);
+          this.motes.setColorAt(mn, _col.setHex(colHex));
+          mn++;
+        }
+      }
+    }
+    this.motes.count = mn;
+    if (mn > 0) {
+      this.motes.instanceMatrix.needsUpdate = true;
+      if (this.motes.instanceColor) this.motes.instanceColor.needsUpdate = true;
     }
   }
 }

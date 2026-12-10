@@ -98,6 +98,8 @@ vec3 seaPoint(vec2 p0, out vec3 tx, out vec3 tz, out float pk) {
 const VERT = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
+uniform vec4 uHull[${NH}];
+uniform vec4 uHullB[${NH}];
 ${WAVES_GLSL}
 varying vec3 vWorld;
 varying vec2 vP0;
@@ -106,6 +108,21 @@ void main() {
   vec2 p0 = (modelMatrix * vec4(position, 1.0)).xz;
   vec3 tx, tz; float pk;
   vec3 P = seaPoint(p0, tx, tz, pk);
+  // Keep wave crests from clipping up through the floorboards of open hulls
+  for (int i = 0; i < ${NH}; i++) {
+    vec4 hb = uHullB[i];
+    if (hb.w <= 0.0) continue;
+    vec4 ha = uHull[i];
+    vec2 q = P.xz - ha.xy;
+    float lz = dot(q, ha.zw);
+    float lx = dot(q, vec2(ha.w, -ha.z));
+    float nz = lz / max(hb.x, 0.2);
+    if (abs(nz) < 1.05 && abs(lx) < hb.y * 1.15) {
+      float wid = hb.y * (1.0 - 0.55 * smoothstep(0.1, 1.0, nz) - 0.12 * smoothstep(0.3, 1.0, -nz));
+      float inside = 1.0 - smoothstep(0.7, 0.96, length(vec2(lx / max(wid, 0.05), nz)));
+      P.y -= inside * (1.1 + hb.y * 0.25) * hb.w;
+    }
+  }
   vP0 = p0; vWorld = P;
   vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);
   vec4 worldPosition = vec4(P, 1.0);
@@ -132,6 +149,8 @@ uniform vec3 uFoam;
 uniform vec3 uSunDir;
 uniform vec3 uSunCol;
 uniform vec3 uAmbient;
+uniform vec3 uSkyCol;
+uniform float uNight;
 uniform vec2 uWind;
 // Patterns that run with the wind (ripples, whitecaps, cloud shadows) are drawn in the wind's own frame:
 // uWF.xy is the wind, uWF.zw an offset kept so that turning the wind turns them about the view, not about the
@@ -251,15 +270,16 @@ void main() {
   // 5 on the bright fields of look 2). ---
   float sOcean = step(0.5, uStyle) * step(uStyle, 2.5);   // 1, 2: smooth shading
   float sAny = step(0.5, uStyle);
-  float sMid = step(3.5, uStyle);                          // 4, 5
+  float sMid = step(3.5, uStyle);                          // 4, 5, 6
+  float sPaint = step(5.5, uStyle);                        // 6: painterly living sea (SSS, sky Fresnel, rippled ridges, sun/moon shimmer)
   float sLook2 = step(1.5, uStyle) * step(uStyle, 2.5) + sMid;   // looks built on 2's glitter and foam counts
   vec2 wd = uWF.xy;
   vec2 pw = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uWF.zw;    // along the wind, across it
   vec3 Nd = N; float patchy = 0.5, spark = 0.0, cap = 0.0;
   if (sAny > 0.5) {
     patchy = fbm(p * 0.016 + uDrift * 0.008 + 3.0);
-    // ripples & sun glitter: skip expensive normal perturbation at night when uSparkle is off (on non-ocean styles)
-    if (sOcean > 0.5 || uSparkle > 0.001) {
+    // ripples & sun glitter: uStyle 6 always computes wind ripples so ridges and moonlight shimmer stay organic
+    if (sOcean > 0.5 || sPaint > 0.5 || uSparkle > 0.001) {
       float rs = mix(1.0, 0.3, sMid);                        // ripple speed
       vec2 ra = vec2((pw.x + uTime * 0.7 * rs) * 0.7, pw.y * 1.2);     // ripples run across the wind
       float e = 0.18;
@@ -283,8 +303,8 @@ void main() {
     // whitecaps: patches of broken white, stretched downwind, fixed in the sea and slowly drifting
     vec2 cq = vec2(pw.x * 0.3, pw.y * 0.8) - vec2(uTime * mix(0.07, 0.025, sMid), 0.0);
     float cn = fbm(cq) * 0.65 + fbm(cq * 2.7 + 5.0) * 0.35;
-    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y + 0.07 * sMid * (1.0 - storm);   // look 5: far fewer patches in fair weather (owner: too busy)
-    // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-5 let each patch breathe slowly
+    float th = mix(mix(0.76, 0.6, storm), mix(0.84, 0.7, storm), sLook2) - 0.08 * uTune.y + 0.07 * sMid * (1.0 - storm);   // look 5/6: far fewer patches in fair weather
+    // looks 1-3 lift them on the passing crests (they flicker as the crests run); 4-6 let each patch breathe slowly
     float lift = mix(smoothstep(-0.3, 1.6, hS) * 0.16 + fold * 0.25, 0.09 + 0.05 * sin(uTime * 0.45 + sH(floor(cq * 0.7)) * 6.283), sMid);
     float capA = step(th, cn + lift);
     if (capA > 0.0) {
@@ -293,7 +313,28 @@ void main() {
     }
   }
   vec3 col;
-  if (uStyle > 4.5) {
+  if (sPaint > 0.5) {
+    // uStyle 6: organic wind-rippled wave bands, translucent emerald subsurface glow on thin crests,
+    // and dynamic sky Fresnel so golden hour, noon and moonlit night each tint the sea naturally.
+    vec3 V = normalize(cameraPosition - vWorld);
+    vec3 Nmix = normalize(mix(N, Nd, 0.58));
+    float fR = clamp(dot(Nmix.xz / max(Nmix.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);
+    float waveTone = floor(clamp(fR * 0.36 + 0.5, 0.0, 0.999) * 5.0 + dth) / 5.0;
+    float pq = floor(patchy * 5.0 + dth) / 5.0;
+    float trough = mix(0.86, 1.08, smoothstep(-1.2, 1.2, hS));
+    vec3 base = mix(uDeep * 0.82, uMid, 0.26 + 0.54 * pq) * trough;
+    col = mix(mix(uDeep * 0.76, base, smoothstep(0.0, 0.55, waveTone)), mix(base, uLight, 0.52), smoothstep(0.45, 1.0, waveTone));
+    // Subsurface scattering: sunlit thin crests glow translucent turquoise-emerald from within
+    float sss = smoothstep(0.2, 1.55, hS) * (0.4 + 0.6 * clamp(fold * 1.5, 0.0, 1.0)) * (1.0 - uNight * 0.85) * (1.0 - uCloud * 0.45);
+    col += mix(uLight, uShallow, 0.58) * (sss * 0.34);
+    // Sky Fresnel reflection: tilted wave faces pick up sunset amber, noon azure or silver-blue night sky
+    float fres = pow(1.0 - clamp(dot(Nmix, V), 0.0, 1.0), 3.0);
+    float fresQ = floor(fres * 6.0 + dth) / 6.0;
+    col = mix(col, mix(uLight, uSkyCol, 0.72), fresQ * (0.28 + 0.22 * (1.0 - uNight * 0.3)));
+    // Organic rippled crest highlight
+    float rGlint = edge(1.12, fR) * edge(mix(0.35, 0.24, storm), fold);
+    col = mix(col, mix(uLight, uFoam, 0.55), rGlint * 0.82);
+  } else if (uStyle > 4.5) {
     // the old crisp bands, painted over the bright fields of look 2
     float pq = floor(patchy * 4.0 + dth) / 4.0;
     vec3 base = mix(uDeep, uMid, 0.4 + 0.45 * pq) * vec3(0.95, 1.0, 1.04);
@@ -326,36 +367,40 @@ void main() {
     d += (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
     float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
     shallow = max(shallow, sh * isl.w);
-    // breakers: a broad lacy band that washes in and out, and a thinner broken line farther off
+    // breakers: finer lacy surf line in uStyle 6, broad band in legacy styles
     float dn = d + (sN(p * 0.33 + isl.yx) - 0.5) * 3.2;
     float wash = sin(uTime * 0.8 + isl.x + sN(p * 0.07) * 5.0);
-    float ring = dn - 1.4 - wash * 1.1;
-    float ring2 = dn - 6.0 - sin(uTime * 0.6 + isl.z + 2.0) * 1.5;
-    float f = (1.0 - smoothstep(0.5, 1.5, abs(ring))) + 0.75 * (1.0 - smoothstep(0.15, 0.6, abs(ring2))) * step(0.42, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
+    float ring = dn - 1.3 - wash * 1.05;
+    float ring2 = dn - 5.8 - sin(uTime * 0.6 + isl.z + 2.0) * 1.4;
+    float rW = mix(1.5, 0.95, sPaint);
+    float f = (1.0 - smoothstep(rW * 0.32, rW, abs(ring))) + 0.68 * (1.0 - smoothstep(0.15, 0.55, abs(ring2))) * step(0.45, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
     float inside = step(-2.5, d);
-    shoreRim = max(shoreRim, (1.0 - smoothstep(0.8, 2.6, abs(ring))) * inside);
+    shoreRim = max(shoreRim, (1.0 - smoothstep(0.6, 2.2, abs(ring))) * inside);
     shore = max(shore, f * inside);
   }
   float open = 1.0 - step(uCalm.x, p.x) * step(uCalm.y, p.y) * step(p.x, uCalm.z) * step(p.y, uCalm.w);
   shore *= open; shoreRim *= open;
-  // dithered edge between open water and the pale shallows
-  float shBand = floor(clamp(shallow, 0.0, 0.999) * 5.0 + dth) / 5.0;
-  col = mix(col, uShallow * (0.78 + 0.32 * toneQ), shBand * 0.85);    // the bands still show over the pale shallows
+  // dithered edge between open water and the pale shallows (richer Beer-Lambert absorption in uStyle 6)
+  float shBand = floor(clamp(shallow, 0.0, 0.999) * mix(5.0, 7.0, sPaint) + dth) / mix(5.0, 7.0, sPaint);
+  vec3 shCol = mix(uShallow * (0.78 + 0.32 * toneQ), mix(uShallow * 0.88, uShallow * vec3(1.06, 1.12, 1.02), shBand) * (0.82 + 0.24 * toneQ), sPaint);
+  col = mix(col, shCol, shBand * 0.86);
   // the sea bed showing through: weed and stones as soft darker shapes
   if (shallow > 0.3) {
     float bed = step(0.62, sN(p * 0.23 + 3.0) * 0.7 + sN(p * 0.9) * 0.3);
-    col = mix(col, uMid * 0.9, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
+    col = mix(col, uMid * 0.88, bed * 0.3 * smoothstep(0.3, 0.75, shallow));
   }
 
-  // --- caustic net: a wobbling web of light over the sand of the shallows ---
+  // --- caustic net: a wobbling web of light over the sand of the shallows (sun-driven in uStyle 6) ---
   {
-    float k = 0.5 * shallow * (1.0 - uIce * 0.6);
+    float sunVis = mix(1.0, (1.0 - uNight * 0.88) * (1.0 - uCloud * 0.45), sPaint);
+    float k = 0.52 * shallow * (1.0 - uIce * 0.6) * sunVis;
     if (k > 0.01) {
       vec2 wq = p + (vec2(sN(p * 0.35 + uTime * 0.05), sN(p * 0.35 + 19.0 - uTime * 0.04)) - 0.5) * 2.4;
       float c1 = caust(wq / 2.6, uTime * 0.55);
       float line = step(c1, max(0.045, uPix * 0.32));
       if (shallow > 0.15) line = max(line, step(caust(wq / 1.55 + 7.0, uTime * 0.7), max(0.05, uPix * 0.5)) * smoothstep(0.15, 0.5, shallow));
-      col = mix(col, uLight * 1.25, line * k);
+      vec3 cCol = mix(uLight * 1.25, mix(uLight * 1.25, uShallow * 1.45 * max(uSunCol, vec3(0.6)), 0.55), sPaint);
+      col = mix(col, cCol, line * k);
     }
   }
 
@@ -420,7 +465,7 @@ void main() {
   col = mix(col, mix(uLight, uFoam, 0.3), clamp(hullLift, 0.0, 1.0) * 0.6);   // the raised water catches the light
   col = mix(col, uDeep * 0.85, clamp(hullTrough, 0.0, 1.0) * 0.45);
   float hullFoam = clamp(foam - foam0, 0.0, 1.0);                           // white water a hull made: kept bright at night
-  col = mix(col, mix(uLight, uFoam, 0.4), (step(0.12, aer) * 0.3 + step(0.5, aer) * 0.2));   // churned, bubbly water, in two flat steps
+  col = mix(col, mix(mix(uLight, uShallow, 0.45 * sPaint), uFoam, 0.42), (step(0.1, aer) * 0.34 + step(0.45, aer) * 0.24));   // churned, bubbly turquoise water
   // --- quay walls and piers: water darkens and laps along the stone ---
   // Overlapping boxes (the pier and its wider head) count as one shape: take the nearest edge of them all first,
   // so one box's froth never runs on into the water under another and stops there in a straight line.
@@ -478,6 +523,22 @@ void main() {
   col = mix(col, uFoam * max(uAmbient + uSunCol * 0.75 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
   if (spark > 0.0) col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
+  // --- golden sun & silver-blue moon shimmer bars across the waves (uStyle 6) ---
+  if (sPaint > 0.5) {
+    vec3 sDir = normalize(uSunDir);
+    // Tilt specular lobe slightly toward vertical for our 38-deg orthographic camera so crests catch sunset gold & moonlight silver
+    vec3 sAim = normalize(vec3(sDir.x * 0.45, 0.9, sDir.z * 0.45));
+    float rowH = max(uPix * 2.1, 0.14);
+    float rId = floor(r.y / rowH);
+    float rGate = smoothstep(0.45, 0.72, sN(vec2(rId * 2.7 + 4.1, uTime * 1.45 + r.x * 0.55)));
+    float ndh = max(dot(Nd, sAim), 0.0);
+    float spec = smoothstep(0.978, 0.997, ndh) * smoothstep(-0.1, 1.1, hS);
+    float lowF = 1.0 - smoothstep(0.28, 0.78, sDir.y);
+    float shim = spec * rGate * mix(0.32, 1.15, lowF) * (1.0 - uCloud * 0.7) * (1.0 - foam);
+    vec3 shimCol = mix(uSunCol * 1.45, vec3(0.75, 0.9, 1.25), uNight);
+    col += shimCol * (shim * mix(0.65, 0.42, uNight)) * mix(0.35, 1.0, shadow);
+  }
+
   // --- lantern reflections: a stack of short bright bars running toward the camera ---
   if (uLampN > 0) {
     vec3 rh = cellSteps(uPix * 2.0, 0.02);
@@ -486,7 +547,9 @@ void main() {
     col += rl * 0.5 * (1.0 - foam);
   }
 
-  gl_FragColor = vec4(col, 1.0);
+  // Encode water reflection mask in alpha (solid geometry writes 1.0; calm harbour/near-quay water writes ~0.18..0.45)
+  float reflCalm = clamp((1.0 - open) * 0.9 + smoothstep(14.0, 0.0, dQ) * 0.9 + shallow * 0.45 + hullShade * 0.55, 0.0, 0.95) * (1.0 - clamp(foam * 1.5, 0.0, 1.0));
+  gl_FragColor = vec4(col, 0.84 - reflCalm * 0.66);
   #include <colorspace_fragment>
 }
 `;
@@ -625,12 +688,14 @@ export class Sea {
         uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
         uSunCol: { value: new THREE.Color(0xffffff) },
         uAmbient: { value: new THREE.Color(0x666666) },
+        uSkyCol: { value: new THREE.Color(0x9ed2f5) },
+        uNight: { value: 0 },
         uWind: { value: new THREE.Vector2(1, 0) },
         uWF: { value: new THREE.Vector4(1, 0, 0, 0) }, uDrift: { value: new THREE.Vector2(0, 0) },
         uRain: { value: 0 }, uCloud: { value: 0 }, uGlow: { value: 0 },
         uSparkle: { value: 1 }, uIce: { value: 0 }, uPix: { value: 0.1 },
         uTune: { value: new THREE.Vector4(...((new URLSearchParams(globalThis.location?.search ?? '').get('tune') ?? '0.5,0.5,0,0').split(',').map(Number).concat([0, 0, 0, 0]).slice(0, 4).map((v) => v || 0))) },
-        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 5) },
+        uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 6) },
       },
     ]);
     // lantern uniforms are shared with every lit material

@@ -19,16 +19,19 @@ const KEYS = ['wave', 'wind', 'fog', 'rain', 'snow', 'cloud', 'rays', 'bolt', 'd
 
 // hour, sun colour, sun intensity, sky, ground, hemi intensity, tint rgb, night
 const DAY_KEYS = [
-  [0, 0x8fa8ff, 0.55, 0x33467a, 0x0a1020, 0.62, [0.62, 0.72, 1.0], 1],
-  [4.6, 0x8fa8ff, 0.55, 0x33467a, 0x0a1020, 0.62, [0.62, 0.72, 1.0], 1],
-  [6.2, 0xffa870, 1.3, 0xffc0a0, 0x35506b, 0.85, [1.06, 0.94, 0.9], 0.4],
-  [8.5, 0xfff2d8, 2.2, 0xcfe8ff, 0x35506b, 1.1, [1, 1, 1], 0],
-  [16.5, 0xfff2d8, 2.2, 0xcfe8ff, 0x35506b, 1.1, [1, 1, 1], 0],
-  [19, 0xff8452, 1.35, 0xffa98a, 0x3a3560, 0.85, [1.08, 0.9, 0.88], 0.4],
-  [20.8, 0x8fa8ff, 0.55, 0x33467a, 0x0a1020, 0.62, [0.62, 0.72, 1.0], 1],
-  [24, 0x8fa8ff, 0.55, 0x33467a, 0x0a1020, 0.62, [0.62, 0.72, 1.0], 1],
+  [0, 0x8eaaff, 0.58, 0x30457a, 0x0a1022, 0.62, [0.62, 0.72, 1.0], 1],
+  [4.6, 0x8eaaff, 0.58, 0x30457a, 0x0a1022, 0.62, [0.62, 0.72, 1.0], 1],
+  [6.1, 0xffaa6e, 1.35, 0x9ec0e8, 0x2c3c60, 0.85, [1.04, 0.96, 0.94], 0.45],
+  [7.3, 0xffe4b8, 1.95, 0xbfe0ff, 0x324d6c, 1.02, [1.02, 0.99, 0.97], 0.08],
+  [9.0, 0xfff3dc, 2.25, 0xcfe8ff, 0x345270, 1.1, [1, 1, 1], 0],
+  [16.0, 0xfff3dc, 2.25, 0xcfe8ff, 0x345270, 1.1, [1, 1, 1], 0],
+  [17.8, 0xffb470, 1.85, 0xa8c8f0, 0x2d3f66, 0.96, [1.04, 0.97, 0.95], 0.14],
+  [18.8, 0xff8c4e, 1.45, 0x8ca8de, 0x262e56, 0.86, [1.05, 0.93, 0.93], 0.42],
+  [19.7, 0xc094c8, 0.78, 0x5468a2, 0x182040, 0.72, [0.8, 0.82, 1.0], 0.78],
+  [20.8, 0x8eaaff, 0.58, 0x30457a, 0x0a1022, 0.62, [0.62, 0.72, 1.0], 1],
+  [24, 0x8eaaff, 0.58, 0x30457a, 0x0a1022, 0.62, [0.62, 0.72, 1.0], 1],
 ];
-const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
 
 export class Weather {
   constructor() {
@@ -47,6 +50,8 @@ export class Weather {
     this.tint = new THREE.Color(1, 1, 1);
     this.sunInt = 2.2; this.hemiInt = 1.1;
     this.sunDir = new THREE.Vector3(-0.45, 0.8, 0.35).normalize();
+    this.sunFade = 1;
+    this.lowSun = 0;
     this.forced = null;
     this.remote = null; // co-op: weather type dictated by the host
     this.wet = 0; // how soaked the world is: rises in rain, dries slowly
@@ -99,11 +104,18 @@ export class Weather {
     this.hemiInt = lerp(a[5], b[5], k);
     this.tint.setRGB(lerp(a[6][0], b[6][0], k), lerp(a[6][1], b[6][1], k), lerp(a[6][2], b[6][2], k));
     this.night = lerp(a[7], b[7], k);
-    const isNight = hour < 5.4 || hour > 20;
+    const isNight = hour < 5.4 || hour > 20.0;
+    // Fade directional intensity cleanly across the 5:24 / 20:00 sun<->moon flip so shadows never pop.
+    const cross = Math.min(Math.abs(hour - 5.4), Math.abs(hour - 20.0));
+    this.sunFade = clamp(cross / 0.35, 0.12, 1);
+    // Golden-hour factor: peaks near dawn (6:30) and sunset (18:20)
+    const dawn = Math.max(0, 1 - Math.abs(hour - 6.5) / 1.4);
+    const dusk = Math.max(0, 1 - Math.abs(hour - 18.35) / 1.5);
+    this.lowSun = Math.max(dawn, dusk);
     if (isNight) this.sunDir.set(0.35, 0.85, -0.25).normalize();
     else {
       const ang = ((hour - 5.4) / 14.6) * Math.PI;
-      this.sunDir.set(-Math.cos(ang) * 0.75, Math.max(0.28, Math.sin(ang)) + 0.12, 0.38).normalize();
+      this.sunDir.set(-Math.cos(ang) * 0.78, Math.max(0.24, Math.sin(ang)) + 0.1, 0.38).normalize();
     }
 
     // --- lightning ---
@@ -127,26 +139,39 @@ export class Weather {
     const flick = this.flash > 0.3 ? 1 + this.flash * 2.5 : 1;
     gfx.sunDir.copy(this.sunDir);
     gfx.sun.color.copy(this.sunCol);
-    gfx.sun.intensity = this.sunInt * dim * (1 - p.cloud * 0.25) * flick;
+    gfx.sun.intensity = this.sunInt * dim * (1 - p.cloud * 0.25) * this.sunFade * flick;
     gfx.hemi.color.copy(this.sky);
     gfx.hemi.groundColor.copy(this.ground);
     gfx.hemi.intensity = this.hemiInt * (0.75 + dim * 0.25) * flick;
     const u = gfx.post.uniforms;
     u.uTint.value.copy(this.tint).multiplyScalar(0.8 + dim * 0.2);
-    u.uSat.value = 0.82 + dim * 0.24 - p.fog * 0.2;
+    u.uSat.value = 0.84 + dim * 0.24 - p.fog * 0.18;
     u.uFog.value = p.fog;
-    _c1.setHex(0xcdd8de).lerp(_c2.setHex(0x55626c), clamp(p.rain * 0.8, 0, 1)).lerp(_c2.setHex(0x101a2c), this.night * 0.85);
+    // Cooler twilight mist colour at dusk/night so warm lantern scattering pops cleanly
+    _c1.setHex(0xcdd8de)
+      .lerp(_c2.setHex(0x55626c), clamp(p.rain * 0.8, 0, 1))
+      .lerp(_c2.setHex(0x4a5b82), this.lowSun * 0.45)
+      .lerp(_c2.setHex(0x101c30), this.night * 0.85);
     u.uFogCol.value.copy(_c1);
     u.uFlash.value = this.flash * 0.55;
-    u.uRays.value = p.rays * (1 - this.night) ** 2 * 0.2;
+    u.uRays.value = (p.rays + this.lowSun * 0.18 * (1 - p.fog)) * (1 - this.night) ** 2 * 0.22;
     u.uRayCol.value.copy(this.sunCol);
-    u.uVig.value = 0.3 + (1 - dim) * 0.35 + this.night * 0.18;
+    u.uVig.value = 0.28 + (1 - dim) * 0.34 + this.night * 0.18;
+    u.uAoStr.value = 0.48 + this.lowSun * 0.08 - p.fog * 0.18;
+    u.uAoTint.value.setHex(0x3a527c).lerp(_c2.setHex(0x28305a), this.lowSun * 0.55).lerp(_c2.setHex(0x121b34), this.night * 0.7);
+    u.uReflStr.value = (0.24 + this.lowSun * 0.08 + this.night * 0.1) * (1 - p.fog * 0.65) * (1 - p.rain * 0.45);
     gfx.scene.background.copy(_c1.setHex(0x0b2233));
 
     const s = sea.uniforms;
     s.uSunDir.value.copy(this.sunDir);
     s.uSunCol.value.copy(this.sunCol).multiplyScalar((this.sunInt / 2.2) * dim * flick);
     s.uAmbient.value.copy(this.sky).multiplyScalar(this.hemiInt * 0.42 * (0.7 + dim * 0.3));
+    // Sky Fresnel tint on waves: crisp azure by day, glowing amber-peach at sunset, cool silver-indigo at night
+    s.uSkyCol.value.setHex(0x9ed4f8)
+      .lerp(_c2.setHex(0xffb478), this.lowSun * 0.85)
+      .lerp(_c2.setHex(0x4662a4), this.night * 0.9)
+      .lerp(_c2.setHex(0x6e7f90), clamp((1 - dim) * 1.4 + p.fog * 0.6, 0, 0.75));
+    s.uNight.value = this.night;
     s.uRain.value = p.rain;
     s.uCloud.value = p.cloud * (1 - this.night * 0.6);
     s.uSparkle.value = (1 - p.cloud * 0.7) * (1 - this.night * 0.5) * dim;
@@ -154,8 +179,21 @@ export class Weather {
     s.uIce.value = zoneIce;
     const glow = clamp(this.night + (1 - dim) * 0.5, 0, 1);
     setNightLevel(glow);
-    u.uBloom.value = 0.3 + 0.55 * glow + this.flash * 0.6;
+    u.uBloom.value = 0.32 + 0.58 * glow + this.lowSun * 0.12 + this.flash * 0.6;
     WORLD_U.uWet.value = this.wet;
+    WORLD_U.uNight.value = this.night;
+    WORLD_U.uHour.value = this.hour;
+    WORLD_U.uSunDir.value.copy(this.sunDir);
+    WORLD_U.uCloud.value = s.uCloud.value;
+    WORLD_U.uCloudDrift.value.copy(s.uDrift.value);
+    WORLD_U.uWindVec.value.set(Math.sin(this.windDir) * this.wind, Math.cos(this.windDir) * this.wind);
+    WORLD_U.uShadowTint.value.setHex(0x7ca2dc).lerp(_c2.setHex(0x6470c4), this.lowSun * 0.7).lerp(_c2.setHex(0x4c66aa), this.night * 0.65);
+    WORLD_U.uBounceCol.value.setHex(0x42b4b8).lerp(_c2.setHex(0x2d688a), this.lowSun * 0.5).lerp(_c2.setHex(0x1b3358), this.night * 0.8);
+    WORLD_U.uWarmBounce.value.setHex(0xe2bc8c).lerp(_c2.setHex(0xff9a58), this.lowSun * 0.75).multiplyScalar(dim * (1 - this.night * 0.85));
+    // Warm amber rim during golden hour/dawn, cool silver-blue moonlight rim at night, whisper of sky rim at noon
+    _c2.setHex(0xd8eeff).lerp(_c3.setHex(0xffb866), this.lowSun).lerp(_c3.setHex(0x90b4ff), clamp((this.night - 0.35) * 1.55, 0, 1));
+    WORLD_U.uRimCol.value.copy(_c2);
+    WORLD_U.uRimStr.value = (0.08 + this.lowSun * 0.34 + this.night * 0.22) * dim * (1 - p.fog * 0.55);
     WORLD_U.uSkyRef.value.copy(this.sky).multiplyScalar(this.hemiInt * 0.5 * (0.6 + dim * 0.4)).lerp(_c2.copy(u.uFogCol.value), 0.35);
   }
 }

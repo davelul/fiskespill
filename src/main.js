@@ -544,7 +544,7 @@ class Game {
     }
     this.dialogue.update(dtReal);
     coop.update(dtReal);
-    this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather);
+    this.fx.update(dt, { x: this.gfx.target.x, z: this.gfx.target.z }, weather, { glow: zoneBlend(info, 'glow'), lamps: this._cands });
 
     // ---- camera, lighting, render ----
     this._camera(dtReal);
@@ -636,10 +636,14 @@ class Game {
     const tx = this.gfx.target.x, tz = this.gfx.target.z;
     const reach = this.gfx.viewH * 1.5 + 12;
     if (night > 0.05) {
-      for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, d: 0 }); }
+      for (const l of ship.model.parts.lights) { ship.toWorld(l.x, l.y, l.z, _v); c.push({ x: _v.x, y: _v.y, z: _v.z, color: l.color, range: l.range, power: l.power, steady: l.steady, d: 0 }); }
       for (const list of [this.harbor.lights, this.world.lights, this.extraLights, this.life.lights]) {
         if (!list) continue;
-        for (const l of list) { const d = Math.hypot(l.x - tx, l.z - tz); if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, d }); }
+        for (const l of list) {
+          if (l.power !== undefined && l.power <= 0.001) continue;
+          const d = Math.hypot(l.x - tx, l.z - tz);
+          if (d < reach + l.range) c.push({ x: l.x, y: l.y, z: l.z, color: l.color, range: l.range, power: l.power, steady: l.steady, d });
+        }
       }
       // big lamps reach further, so they stay in the list longer
       for (const l of c) l.k = l.d - l.range * 1.5;
@@ -648,13 +652,17 @@ class Game {
     const lp = WORLD_U.uLampPos.value, lc = WORLD_U.uLampCol.value;
     // lamps at the edge of the list fade out so they never pop
     const far = c.length > NLAMP ? c[NLAMP].k : Infinity;
+    const fogBoost = 1.35 + this.weather.p.fog * 0.25;
+    const t = this.time;
     let n = 0;
     for (let i = 0; i < NLAMP; i++) {
       const l = c[i];
       if (!l) { lp[i].w = 0; continue; }
       const fade = far === Infinity ? 1 : clamp((far - l.k) / 6, 0, 1);
-      lp[i].set(l.x, l.y + 0.3, l.z, l.range * 1.35);
-      lc[i].setHex(l.color).multiplyScalar(night * fade * (l.power ?? 1) * 1.15);
+      const ph = l.x * 1.7 + l.z * 2.3;
+      const flick = l.steady ? 1 : 0.93 + 0.07 * Math.sin(t * (3.6 + (Math.abs(ph) % 2.4)) + ph * 9);
+      lp[i].set(l.x, l.y + 0.3, l.z, l.range * fogBoost);
+      lc[i].setHex(l.color).multiplyScalar(night * fade * (l.power ?? 1) * flick * 1.15);
       n = i + 1;
     }
     WORLD_U.uLampN.value = n;

@@ -541,6 +541,16 @@ export function buildBoat(ship, up = {}) {
   lay.hatch = HOLD_HATCH;
   const k = Math.pow(ship.L / 8.6, 0.55); // gear scale
   const ctx = { b, ship, st, deckY, lay, k, up, hullPt: (t, sg, v, out) => hullPt(st, t, sg, v, out), stationAt: (t) => stationAt(st, t), parts: { smoke: [], lights: [] } };
+  // Classic maritime port (red, +X) & starboard (green, -X) navigation lanterns on cabin vessels
+  if (lay.roof) {
+    const rf = lay.roof, ny = rf.y - 0.16, nz = rf.z + rf.l * 0.26;
+    for (const [sg, col] of [[1, 0xff4646], [-1, 0x3dff7a]]) {
+      const nx = rf.x + sg * (rf.w / 2 + 0.12);
+      b.box(nx, ny - 0.04, nz, 0.12, 0.16, 0.14, 0x2a2d32);
+      b.layer('glow').sphere(nx + sg * 0.04, ny + 0.03, nz + 0.04, 0.065, col, 5).layer('main');
+      ctx.parts.lights.push({ x: nx + sg * 0.35, y: ny + 0.05, z: nz + 0.2, color: col, range: 6.0, power: 0.62, steady: true });
+    }
+  }
   addUpgradeModels(ctx);
 
   const group = b.build();
@@ -549,6 +559,31 @@ export function buildBoat(ship, up = {}) {
   const parts = ctx.parts;
 
   // --- animated parts ---
+  if (parts.spotAt) {
+    const sp = parts.spotAt, wide = 2.6 + Math.max(0, sp.tier - 3) * 0.9, len = 17 + Math.max(0, sp.tier - 3) * 4.5;
+    const sMat = new THREE.ShaderMaterial({
+      uniforms: { uOp: { value: 0 }, uCol: { value: new THREE.Color(sp.tier >= 5 ? 0xd4f0ff : 0xfff3c4) } },
+      vertexShader: `varying vec2 vUv; varying vec3 vVN;
+        void main() { vUv = uv; vVN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `precision highp float;
+        uniform float uOp; uniform vec3 uCol; varying vec2 vUv; varying vec3 vVN;
+        void main() {
+          float edge = pow(abs(normalize(vVN).z), 1.55);
+          float along = smoothstep(0.0, 0.08, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.55);
+          gl_FragColor = vec4(uCol * (0.9 + 0.55 * (1.0 - vUv.y)), edge * along * uOp);
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+    });
+    const sGeo = new THREE.CylinderGeometry(wide, 0.2, len, 14, 1, true);
+    sGeo.rotateX(Math.PI / 2); sGeo.translate(0, 0, len / 2 + 0.15);
+    const sMesh = new THREE.Mesh(sGeo, sMat);
+    sMesh.position.set(sp.x, sp.y, sp.z);
+    sMesh.rotation.x = 0.11; // angled gently down onto the water ahead
+    sMesh.visible = false;
+    sMesh.renderOrder = 3;
+    group.add(sMesh);
+    parts.searchlight = sMesh;
+  }
   if ((up.engine ?? 0) === 0) {
     parts.oars = addOars(group, ship, st, deckY);
     // whoever rows sits on the thwart just forward of the rowlocks, back to the bow, hands on the looms
