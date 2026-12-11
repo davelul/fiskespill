@@ -5,6 +5,16 @@ export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (t) => t * t * (3 - 2 * t);
 export const smoothstep = (a, b, v) => smooth(clamp((v - a) / (b - a), 0, 1));
+// The compass (phase D, 11 Dec 2026): north is straight up the screen. The camera looks along -x/-z, so north is
+// world (-1, -1)/sqrt2 and east (1, -1)/sqrt2. bearing() is 0 for north and turns clockwise, in degrees.
+export const bearing = (dx, dz) => ((Math.atan2(dx - dz, -(dx + dz)) * 180 / Math.PI) + 360) % 360;
+// A spot `m` metres from (0, 0) on compass bearing `deg`.
+export function atBearing(deg, m) {
+  const a = deg * Math.PI / 180, e = Math.sin(a) * m, n = Math.cos(a) * m;
+  return { x: Math.round((e - n) * Math.SQRT1_2), z: Math.round((-e - n) * Math.SQRT1_2) };
+}
+const COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+export const compassName = (dx, dz) => COMPASS8[Math.round(bearing(dx, dz) / 45) % 8];
 export const damp = (cur, target, rate, dt) => lerp(cur, target, 1 - Math.exp(-rate * dt));
 
 export function angDiff(a, b) {

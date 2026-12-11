@@ -397,12 +397,12 @@ export const QUESTS = [
   {
     id: 'q9', ch: 2, title: 'Puffin\'s Wings', giver: 'meg',
     offer: [
-      ['meg', 'More logs for the topsides and the thwarts. The rest of the yard went east, onto Gannet Bar. And then the bit nobody likes: fittings.'],
+      ['meg', 'More logs for the topsides and the thwarts. The rest of the yard went north-east, onto Gannet Bar. And then the bit nobody likes: fittings.'],
       ['meg', 'Bronze for the rudder, a proper tiller, rope, paint. Three hundred coins, and not a copper of it goes in my pocket.'],
       ['meg', 'Do that, and she is yours. A Puffin Skiff, built right here in Saltwhistle. First new boat off this slip in a year.'],
     ],
     steps: [
-      { type: 'spot', place: 'gannetBar', label: 'Load the logs', flag: 'logsGannet', text: 'Load the last logs on Gannet Bar, far out east', then: { card: 'Gannets scold you from every side while you lash the last of the old yard across the thwarts.' } },
+      { type: 'spot', place: 'gannetBar', label: 'Load the logs', flag: 'logsGannet', text: 'Load the last logs on Gannet Bar, far out to the north-east', then: { card: 'Gannets scold you from every side while you lash the last of the old yard across the thwarts.' } },
       {
         type: 'pay', npc: 'meg', money: 300, text: 'Bring Meg 300 coins for the fittings',
         short: [['meg', 'The timber is here. The bronze is not. Three hundred coins, and the chandler in the next bay will not take fish.']],
@@ -501,7 +501,7 @@ export const QUESTS = [
     id: 'q13', ch: 2, side: true, title: 'The Seal Count', giver: 'pip',
     offer: [
       ['pip', 'I am doing a project. It is about seals. I need to count them, but I am not allowed in boats past the pier.'],
-      ['pip', 'There are two sandbars where they lie in the sun: North Bar, straight out from the lighthouse, and Gannet Bar, far out east.'],
+      ['pip', 'There are two sandbars where they lie in the sun: North Bar, straight out from the lighthouse, and Gannet Bar, far out to the north-east.'],
       ['pip', 'Here, have my animal journal. Sail close to the seals and write down what you see, then I can count them. Write down anything else you meet too!'],
     ],
     steps: [
@@ -1265,11 +1265,11 @@ export const QUESTS = [
     offer: [
       ['amos', 'The radio picked something up last night, out over the Midnight Trench. A lightship\'s call sign. Nobody has heard it in twenty years.'],
       ['amos', 'The Last Lantern. They moored her over the trench so boats could see where the world ends and turn round. The story goes that her keeper never came ashore.'],
-      ['amos', 'If she is still out there, she will be hungry and out of oil. She is west of Frostfang, past the ice. Take fish, and take oil from Hattie.'],
+      ['amos', 'If she is still out there, she will be hungry and out of oil. She is far out west, over the Midnight Trench. Take fish, and take oil from Hattie.'],
     ],
     steps: [
       {
-        type: 'spot', place: 'lightship', npc: 'keeper', label: 'Come alongside the Last Lantern', flag: 'lightship', text: 'Find the lightship over the Midnight Trench, west of Frostfang',
+        type: 'spot', place: 'lightship', npc: 'keeper', label: 'Come alongside the Last Lantern', flag: 'lightship', text: 'Find the lightship over the Midnight Trench, far out west',
         lines: [
           ['keeper', 'A boat. A real one, with a person in it. Throw me a line, and mind my paint.'],
           ['you', 'Are you the keeper?'],
@@ -1298,7 +1298,7 @@ export const QUESTS = [
     id: 'q46', ch: 7, title: 'Lights in the Dark', giver: 'keeper',
     offer: [
       ['keeper', 'From here to the Maw it is black water. Things rise to any light that moves. But a light that stays put, they learn to leave alone.'],
-      ['keeper', 'I have five lamp buoys in the hold that nobody ever came for. Lay them in a line toward the Maw, west of here. Stop at each mark, drop the buoy and light it.'],
+      ['keeper', 'I have five lamp buoys in the hold that nobody ever came for. Lay them in a line toward the Maw, south-east of here. Stop at each mark, drop the buoy and light it.'],
       ['keeper', 'Things will come up to look while you work. Do not stop to argue with them.'],
     ],
     steps: [

@@ -8,8 +8,8 @@ import { ZONES, RARITY } from '../data/zones.js';
 import { carried } from '../data/relics.js';
 import { clamp, lerp, weightedPick, makeRng } from '../util.js';
 
-const SAVE_KEY = 'saltwhistle.save.v2';   // v2: the story begins on the quay; older saves are not carried over
-const SAVE_V = 2;
+const SAVE_KEY = 'saltwhistle.save.v3';   // v3: the new 20 km world (phase D); older saves are not carried over
+const SAVE_V = 3;
 export const DAY_LENGTH = 15 * 60; // real seconds per in-game day
 
 export function newState() {
@@ -568,13 +568,14 @@ export const hasCompass = (s = G.s) => !!(s.flags?.compass || s.done?.q7);
 export const hasChart = (s = G.s) => !!(s.flags?.chart || s.done?.q12);
 
 export function mythicStatus(zone, s = G.s) {
-  const sp = FISH.find((f) => f.zone === zone && f.rarity === 5) ?? null;
-  const list = FISH.filter((f) => f.zone === zone);
+  // the outer seas can hold more than one (phase D): sp is the first you have not landed yet
+  const list = FISH.filter((f) => f.zone === zone), all = list.filter((f) => f.rarity === 5);
+  const sp = all.find((f) => !s.journal[f.id]) ?? all[0] ?? null;
   const have = list.filter((f) => s.journal[f.id]).length;
   const need = Math.ceil(list.length * 0.4); // 40% of a zone's species unlocks active Mythic sightings there
-  const caught = !!(sp && s.journal[sp.id]);
-  const unlocked = caught || have >= need || !!(sp && s.seen[sp.id]);
-  return { sp, have, need, total: list.length, caught, unlocked };
+  const caught = all.length > 0 && all.every((f) => s.journal[f.id]);
+  const unlocked = caught || have >= need || all.some((f) => s.seen[f.id] || s.journal[f.id]);
+  return { sp, all, have, need, total: list.length, caught, unlocked };
 }
 
 // ---------------------------------------------------------------------------

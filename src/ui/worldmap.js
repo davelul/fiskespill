@@ -4,16 +4,17 @@
 // Dr. Wren's kelp forests are inked in after The Otter's Larder.
 
 import { G, saveGame } from '../game/state.js';
-import { ZONES, ZONE_COUNT, zoneInfo } from '../data/zones.js';
+import { ZONES, ZONE_COUNT, RINGS, OUTER_R, WORLD_EDGE, zoneInfo } from '../data/zones.js';
+import { atBearing } from '../util.js';
 import { PLACES, SURVEY_SPOTS } from '../world/landmarks.js';
 import { PORTS as PORT_LIST } from '../data/story.js';
 import { h, root } from './hud.js';
 import { icon, iconPath } from './icons.js';
 import { audio } from '../audio/audio.js';
 
-const CELL = 100, HALF = 48, N = HALF * 2;   // 96 x 96 squares of 100 m: the world out to 4.8 km
-const SEE = 160;                             // how far you can see around the boat, in metres
-const HOME_SEEN = 260;
+const CELL = 200, HALF = 104, N = HALF * 2;  // 208 x 208 squares of 200 m: the world out to 20.8 km (phase D)
+const SEE = 420;                             // how far you can see around the boat, in metres
+const HOME_SEEN = 700;
 const S = 720;                               // the map canvas, in CSS pixels
 
 const bits = new Uint8Array(N * N / 8);
@@ -88,9 +89,9 @@ export class WorldMap {
 
   // How far out the chart reaches: a little past the furthest square you have seen.
   _radius() {
-    let far = 600;
+    let far = 1600;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (has(i, j)) { const d = Math.hypot((i - HALF + 0.5) * CELL, (j - HALF + 0.5) * CELL); if (d > far) far = d; }
-    return Math.min(4800, Math.ceil(far * 1.18 / 100) * 100);
+    return Math.min(WORLD_EDGE + 800, Math.ceil(far * 1.18 / 200) * 200);
   }
 
   // The sea, coloured zone by zone, for one radius (kept until the radius changes).
@@ -126,20 +127,24 @@ export class WorldMap {
     c.drawImage(this._baseFor(R), 0, 0, W, W);
     // zone borders, dashed, as on the minimap
     c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 2; c.setLineDash([10, 8]);
-    for (let i = 2; i <= ZONE_COUNT; i++) if (ZONES[i].r0 < R * 1.45) { c.beginPath(); c.arc(C, C, ZONES[i].r0 * k, 0, Math.PI * 2); c.stroke(); }
+    for (let i = 2; i <= RINGS; i++) if (ZONES[i].r0 < R * 1.45) { c.beginPath(); c.arc(C, C, ZONES[i].r0 * k, 0, Math.PI * 2); c.stroke(); }
+    if (OUTER_R < R * 1.45) {
+      c.beginPath(); c.arc(C, C, OUTER_R * k, 0, Math.PI * 2); c.stroke();
+      for (const b of [45, 135, 225, 315]) { const a = atBearing(b, OUTER_R), e = atBearing(b, WORLD_EDGE), [x0, y0] = P(a.x, a.z), [x1, y1] = P(e.x, e.z); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }
+    }
     c.setLineDash([]);
     // fog over everything you have not seen: a soft-edged hole for every square you have
     let fog = this._fog;
-    if (!fog) { fog = this._fog = document.createElement('canvas'); fog.width = fog.height = 300; }
-    const f = fog.getContext('2d'), fk = 150 / R;
+    if (!fog) { fog = this._fog = document.createElement('canvas'); fog.width = fog.height = 600; }
+    const f = fog.getContext('2d'), fk = 300 / R;
     f.globalCompositeOperation = 'source-over';
-    f.fillStyle = '#c9c1ad'; f.fillRect(0, 0, 300, 300);
+    f.fillStyle = '#c9c1ad'; f.fillRect(0, 0, 600, 600);
     f.globalCompositeOperation = 'destination-out'; f.fillStyle = '#000';
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       if (!has(i, j)) continue;
       const wx = (i - HALF + 0.5) * CELL, wz = (j - HALF + 0.5) * CELL;
-      const u = 150 + (wx - wz) * Math.SQRT1_2 * fk, v = 150 + (wx + wz) * Math.SQRT1_2 * fk;
-      f.beginPath(); f.arc(u, v, CELL * 0.85 * fk, 0, Math.PI * 2); f.fill();
+      const u = 300 + (wx - wz) * Math.SQRT1_2 * fk, v = 300 + (wx + wz) * Math.SQRT1_2 * fk;
+      f.beginPath(); f.arc(u, v, Math.max(1.6, CELL * 0.9 * fk), 0, Math.PI * 2); f.fill();
     }
     c.filter = 'blur(6px)';
     c.drawImage(fog, 0, 0, W, W);
@@ -162,9 +167,11 @@ export class WorldMap {
     // zone names, up the screen side of each ring, once you have been there
     for (let i = 1; i <= ZONE_COUNT; i++) {
       if (!s.zones[i]) continue;
-      const r0 = ZONES[i].r0, r1 = i < ZONE_COUNT ? ZONES[i + 1].r0 : r0 + 600, mid = i === 1 ? r1 * 0.55 : (r0 + r1) / 2;
-      if (mid * k > C * 0.98) continue;
-      label(ZONES[i].name.toUpperCase(), C, C - mid * k, 'rgba(255,248,230,0.9)', 20, 900);
+      const z = ZONES[i];
+      if (i > RINGS) { const p = atBearing(z.dir, 15000), [x, y] = P(p.x, p.z); if (Math.hypot(x - C, y - C) < C * 0.95) label(z.name.toUpperCase(), x, y, 'rgba(255,248,230,0.9)', 20, 900); continue; }
+      const r1 = i < RINGS ? ZONES[i + 1].r0 : OUTER_R, mid = i === 1 ? r1 * 0.55 : (z.r0 + r1) / 2;
+      if (mid * k > C * 0.98 || (i > 1 ? (r1 - z.r0) * k < 60 : r1 * k < 70)) continue;   // too thin a ring to name at this scale
+      label(z.name.toUpperCase(), C, C - mid * k, 'rgba(255,248,230,0.9)', 20, 900);
     }
     // the kelp forests, once Dr. Wren has inked them in
     if (s.flags.kelpMap) for (const sp of Object.values(SURVEY_SPOTS)) if (sp.kelp) {
@@ -198,13 +205,13 @@ export class WorldMap {
     c.beginPath(); c.moveTo(15, 0); c.lineTo(-11, -11); c.lineTo(-5, 0); c.lineTo(-11, 11); c.closePath();
     c.fillStyle = '#ffffff'; c.fill(); c.lineWidth = 3; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke(); c.restore();
     // a scale bar
-    const step = R > 2500 ? 1000 : R > 1000 ? 500 : 200, bw = step * k;
+    const step = R > 12000 ? 5000 : R > 2500 ? 1000 : R > 1000 ? 500 : 200, bw = step * k;
     c.fillStyle = 'rgba(8,15,28,0.78)'; c.fillRect(24, W - 64, bw + 24, 40);
     c.fillStyle = '#fff8e6'; c.fillRect(36, W - 38, bw, 5);
     c.font = '800 24px Nunito, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillText(step >= 1000 ? `${step / 1000} km` : `${step} m`, 36, W - 44);
     c.restore();
-    let n = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (has(i, j) && Math.hypot((i - HALF + 0.5) * CELL, (j - HALF + 0.5) * CELL) < ZONES[ZONE_COUNT].r0 + 600) n++;
-    const total = Math.round(Math.PI * ((ZONES[ZONE_COUNT].r0 + 600) / CELL) ** 2);
+    let n = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (has(i, j) && Math.hypot((i - HALF + 0.5) * CELL, (j - HALF + 0.5) * CELL) < WORLD_EDGE) n++;
+    const total = Math.round(Math.PI * (WORLD_EDGE / CELL) ** 2);
     this.foot.textContent = `${Math.min(100, Math.round((n / total) * 100))}% of the sea charted · the fog lifts wherever you sail · M or Esc to close`;
   }
 }

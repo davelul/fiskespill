@@ -9,7 +9,7 @@ import { ANIMAL_BY_ID } from '../data/animals.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { ico } from '../ui/icons.js';
-import { fmtMoney } from '../util.js';
+import { fmtMoney, compassName } from '../util.js';
 
 export class Quests {
   constructor(game) {
@@ -121,8 +121,7 @@ export class Quests {
     for (const p of list) { const d = Math.hypot(p.x - at.x, p.z - at.z); if (d < bd) { bd = d; best = p; } }
     const d = Math.hypot(best.x, best.z);
     if (d < 120) return '';
-    const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-    const dir = names[((Math.round(Math.atan2(best.x, best.z) / (Math.PI / 4)) % 8) + 8) % 8];
+    const dir = compassName(best.x, best.z);
     const dist = d < 1000 ? `${Math.round(d / 50) * 50} m` : `${(d / 1000).toFixed(1)} km`;
     return `About ${dist} ${dir} of Saltwhistle`;
   }

@@ -403,7 +403,7 @@ export class Hud {
   _lighthouse() {
     const g = this.g, lh = g.harbor.places?.lighthouse, el = this.lhEl;
     const d = lh ? Math.hypot(lh.x - g.ship.x, lh.z - g.ship.z) : 0;
-    const show = !!lh && g.mode === 'sea' && !g.sinking && d < 1600 && !g.panels.open;
+    const show = !!lh && g.mode === 'sea' && !g.sinking && d < 9000 && !g.panels.open;
     if (!show) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
     const v = (this._lhV ??= new (g.gfx.target.constructor)()).set(lh.x, 14, lh.z);
     const z = this.uiScale ?? 1, p = g.gfx.worldToScreen(v, this._lhP ??= { x: 0, y: 0 });
@@ -680,13 +680,13 @@ export class Hud {
     c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
     c.restore();
   }
-  // The pocket compass: the four quarters turned like the screen (north is +z), and a gold needle for home.
+  // The pocket compass: north straight up (phase D), and a gold needle for home.
   _rose(c, S, C, at) {
     const scr = (dx, dz) => [(dx - dz) * 0.7071, (dx + dz) * 0.7071];
     const R = C - 12;
     c.strokeStyle = 'rgba(255,226,166,0.55)'; c.lineWidth = 1.5; c.beginPath(); c.arc(C, C, R, 0, 6.2832); c.stroke();
     c.font = '900 13px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (const [lab, dx, dz] of [['N', 0, 1], ['E', 1, 0], ['S', 0, -1], ['W', -1, 0]]) {
+    for (const [lab, dx, dz] of [['N', -0.7071, -0.7071], ['E', 0.7071, -0.7071], ['S', 0.7071, 0.7071], ['W', -0.7071, 0.7071]]) {
       const [x, y] = scr(dx, dz);
       c.strokeStyle = 'rgba(255,226,166,0.5)'; c.beginPath(); c.moveTo(C + x * (R - 8), C + y * (R - 8)); c.lineTo(C + x * R, C + y * R); c.stroke();
       c.fillStyle = lab === 'N' ? '#ff8a6a' : '#ffe2a6'; c.fillText(lab, C + x * (R + 1), C + y * (R + 1) + (lab === 'N' ? 0 : 0));

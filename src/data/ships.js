@@ -6,14 +6,14 @@ export const SHIPS = [
     id: 'dinghy', name: 'Driftwood Dinghy', tier: 1, price: 0,
     desc: 'Leaky, creaky and yours. Stay in the cove.',
     L: 4.4, B: 1.9, draft: 0.35, free: 0.55, bowRise: 0.45, sternRise: 0.1, rake: 0.5, sternW: 0.72, bowPow: 2.0, bulwark: 0.38, planks: 3,
-    hp: 40, wave: 0.42, speed: 4.6, accel: 2.4, turn: 1.5, hold: 8, crew: 0,
+    hp: 40, wave: 0.42, speed: 5.4, accel: 2.4, turn: 1.5, hold: 8, crew: 0,
     col: { hull: 0x9a6b42, bottom: 0x5e3d26, stripe: 0xd9c08c, deck: 0xb58a5a, cabin: 0xe8dcc0, roof: 0xb5483a, trim: 0x6e4a2e },
   },
   {
     id: 'skiff', name: 'Puffin Skiff', tier: 2, price: 450,
     desc: 'A proper little workboat with a putter outboard built in. No more rowing.',
     L: 6.0, B: 2.3, draft: 0.4, free: 0.7, bowRise: 0.5, sternRise: 0.0, rake: 0.7, sternW: 0.86, bowPow: 2.1, bulwark: 0.42, planks: 0,
-    hp: 75, wave: 0.64, speed: 6.4, accel: 3.0, turn: 1.45, hold: 16, crew: 1,
+    hp: 75, wave: 0.64, speed: 7.2, accel: 3.0, turn: 1.45, hold: 16, crew: 1,
     col: { hull: 0xf2efe4, bottom: 0x2e4d6b, stripe: 0xe07b39, deck: 0xcdb896, cabin: 0xf2efe4, roof: 0xe07b39, trim: 0x33485c },
   },
   {
@@ -62,7 +62,7 @@ export const SHIPS = [
     id: 'bane', name: "Leviathan's Bane", tier: 9, price: 9000000,
     desc: 'Black iron, gold trim, and a grudge against the deep.',
     L: 36, B: 9.8, draft: 2.1, free: 2.9, bowRise: 0.6, sternRise: 0.06, rake: 3.4, sternW: 0.84, bowPow: 2.6, bulwark: 1.0, planks: 0,
-    hp: 2400, wave: 4.8, speed: 14, accel: 2.1, turn: 0.6, hold: 140, crew: 8,
+    hp: 2400, wave: 4.8, speed: 15, accel: 2.1, turn: 0.6, hold: 140, crew: 8,
     col: { hull: 0x23232d, bottom: 0x5a1f2a, stripe: 0xd9a93a, deck: 0x6f6a66, cabin: 0x34343f, roof: 0xd9a93a, trim: 0xd9a93a },
   },
 ];

@@ -2,7 +2,7 @@
 // water palette, swell, weather mix, hazards and fish (see data/fish.js).
 
 import * as THREE from 'three';
-import { clamp, lerp, noise2 } from '../util.js';
+import { clamp, lerp, noise2, bearing } from '../util.js';
 
 const pal = (deep, mid, light, shallow, foam = 0xf4fbff) => ({
   deep: new THREE.Color(deep), mid: new THREE.Color(mid), light: new THREE.Color(light), shallow: new THREE.Color(shallow), foam: new THREE.Color(foam),
@@ -12,41 +12,59 @@ const pal = (deep, mid, light, shallow, foam = 0xf4fbff) => ({
 export const ZONES = [
   null,
   { id: 1, name: 'Sunny Cove', r0: 0, wave: 0.2, value: 6, pal: pal(0x1a7aa0, 0x28a0bc, 0x58cfd6, 0x7fe6d2), weather: [60, 26, 6, 8, 0, 0], danger: 0, mood: 'calm', tag: 'Warm, shallow and friendly.', props: { rock: 0.25, islet: 0.12, buoy: 0.25 } },
-  { id: 2, name: 'Gull Shallows', r0: 210, wave: 0.36, value: 16, pal: pal(0x176e98, 0x2596b8, 0x56c4d6, 0x8fe3d0), weather: [50, 28, 8, 12, 2, 0], danger: 0, mood: 'calm', tag: 'Sandbars, seabirds and bigger appetites.', props: { rock: 0.3, islet: 0.2, buoy: 0.15, sandbar: 0.3 } },
-  { id: 3, name: 'Coral Gardens', r0: 460, wave: 0.5, value: 42, pal: pal(0x0f6f9c, 0x18a2b8, 0x4fdccb, 0x8ff2cf), weather: [52, 26, 6, 12, 4, 0], danger: 1, mood: 'calm', tag: 'A riot of colour over the reef.', props: { rock: 0.2, islet: 0.25, coral: 0.6, buoy: 0.08 } },
-  { id: 4, name: 'Kelp Deeps', r0: 790, wave: 0.74, value: 110, pal: pal(0x0f4f58, 0x1a7a70, 0x4fb596, 0x7fd6a8), weather: [30, 30, 20, 16, 4, 0], danger: 2, mood: 'open', tag: 'Cold green water and swaying forests.', props: { rock: 0.35, kelp: 0.7, wreck: 0.08 } },
-  { id: 5, name: 'The Open Blue', r0: 1190, wave: 1.05, value: 290, pal: pal(0x0b2f6e, 0x154f9c, 0x3a86c8, 0x5fb0d8), weather: [40, 30, 6, 16, 8, 0], danger: 3, mood: 'open', tag: 'No land in sight. Big fish, bigger swell.', props: { rock: 0.05, wreck: 0.06, buoy: 0.04 } },
-  { id: 6, name: 'Storm Reach', r0: 1660, wave: 1.6, value: 760, pal: pal(0x1b3440, 0x2f5560, 0x5f8f8c, 0x86b5a8, 0xe6efe9), weather: [0, 6, 6, 40, 48, 0], danger: 4, mood: 'storm', tag: 'The sky never clears here.', props: { rock: 0.3, wreck: 0.2, spire: 0.25 } },
-  { id: 7, name: 'Frostfang Sea', r0: 2210, wave: 1.35, value: 2000, pal: pal(0x12405e, 0x2a6f8f, 0x7fc0d6, 0xbfe9f2, 0xffffff), weather: [26, 22, 16, 0, 6, 30], danger: 5, mood: 'ice', tag: 'Icebergs, auroras and things with tusks.', props: { iceberg: 0.75, floe: 0.7 }, ice: 1 },
-  { id: 8, name: 'Midnight Trench', r0: 2860, wave: 1.85, value: 5200, pal: pal(0x060b24, 0x0e1a44, 0x243a78, 0x3a5a9a, 0xbfd0ff), weather: [22, 24, 26, 18, 10, 0], danger: 6, mood: 'deep', tag: 'The water is black and it glows back at you.', props: { spire: 0.3, vent: 0.3, wreck: 0.1 }, glow: 1 },
-  { id: 9, name: 'The Abyssal Maw', r0: 3610, wave: 2.3, value: 13500, pal: pal(0x12061f, 0x2a0f3f, 0x5a2a7a, 0x7a3f9a, 0xe6c8ff), weather: [12, 18, 24, 18, 28, 0], danger: 7, mood: 'abyss', tag: 'Here be monsters. All of them.', props: { spire: 0.5, vent: 0.4, wreck: 0.15, bone: 0.35 }, glow: 1 },
+  { id: 2, name: 'Gull Shallows', r0: 1000, wave: 0.36, value: 16, pal: pal(0x176e98, 0x2596b8, 0x56c4d6, 0x8fe3d0), weather: [50, 28, 8, 12, 2, 0], danger: 0, mood: 'calm', tag: 'Sandbars, seabirds and bigger appetites.', props: { rock: 0.3, islet: 0.2, buoy: 0.15, sandbar: 0.3 } },
+  { id: 3, name: 'Coral Gardens', r0: 2500, wave: 0.5, value: 42, pal: pal(0x0f6f9c, 0x18a2b8, 0x4fdccb, 0x8ff2cf), weather: [52, 26, 6, 12, 4, 0], danger: 1, mood: 'calm', tag: 'A riot of colour over the reef.', props: { rock: 0.2, islet: 0.25, coral: 0.6, buoy: 0.08 } },
+  { id: 4, name: 'Kelp Deeps', r0: 4500, wave: 0.74, value: 110, pal: pal(0x0f4f58, 0x1a7a70, 0x4fb596, 0x7fd6a8), weather: [30, 30, 20, 16, 4, 0], danger: 2, mood: 'open', tag: 'Cold green water and swaying forests.', props: { rock: 0.35, kelp: 0.7, wreck: 0.08 } },
+  { id: 5, name: 'The Open Blue', r0: 7000, wave: 1.05, value: 290, pal: pal(0x0b2f6e, 0x154f9c, 0x3a86c8, 0x5fb0d8), weather: [40, 30, 6, 16, 8, 0], danger: 3, mood: 'open', tag: 'No land in sight. Big fish, bigger swell.', props: { rock: 0.05, wreck: 0.06, buoy: 0.04 } },
+  { id: 6, name: 'Storm Reach', r0: 10000, dir: 90, wave: 1.6, value: 760, pal: pal(0x1b3440, 0x2f5560, 0x5f8f8c, 0x86b5a8, 0xe6efe9), weather: [0, 6, 6, 40, 48, 0], danger: 4, mood: 'storm', tag: 'The sky never clears here.', props: { rock: 0.3, wreck: 0.2, spire: 0.25 } },
+  { id: 7, name: 'Frostfang Sea', r0: 10000, dir: 0, wave: 1.35, value: 2000, pal: pal(0x12405e, 0x2a6f8f, 0x7fc0d6, 0xbfe9f2, 0xffffff), weather: [26, 22, 16, 0, 6, 30], danger: 5, mood: 'ice', tag: 'Icebergs, auroras and things with tusks.', props: { iceberg: 0.75, floe: 0.7 }, ice: 1 },
+  { id: 8, name: 'Midnight Trench', r0: 10000, dir: 270, wave: 1.85, value: 5200, pal: pal(0x060b24, 0x0e1a44, 0x243a78, 0x3a5a9a, 0xbfd0ff), weather: [22, 24, 26, 18, 10, 0], danger: 6, mood: 'deep', tag: 'The water is black and it glows back at you.', props: { spire: 0.3, vent: 0.3, wreck: 0.1 }, glow: 1 },
+  { id: 9, name: 'The Abyssal Maw', r0: 10000, dir: 180, wave: 2.3, value: 13500, pal: pal(0x12061f, 0x2a0f3f, 0x5a2a7a, 0x7a3f9a, 0xe6c8ff), weather: [12, 18, 24, 18, 28, 0], danger: 7, mood: 'abyss', tag: 'Here be monsters. All of them.', props: { spire: 0.5, vent: 0.4, wreck: 0.15, bone: 0.35 }, glow: 1 },
 ];
 export const ZONE_COUNT = 9;
-export const WORLD_EDGE = 4600;
+// The new world (phase D, 11 Dec 2026, Petter's map): five seas ring the island out to 10 km, then the world
+// splits four ways out to the edge at 20 km: Frostfang north, Storm Reach east, the Maw south, the Trench west.
+// Distance is how hard it is, direction is what kind of sea it is. North is straight up the screen.
+export const RINGS = 5;
+export const OUTER_R = 10000;
+export const WORLD_EDGE = 20000;
 // Inside this distance from home you are in the harbour, where only the small fish are left (see HARBOUR_FISH).
 export const HARBOUR_R = 100;
-const BLEND = 70; // metres over which zones mix
+const BLEND = 260; // metres over which zones mix
+const QUARTER = { 0: 7, 1: 6, 2: 9, 3: 8 }; // by compass quarter: N, E, S, W
 
 function wobbleDist(x, z) {
   const d = Math.hypot(x, z);
   const a = Math.atan2(z, x);
   // coastlines of the zones are not perfect circles
   const w = (noise2(Math.cos(a) * 2.2 + 5, Math.sin(a) * 2.2 + 5, 11) - 0.5) * 0.16 + (noise2(Math.cos(a) * 6 + 9, Math.sin(a) * 6 + 9, 23) - 0.5) * 0.06;
-  return d * (1 - w * clamp(d / 400, 0, 1));
+  return d * (1 - w * clamp(d / 1800, 0, 1));
 }
+// the borders between the four outer seas wander a little too
+const quarterBearing = (x, z, d) => bearing(x, z) + (noise2(d / 2600 + 3, 7.1, 41) - 0.5) * 16;
 
-// Returns { zone, next, k } where k (0..1) blends toward `next` near the outer border.
+// Returns { zone, next, k, prev, kPrev, dist }: k (0..0.5) blends toward `next`, kPrev toward `prev`.
 export function zoneInfo(x, z, out = {}) {
   const d = wobbleDist(x, z);
-  let i = 1;
-  while (i < ZONE_COUNT && d >= ZONES[i + 1].r0) i++;
-  out.zone = ZONES[i];
   out.dist = d;
-  out.next = ZONES[Math.min(ZONE_COUNT, i + 1)];
-  out.k = i < ZONE_COUNT ? clamp((d - (ZONES[i + 1].r0 - BLEND)) / BLEND, 0, 1) * 0.5 : 0;
-  const prev = ZONES[Math.max(1, i - 1)];
-  out.prev = prev;
-  out.kPrev = i > 1 ? clamp((ZONES[i].r0 + BLEND - d) / BLEND, 0, 1) * 0.5 : 0;
+  if (d < OUTER_R) {
+    let i = 1;
+    while (i < RINGS && d >= ZONES[i + 1].r0) i++;
+    out.zone = ZONES[i];
+    out.prev = ZONES[Math.max(1, i - 1)];
+    out.kPrev = i > 1 ? clamp((ZONES[i].r0 + BLEND - d) / BLEND, 0, 1) * 0.5 : 0;
+    if (i < RINGS) { out.next = ZONES[i + 1]; out.k = clamp((d - (ZONES[i + 1].r0 - BLEND)) / BLEND, 0, 1) * 0.5; }
+    else { const q = Math.floor(((quarterBearing(x, z, d) + 45) % 360 + 360) % 360 / 90); out.next = ZONES[QUARTER[q]]; out.k = clamp((d - (OUTER_R - BLEND)) / BLEND, 0, 1) * 0.5; }
+    return out;
+  }
+  const b = ((quarterBearing(x, z, d) + 45) % 360 + 360) % 360, q = Math.floor(b / 90);
+  out.zone = ZONES[QUARTER[q]];
+  out.prev = ZONES[RINGS];
+  out.kPrev = clamp((OUTER_R + BLEND - d) / BLEND, 0, 1) * 0.5;
+  // toward the neighbouring quarter, by how far you are from the border along the arc
+  const f = b - q * 90, side = f < 45 ? (q + 3) % 4 : (q + 1) % 4, arc = Math.min(f, 90 - f) * Math.PI / 180 * d;
+  out.next = ZONES[QUARTER[side]];
+  out.k = out.kPrev > 0 ? 0 : clamp((BLEND - arc) / BLEND, 0, 1) * 0.5;
   return out;
 }
 

@@ -13,7 +13,7 @@ import { WORLD_EDGE } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { WATER } from '../render/water.js';
 import { audio } from '../audio/audio.js';
-import { clamp, lerp, damp, angDiff, rand, TAU } from '../util.js';
+import { clamp, lerp, damp, angDiff, rand, TAU, smoothstep } from '../util.js';
 
 const _v = new THREE.Vector3(), _s = {}, _d = {};
 const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
@@ -201,11 +201,14 @@ export class PlayerShip {
     else {
     this.throttle = damp(this.throttle, thr, engine ? 2.8 : 2.2, dt);
     this.rudder = damp(this.rudder, rud, 4, dt);
-    let maxSpeed = st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
+    // Open water is faster (Petter, phase D): out past the harbour seas the boats run half as fast again, so the
+    // edge of the world is a voyage of minutes, not a quarter of an hour.
+    const pace = 1 + 0.5 * smoothstep(300, 2800, Math.hypot(this.x, this.z));
+    let maxSpeed = pace * st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
     if (this.kelpDrag) maxSpeed *= 0.8;
     if (this.slowTrawl) maxSpeed = Math.min(maxSpeed, 2.2);
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
-    this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 : 0.9));
+    this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 * pace : 0.9));
     const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);
     this.heading += this.rudder * st.turn * steer * dt * (rud !== 0 && (thr !== 0 || Math.abs(this.speed) > 0.5) ? 1 : 0.5);
     }

@@ -403,9 +403,9 @@ export class World {
     this.mythicCheckT = 14;
     const zone = this.info.zone;
     const ms = mythicStatus(zone.id);
-    if (!ms.sp) return;
-    const sp = ms.sp;
-    if (!hourMatches(sp.when, hour) || !weatherMatches(sp.weather, weather)) return;
+    const can = ms.all.filter((f) => hourMatches(f.when, hour) && weatherMatches(f.weather, weather));
+    if (!can.length) return;
+    const sp = can[Math.floor(Math.random() * can.length)];
     // Unlocked at 40% zone discovery (or boosted by Chum slick)
     const chance = ms.unlocked ? (this.chumSpot ? 0.72 : 0.34) : (this.chumSpot ? 0.14 : 0);
     if (chance <= 0 || Math.random() > chance) return;

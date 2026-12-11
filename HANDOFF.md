@@ -73,10 +73,21 @@ game is mainly single-player, and new work is not tested in co-op.
 Phase A (navigation, 11 Dec 2026): no minimap at sea and no M chart until Amos's harbour chart (quest 12,
 `hasChart()` in `state.js`); Mayor Brine's pocket compass (quest 7, `hasCompass()`) draws a compass rose with a
 gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. The Saltwhistle Light glows on
-the edge of the screen when it is out of view (`hud._lighthouse`, up to 1.6 km). Quest places are never drawn on
+the edge of the screen when it is out of view (`hud._lighthouse`, up to 9 km). Quest places are never drawn on
 the minimap or chart (only rescue calls); the tracker says where they are (`quests._where`, "About 300 m north
 of Saltwhistle") and the gold marker shows in the world. Sonar tiers: any sonar shows schools and monsters, 180 m
-(Sonar Dome) epic/legendary fish and coloured shadows, 260 m mythic sightings. North is +z (bottom-left on screen).
+(Sonar Dome) epic/legendary fish and coloured shadows, 260 m mythic sightings.
+
+Phase B (mythic models) and C (the rod fight in the world: moods, gaff ring, catch held overhead) are live.
+
+Phase D (the new world, 11 Dec 2026, Petter's approved map): the sea is 20 km out (`WORLD_EDGE`). Zones 1-5
+are rings (0, 1, 2.5, 4.5, 7 km); past `OUTER_R` (10 km) the world splits by compass quarter: 7 Frostfang
+north, 6 Storm Reach east, 9 the Maw south, 8 the Trench west (`zoneInfo` in `zones.js`). **North is straight
+up the screen**, world direction (-x, -z); use `bearing`, `atBearing` and `compassName` in `util.js`. Every
+fixed place in `landmarks.js` is set by bearing and distance and sits in the same zone as before. Boats are 50 %
+faster on open water (`pace` in `ship.js`). The M chart covers 20.8 km in 200 m squares. Near seas have no
+legendary or mythic fish; mythics live only in zones 6-9 (`mythicStatus` handles several per zone). Saves are
+v3 (older ones are not carried over).
 
 ## 3. Deploying
 

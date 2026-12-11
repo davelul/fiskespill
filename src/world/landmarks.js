@@ -10,74 +10,81 @@ import { PROPS } from '../models/props.js';
 import { settle, baskingSeal } from '../models/critters.js';
 import { ZONES } from '../data/zones.js';
 import { G } from '../game/state.js';
-import { makeRng, TAU } from '../util.js';
+import { makeRng, TAU, atBearing } from '../util.js';
+
+// The new world (phase D, 11 Dec 2026): every fixed place stands where Petter's map puts it, by compass
+// bearing and distance from Saltwhistle (north is straight up the screen).
+const FROST = atBearing(5, 12600), LANTERN = atBearing(245, 12400), MAW = atBearing(190, 17600), CORAL = atBearing(140, 3400);
+const near = (p, deg, m) => { const o = atBearing(deg, m); return { x: p.x + o.x, z: p.z + o.z }; };   // m metres from p, on bearing deg
+const REEF = near(CORAL, 180, 700);
 
 export const PLACES = {
-  bottleIsle: { x: 236, z: 128, name: 'Bottle Isle', kind: 'islet' },
-  northBar: { x: -48, z: 300, name: 'North Bar', kind: 'sandbar' },
-  gannetBar: { x: 296, z: -76, name: 'Gannet Bar', kind: 'sandbar' },
-  teeth: { x: -206, z: 152, name: 'the Teeth', kind: 'rocks' },
+  bottleIsle: { ...atBearing(130, 1150), name: 'Bottle Isle', kind: 'islet' },
+  northBar: { ...atBearing(0, 1250), name: 'North Bar', kind: 'sandbar' },
+  gannetBar: { ...atBearing(45, 1600), name: 'Gannet Bar', kind: 'sandbar' },
+  teeth: { ...atBearing(285, 1250), name: 'the Teeth', kind: 'rocks' },
   // chapter 3, out in Coral Gardens (built by world/ports.js)
-  coralQuay: { x: 520, z: 390, name: 'Coral Quay', kind: 'port' },
-  reef: { x: 372, z: 566, name: 'Pike Reef', kind: 'reef' },
+  coralQuay: { ...atBearing(140, 3400), name: 'Coral Quay', kind: 'port' },
+  reef: { ...REEF, name: 'Pike Reef', kind: 'reef' },
   // chapter 4: Hattie's smelter at the edge of the open blue (built by world/ironholm.js), and Amos's outer light
-  ironholm: { x: -770, z: 850, name: 'Ironholm', kind: 'port' },
-  outerLight: { x: -430, z: 735, name: 'Marrow Rock', kind: 'tower' },
+  ironholm: { ...atBearing(315, 5600), name: 'Ironholm', kind: 'port' },
+  outerLight: { ...atBearing(338, 5000), name: 'Marrow Rock', kind: 'tower' },
   // chapter 5: three wrecks in the open blue (quest 35), and where the two lifeboats drift in Storm Reach (quest 32)
-  wreckA: { x: 950, z: -820, name: 'a herring drifter', kind: 'wreck' },
-  wreckB: { x: -1220, z: -480, name: 'the Marigold', kind: 'wreck' },
-  wreckC: { x: 260, z: -1440, name: 'a torn-off wheelhouse', kind: 'wreck' },
-  lifeA: { x: -1360, z: 1290, name: 'the first lifeboat', kind: 'drift' },
-  lifeB: { x: -1560, z: 1020, name: 'the second lifeboat', kind: 'drift' },
+  wreckA: { ...atBearing(100, 8000), name: 'a herring drifter', kind: 'wreck' },
+  wreckB: { ...atBearing(240, 7800), name: 'the Marigold', kind: 'wreck' },
+  wreckC: { ...atBearing(170, 8600), name: 'a torn-off wheelhouse', kind: 'wreck' },
+  lifeA: { ...atBearing(72, 10800), name: 'the first lifeboat', kind: 'drift' },
+  lifeB: { ...atBearing(84, 11500), name: 'the second lifeboat', kind: 'drift' },
   // chapter 6: Dr. Frost's station in the Frostfang Sea (world/frostfang.js), his supply boat frozen into the pack
   // ice south of it (quest 39, world/ice.js), the ice lantern east of it (quest 41) and where he wants ice cores (43)
-  frostfang: { x: -1500, z: 1850, name: 'Frostfang Station', kind: 'port' },
+  frostfang: { ...FROST, name: 'Frostfang Station', kind: 'port' },
   ptarmigan: {
-    x: -1150, z: 2150, h: 2.2, name: 'the Ptarmigan', kind: 'drift', ship: 'cutter', boat: 'Ptarmigan',
+    ...atBearing(12, 11300), h: 2.2, name: 'the Ptarmigan', kind: 'drift', ship: 'cutter', boat: 'Ptarmigan',
     col: { hull: 0x2f4a3a, bottom: 0x7a2b24, stripe: 0xe8e0cc, deck: 0xb08a5a, cabin: 0xe8e0cc, roof: 0x7a2b24, trim: 0x22323f },
     skipper: { name: 'Agnes', outfit: { coat: 0x7a2b24, pants: 0x2a2a2e, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xe8e0cc, hair: 0x9a9a94, boots: 0x2a2a2e } },
   },
-  iceLantern: { x: -1440, z: 1790, name: 'the ice lantern', kind: 'lantern' },
-  coreA: { x: -1900, z: 1500, name: 'the first core', kind: 'core' },
-  coreB: { x: -700, z: 2350, name: 'the second core', kind: 'core' },
-  coreC: { x: -1580, z: 2180, name: 'the old pack ice', kind: 'core' },
+  iceLantern: { x: FROST.x + 60, z: FROST.z - 60, name: 'the ice lantern', kind: 'lantern' },
+  coreA: { ...atBearing(352, 14600), name: 'the first core', kind: 'core' },
+  coreB: { ...atBearing(25, 15000), name: 'the second core', kind: 'core' },
+  coreC: { ...atBearing(348, 11200), name: 'the old pack ice', kind: 'core' },
   // chapter 7: the lightship anchored over the Midnight Trench (world/lightship.js), three heaps of old bones in
   // the abyss where Dr. Wren wants samples (quest 47), and the Maw itself (quest 49)
-  lightship: { x: -1900, z: 2450, name: 'The Last Lantern', kind: 'port' },
-  boneA: { x: -2900, z: 2600, name: 'the rib field', kind: 'bones' },
-  boneB: { x: -2000, z: 3400, name: 'the great skull', kind: 'bones' },
-  boneC: { x: -3300, z: 1900, name: 'the spine', kind: 'bones' },
-  maw: { x: -2452, z: 3161, name: 'the Maw', kind: 'maw' },
+  lightship: { ...LANTERN, name: 'The Last Lantern', kind: 'port' },
+  boneA: { ...atBearing(165, 14600), name: 'the rib field', kind: 'bones' },
+  boneB: { ...atBearing(210, 15400), name: 'the great skull', kind: 'bones' },
+  boneC: { ...atBearing(190, 13000), name: 'the spine', kind: 'bones' },
+  maw: { ...MAW, name: 'the Maw', kind: 'maw' },
 };
 // where Mayor Brine wants soundings taken (quest 15)
 export const SURVEY_SPOTS = {
-  reefNorth: { x: 478, z: 262, name: 'the north edge of the reef' },
-  reefEast: { x: 640, z: 268, name: 'the eastern shoals' },
-  reefSouth: { x: 470, z: 520, name: 'the southern bommies' },
+  reefNorth: { ...near(REEF, 0, 300), name: 'the north edge of the reef' },
+  reefEast: { ...near(CORAL, 90, 480), name: 'the eastern shoals' },
+  reefSouth: { ...near(REEF, 180, 260), name: 'the southern bommies' },
   // the torn nets Nell sends you to look at (quest 23): they float there while she wants them found
-  netA: { x: 120, z: 860, name: 'the first net', net: true },
-  netB: { x: -150, z: 905, name: 'the second net', net: true },
-  netC: { x: 330, z: 820, name: 'the third net', net: true },
+  netA: { ...atBearing(355, 4900), name: 'the first net', net: true },
+  netB: { ...atBearing(10, 5000), name: 'the second net', net: true },
+  netC: { ...atBearing(345, 5200), name: 'the third net', net: true },
   // Dr. Wren's three great kelp forests (quest 25), which stay on the chart once found
-  kelpWest: { x: -560, z: 620, name: 'the Western Forest', kelp: true },
-  kelpNorth: { x: 60, z: 1010, name: 'the Northern Forest', kelp: true },
-  kelpEast: { x: 760, z: 500, name: 'the Eastern Forest', kelp: true },
+  kelpWest: { ...atBearing(270, 5400), name: 'the Western Forest', kelp: true },
+  kelpNorth: { ...atBearing(20, 5600), name: 'the Northern Forest', kelp: true },
+  kelpEast: { ...atBearing(95, 5200), name: 'the Eastern Forest', kelp: true },
   // where Meg wants the edge of the open blue charted (quest 26)
-  edgeNorth: { x: -330, z: 1200, name: 'the northern edge' },
-  edgeWest: { x: -1080, z: 560, name: 'the western edge' },
+  edgeNorth: { ...atBearing(0, 7400), name: 'the northern edge' },
+  edgeWest: { ...atBearing(270, 7400), name: 'the western edge' },
   // where Molly wants the Frostfang Sea charted (quest 37)
-  frostA: { x: -950, z: 2150, name: 'the eastern bergs' },
-  frostB: { x: -1900, z: 1700, name: 'the western floes' },
-  frostC: { x: -1300, z: 2050, name: 'the edge of the pack' },
+  frostA: { ...atBearing(30, 12500), name: 'the eastern bergs' },
+  frostB: { ...atBearing(330, 12800), name: 'the western floes' },
+  frostC: { ...atBearing(10, 11200), name: 'the edge of the pack' },
   // the glow weed Meg wants for the Abyss Explorer's lamps (quest 44): it shows while she wants it
-  weedA: { x: -1300, z: 2800, name: 'a glow weed bed', weed: true },
-  weedB: { x: -2500, z: 1900, name: 'a glow weed bed', weed: true },
-  weedC: { x: -750, z: 3060, name: 'a glow weed bed', weed: true },
+  weedA: { ...atBearing(260, 13500), name: 'a glow weed bed', weed: true },
+  weedB: { ...atBearing(285, 14500), name: 'a glow weed bed', weed: true },
+  weedC: { ...atBearing(300, 12500), name: 'a glow weed bed', weed: true },
 };
 // where the Keeper wants lamp buoys, a lit lane from the lightship toward the Maw (quest 46)
-export const LANE_SPOTS = [[-1992, 2568], [-2084, 2687], [-2176, 2805], [-2268, 2924], [-2360, 3042]];
+export const LANE_SPOTS = [0.16, 0.32, 0.48, 0.64, 0.8].map((f) => { const p = atBearing(245 - 55 * f, 12400 + 5200 * f); return [p.x, p.z]; });
 // where Amos wants his four buoys: round the Teeth, one on each side
-export const BUOY_SPOTS = [[-206, 130], [-184, 152], [-206, 174], [-228, 152]];
+const TEETH = atBearing(285, 1250);
+export const BUOY_SPOTS = [[0, -22], [22, 0], [0, 22], [-22, 0]].map(([dx, dz]) => [TEETH.x + dx, TEETH.z + dz]);
 
 const GOLD = 0xffcf5c;
 const MARK_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
