@@ -28,6 +28,7 @@ import { Hunt } from './game/hunt.js';
 import { Nets } from './game/nets.js';
 import { Pots } from './game/pots.js';
 import { Longline } from './game/longline.js';
+import { Seine } from './game/seine.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { audio } from './audio/audio.js';
@@ -81,6 +82,7 @@ class Game {
     this.nets = new Nets(this);
     this.pots = new Pots(this);
     this.longline = new Longline(this);
+    this.seine = new Seine(this);
     this.hud = new Hud(this);
     this.panels = new Panels(this);
     this.dialogue = new Dialogue(this);
@@ -569,6 +571,10 @@ class Game {
           if (this.coop.aboard != null) { hud.showHint('Your net is on your own boat.', 3); break; }
           this.nets.toggle();
           break;
+        case 'KeyG':
+          if (fightBusy || this.coop.aboard != null) break;
+          this.seine.act();
+          break;
         case 'KeyL':
           if (fightBusy || this.coop.aboard != null) break;
           this.longline.act();
@@ -724,6 +730,7 @@ class Game {
         this.nets.update(dt, owner === 'nets' ? input : none);
         this.pots.update(dt);
         this.longline.update(dt);
+        this.seine.update(dt);
         if (ship.shake) { if (s.settings.shake) this.gfx.addShake(ship.shake); ship.shake = 0; }
       } else if (ashore) {
         if (input.actionDown && !this.fishing.active) { this._shoreRod(); this._eat(); }
@@ -913,6 +920,7 @@ class Game {
     else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';
     else if (this.coop.boardable) p = `<kbd>E</kbd> Climb aboard ${this.coop.boardable.name.replace(/[<>&]/g, '')}'s boat`;
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
+    else if (this.seine.active) p = this.seine.prompt();
     else if (this.longline.prompt()) p = this.longline.prompt();
     else if (this.pots.near) p = this.pots.prompt();
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
