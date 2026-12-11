@@ -17,6 +17,81 @@ import { audio } from '../audio/audio.js';
 import { clamp, lerp, damp, angDiff, rand, TAU, smoothstep } from '../util.js';
 
 const _v = new THREE.Vector3(), _s = {}, _d = {};
+const SIDE_Q = [-0.24, 0, 0.24];   // stations down each side where the water is read, as fractions of the length
+
+// Phase I: a hull riding the sea. Shared by the player's boat, a friend's boat in co-op and boats under tow.
+// The water is read at the bow, the stern and three stations down each side, with Sea.height, the very function
+// the sea's mesh is drawn with, so the hull and the water it sits in can never disagree. The hull answers like a
+// mass on springs: heave, pitch and roll each have their own period and damping, set by the boat's size, and are
+// pushed by the water and by how fast the water is moving. A swell longer than the hull lifts her whole and she
+// rides it; chop shorter than her cancels out under her; near her own period she rolls and pitches past the
+// water, which is when the bow digs in and seas come over the rail. She cannot capsize: roll and pitch are held
+// inside limits that grow tighter the bigger the hull.
+export class HullFloat {
+  constructor() {
+    this.y = 0; this.vy = 0; this.pitch = 0; this.vp = 0; this.roll = 0; this.vr = 0;
+    this.tY = 0; this.tP = 0; this.tR = 0; this._ty = null;
+    // what was read from the sea last step (world heights, m): bow, stern, port and starboard (average and per
+    // station), the middle, the highest of them, and the slope of the water under her (world x, z)
+    this.h = { bow: 0, stern: 0, port: 0, stbd: 0, mid: 0, top: 0, sx: 0, sz: 0, portQ: [0, 0, 0], stbdQ: [0, 0, 0] };
+    this.size(4.4, 1.9);
+  }
+  size(L, B) {
+    this.L = L; this.B = B; this.hl = L * 0.38; this.hb = B * 0.42;
+    const k = clamp((L - 4.4) / 31.6, 0, 1);            // 0 the dinghy .. 1 the Leviathan's Bane
+    this.wH = TAU / lerp(1.1, 3.0, k);                   // natural frequencies (rad/s): a small boat bobs quickly,
+    this.wP = TAU / lerp(1.05, 3.3, k);                  // a big ship heaves and pitches slowly
+    this.wR = TAU / lerp(1.55, 4.8, k);
+    this.zH = lerp(0.5, 0.66, k); this.zP = lerp(0.42, 0.62, k); this.zR = lerp(0.15, 0.3, k);   // damping ratios: roll is the liveliest
+    this.maxRoll = lerp(0.62, 0.3, k); this.maxPitch = lerp(0.45, 0.22, k);
+    return this;
+  }
+  // Read the water under the hull and work out where it would sit if it simply followed it.
+  sample(sea, x, z, heading, addP = 0, addR = 0) {
+    const h = this.h, fx = Math.sin(heading), fz = Math.cos(heading), px = fz, pz = -fx, hl = this.hl, hb = this.hb;
+    h.bow = sea.height(x + fx * hl, z + fz * hl); h.stern = sea.height(x - fx * hl, z - fz * hl);
+    h.mid = sea.height(x, z);
+    let port = 0, stbd = 0, top = Math.max(h.bow, h.stern, h.mid);
+    for (let i = 0; i < 3; i++) {
+      const q = SIDE_Q[i] * this.L, qx = x + fx * q, qz = z + fz * q;
+      const hp = h.portQ[i] = sea.height(qx + px * hb, qz + pz * hb), hs = h.stbdQ[i] = sea.height(qx - px * hb, qz - pz * hb);
+      port += hp / 3; stbd += hs / 3; top = Math.max(top, hp, hs);
+    }
+    h.port = port; h.stbd = stbd; h.top = top;
+    const sf = (h.bow - h.stern) / (2 * hl), sp = (port - stbd) / (2 * hb);
+    h.sx = fx * sf + px * sp; h.sz = fz * sf + pz * sp;
+    const mean = (h.bow + h.stern + port + stbd + h.mid * 2) / 6;
+    this.tY = lerp(mean, top, WATER.rideHigh);
+    this.tP = -Math.atan2(h.bow - h.stern, hl * 2) + addP;
+    this.tR = Math.atan2(port - stbd, hb * 2) + addR;
+  }
+  // Put her straight onto the water with no way on (a new place, a load).
+  place(sea, x, z, heading) {
+    this.sample(sea, x, z, heading);
+    this.y = this.tY; this.pitch = this.tP; this.roll = this.tR; this.vy = this.vp = this.vr = 0; this._ty = null;
+  }
+  step(sea, dt, x, z, heading, addP = 0, addR = 0) {
+    if (dt <= 0) return;
+    this.sample(sea, x, z, heading, addP, addR);
+    // how fast the water itself is rising, tilting and rolling: the hull is damped against the water, not the sky
+    let dY = 0, dP = 0, dR = 0;
+    if (this._ty != null) { dY = clamp((this.tY - this._ty) / dt, -8, 8); dP = clamp((this.tP - this._tp) / dt, -3, 3); dR = clamp((this.tR - this._tr) / dt, -3, 3); }
+    this._ty = this.tY; this._tp = this.tP; this._tr = this.tR;
+    const n = Math.min(8, Math.ceil(dt * 120)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.vy += (this.wH * this.wH * (this.tY - this.y) + 2 * this.zH * this.wH * (dY - this.vy)) * h;
+      this.vp += (this.wP * this.wP * (this.tP - this.pitch) + 2 * this.zP * this.wP * (dP - this.vp)) * h;
+      this.vr += (this.wR * this.wR * (this.tR - this.roll) + 2 * this.zR * this.wR * (dR - this.vr)) * h;
+      this.y += this.vy * h; this.pitch += this.vp * h; this.roll += this.vr * h;
+    }
+    // inside her limits she moves freely; past them she is pushed back and loses the way she had
+    if (Math.abs(this.roll) > this.maxRoll) { this.roll = Math.sign(this.roll) * this.maxRoll; this.vr *= -0.2; }
+    if (Math.abs(this.pitch) > this.maxPitch) { this.pitch = Math.sign(this.pitch) * this.maxPitch; this.vp *= -0.2; }
+    // never far above or under the water whatever happens (a dropped frame, a teleport)
+    if (Math.abs(this.y - this.tY) > 3 + this.L * 0.1) { this.y = this.tY; this.vy = 0; }
+  }
+}
+
 const SCREEN_UP = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2), SCREEN_RIGHT = new THREE.Vector2(Math.SQRT1_2, -Math.SQRT1_2);
 
 export class PlayerShip {
@@ -35,6 +110,8 @@ export class PlayerShip {
     this.anchored = false;
     this.frozen = false; // cutscenes / docked
     this.onDamage = null; this.onSink = null;
+    this.float = new HullFloat();
+    this.deckWater = 0;   // green water on deck (0 dry .. 1 awash): rises with each sea shipped, drains away
 
     this.player = buildCharacter(OUTFITS.player);
     this.group.add(this.player.group);
@@ -57,6 +134,9 @@ export class PlayerShip {
     const lay = this.model.lay;
     this.L = def.L; this.B = def.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
+    this.float.size(this.L, this.B); this.float._L = this.L;
+    this.waterMesh = deckWater(this.model.deck);
+    this.model.group.add(this.waterMesh);
     this._stations = [
       [this.L * 0.43, this.B * 0.34 + 0.08],
       [this.L * 0.22, this.B * 0.47 + 0.08],
@@ -96,7 +176,8 @@ export class PlayerShip {
 
   place(x, z, heading) {
     this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.vx = this.vz = 0; this.throttle = 0; this.lever = 0; this._detentT = 0; this.rudder = 0;
-    this.y = this.sea.height(x, z);
+    this.float.place(this.sea, x, z, heading);
+    this.y = this.float.y; this.pitch = this.float.pitch; this.roll = this.float.roll; this.deckWater = 0; this._bowRel = null; this._gw = this._gb = null;
     this._apply();
   }
 
@@ -224,32 +305,22 @@ export class PlayerShip {
     this.heading += this.rudder * st.turn * steer * dt * (rud !== 0 && (thr !== 0 || Math.abs(this.speed) > 0.5) ? 1 : 0.5);
     }
 
-    // --- waves ---
+    // --- waves (phase I): she rides the sea through HullFloat, with weight, and takes seas over the rail ---
     const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading);
     const px_ = fz_, pz_ = -fx_; // port side direction (+X local)
-    const hl = this.L * 0.38, hb = this.B * 0.42;
+    const F = this.float, hl = F.hl, hb = F.hb;
     // the water is read where the hull is drawn (it is carried a little way by each wave, see below)
     const wx = this.x + (this.swayX || 0), wz = this.z + (this.swayZ || 0);
-    const hBow = sea.height(wx + fx_ * hl, wz + fz_ * hl), hStern = sea.height(wx - fx_ * hl, wz - fz_ * hl);
-    const c = sea.sample(wx, wz, _s);
-    // the sides are read at three stations along the hull: a hull bridges ripples shorter than itself
-    let hPort = 0, hStbd = 0, hTop = Math.max(hBow, hStern, c.h);
-    for (const q of [-0.24, 0, 0.24]) {
-      const qx = wx + fx_ * this.L * q, qz = wz + fz_ * this.L * q;
-      const hp = sea.height(qx + px_ * hb, qz + pz_ * hb), hs = sea.height(qx - px_ * hb, qz - pz_ * hb), hm = q === 0 ? c.h : sea.height(qx, qz);
-      hPort += hp / 3; hStbd += hs / 3; hTop = Math.max(hTop, hp, hs, hm);
-    }
-    // a hull floats on the water it displaces and tracks passing crests in phase without spring overshoot
-    const mean = (hBow + hStern + hPort + hStbd + c.h * 2) / 6;
-    const tgtY = lerp(mean, hTop, WATER.rideHigh);
-    const track = clamp(16 / (0.55 + this.mass * 0.14), 5.5, 18);
-    this.y = damp(this.y, tgtY, track, dt);
-    const tgtPitch = -Math.atan2(hBow - hStern, hl * 2) - clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;
-    const tgtRoll = Math.atan2(hPort - hStbd, hb * 2) + this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;
-    this.vRoll = damp(this.vRoll, 0, 5.5, dt);
-    this.pitch = damp(this.pitch, tgtPitch, track, dt);
-    this.roll = damp(this.roll, tgtRoll + this.vRoll * 0.25, track * 1.15, dt);
+    const addP = -clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;            // the bow lifts a little under way
+    const addR = this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;              // and she heels into a turn
+    if (this.frozen || this.auto) { F.zR = Math.max(F.zR, 0.5); F.zH = Math.max(F.zH, 0.6); } else if (F._L !== this.L) { F.size(this.L, this.B); F._L = this.L; }
+    F.step(sea, dt, wx, wz, this.heading, addP, addR);
+    if (this.frozen || this.auto) F.size(this.L, this.B);
+    this.y = F.y; this.pitch = F.pitch; this.roll = F.roll; this.vy = F.vy;
+    const W = F.h, hBow = W.bow, hStern = W.stern, hPort = W.port, hStbd = W.stbd;
+    const c = _s; c.h = W.mid; c.sx = W.sx; c.sz = W.sz;
     // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
+    const track = clamp(16 / (0.55 + this.mass * 0.14), 5.5, 18);
     const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
     this.swayX = damp(this.swayX || 0, dr_.x * carry, track * 0.85, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, track * 0.85, dt);
 
@@ -269,40 +340,23 @@ export class PlayerShip {
     const pk = sea.packetAt(this.x, this.z);
     const local = sea.amp + (pk ? pk.strength * 0.8 : 0);
     this.rough = damp(this.rough, local / st.wave, 1.5, dt);
-    this.slamCd -= dt; this.hitCd -= dt;
-    if (!this.frozen) {
-      const free = st.ship.free;
-      const bowUnder = hBow - (this.y + Math.sin(-this.pitch) * hl + free * 0.75);
-      const sideUnder = Math.max(hPort - (this.y + Math.sin(this.roll) * hb + free * 0.8), hStbd - (this.y - Math.sin(this.roll) * hb + free * 0.8));
-      if (this.slamCd <= 0 && (bowUnder > 0 || sideUnder > 0.05)) {
-        const side = sideUnder > bowUnder;
-        this.slamCd = 1.1;
-        const power = clamp(2.5 + this.rough * 3 + Math.abs(this.speed) * 0.25, 2, 9);
-        const wp = side ? _v.set(this.x + (hPort > hStbd ? px_ : -px_) * hb, 0, this.z + (hPort > hStbd ? pz_ : -pz_) * hb) : _v.set(this.x + fx_ * hl, 0, this.z + fz_ * hl);
-        this.fx.sprayDir(wp.x, (side ? Math.max(hPort, hStbd) : hBow) + 0.2, wp.z, side ? (hPort > hStbd ? -px_ : px_) : -fx_ * 0.3, side ? (hPort > hStbd ? -pz_ : pz_) : -fz_ * 0.3, Math.round(10 + power * 4), power * 0.8, 0.9);
-        for (let i = 0; i < 5; i++) this.fx.foamAt(wp.x + rand(-1, 1), wp.z + rand(-1, 1), rand(0.6, 1.4) * (1 + this.rough * 0.3), 2);
-        audio.play(this.rough > 0.8 ? 'thud' : 'spray', { volume: clamp(0.3 + this.rough * 0.5, 0.3, 1), pitch: rand(0.85, 1.1) });
-        if (this.rough > 1) {
-          const dmg = st.hpMax * (side ? 0.045 : 0.022) * Math.pow(this.rough - 0.85, 1.2) * st.waveDmgMult;
-          this.damage(dmg, 'wave');
-          this.shake = 0.5 + this.rough * 0.25;
-          if (side) { this.vRoll += (hPort > hStbd ? 1 : -1) * 1.2; }
-        }
-      }
-      // rogue wave crest passing through
+    this.slamCd -= dt; this.hitCd -= dt; this.seaCd = (this.seaCd ?? 0) - dt;
+    this.deckWater = Math.max(0, (this.deckWater ?? 0) - dt * (0.3 + 0.35 * (this.deckWater ?? 0)));
+    if (!this.frozen && !this.auto) {
+      this._seas(dt, st, W, fx_, fz_, px_, pz_);
+      // rogue wave crest passing through: it shoves her bodily and kills her way; what it breaks over her deck is
+      // counted by _seas like any other sea
       if (pk && !pk.packet.hit && pk.strength > pk.packet.amp * 0.8 && pk.packet.amp > 0.4) {
         pk.packet.hit = true;
-        const align = Math.abs(fx_ * pk.packet.dx + fz_ * pk.packet.dz); // 1 = bow/stern on, 0 = broadside
-        const ratio = (sea.amp + pk.packet.amp) / st.wave;
-        this.vx += pk.packet.dx * pk.packet.amp * 3.5 / (0.5 + this.mass * 0.3); this.vz += pk.packet.dz * pk.packet.amp * 3.5 / (0.5 + this.mass * 0.3);
+        const shove = pk.packet.amp * 3.5 / (0.5 + this.mass * 0.3);
+        this.vx += pk.packet.dx * shove; this.vz += pk.packet.dz * shove;
+        F.vy += pk.packet.amp * 0.8;
+        F.vr += (pk.packet.dx * px_ + pk.packet.dz * pz_) * pk.packet.amp * 0.5 / (0.6 + this.mass * 0.25);
         this.fx.splash(this.x, this.y + 0.5, this.z, 40, 5 + pk.packet.amp * 2);
         audio.play('thud', { volume: 1, pitch: 0.7 });
         this.shake = 1.2;
-        if (ratio > 0.9) this.damage(st.hpMax * (0.06 + 0.16 * (1 - align)) * Math.pow(ratio, 1.5) * st.waveDmgMult, 'rogue');
         this.speed *= 0.5;
       }
-      // grinding damage in seas far beyond the hull's rating
-      if (this.rough > 1.25) this.damage(st.hpMax * 0.006 * (this.rough - 1.25) * dt * 6 * st.waveDmgMult, 'strain');
       if (st.repair > 0 && G.s.hp < 1 && this.rough < 1) G.s.hp = Math.min(1, G.s.hp + st.repair * dt);
     }
 
@@ -348,6 +402,12 @@ export class PlayerShip {
       G.s.stats.distance += Math.hypot(nx - this.x, nz - this.z);
     }
     this.x = nx; this.z = nz;
+    const dw = this.waterMesh?.material.uniforms;
+    if (dw) {
+      dw.uAmt.value = clamp(this.deckWater, 0, 1); dw.uTime.value = t; dw.uTilt.value.set(this.roll, this.pitch);
+      dw.uCol.value.copy(sea.uniforms.uMid.value).multiplyScalar((0.3 + 0.7 * (1 - weather.night)) * weather.p.dim);
+      this.waterMesh.visible = this.deckWater > 0.01;
+    }
     // Prevent wave orbital sway from visually sliding the moored/drifting hull onto a pier, jetty, or landing stage
     for (const [off, sr] of stations) {
       const hit = this.world.collide(this.x + (this.swayX || 0) + fx_ * off, this.z + (this.swayZ || 0) + fz_ * off, sr);
@@ -399,10 +459,157 @@ export class PlayerShip {
       parts.searchlight.visible = sl > 0.02 && !this.frozen;
       if (parts.searchlight.visible) parts.searchlight.material.uniforms.uOp.value = Math.min(0.42, sl * 0.31);
     }
-    this.creakT -= dt * (0.3 + this.rough);
-    if (this.creakT <= 0 && !this.frozen) { this.creakT = rand(4, 9); if (this.rough > 0.45) audio.play('creak', { volume: clamp(this.rough * 0.5, 0.15, 0.6), pitch: rand(0.8, 1.2) }); }
+    // She creaks as she works: at the end of each big roll or pitch, when the hull stops and starts back (the
+    // spring in the buoyancy turns her), louder the further she went. A heavy ship groans low, a small boat higher.
+    {
+      const F = this.float, vr = F.vr, vp = F.vp, lr = this._creakVr ?? 0, lp = this._creakVp ?? 0;
+      this._creakVr = vr; this._creakVp = vp;
+      this.creakT -= dt;
+      const swing = Math.max(Math.abs(this.roll) / F.maxRoll, Math.abs(this.pitch) / F.maxPitch * 0.8);
+      if (this.creakT <= 0 && !this.frozen && ((lr > 0) !== (vr > 0) || (lp > 0) !== (vp > 0)) && swing > 0.28) {
+        this.creakT = rand(0.9, 2.2);
+        audio.play('creak', { volume: clamp(0.12 + swing * 0.5, 0.12, 0.6), pitch: rand(0.85, 1.1) * clamp(1.25 - this.L * 0.012, 0.75, 1.2) });
+      }
+      // what the sound of the sea follows: how hard she is working, 0..1
+      this.working = clamp(Math.abs(F.vy) * 0.18 + Math.abs(vr) * 0.6 + Math.abs(vp) * 0.8 + swing * 0.2 + (this.deckWater ?? 0) * 0.3, 0, 1);
+    }
 
     this._people(dt, input, sp, t);
+  }
+
+  // Seas over the rail (phase I). Each time a crest stands higher than the bow or a side rail, that is one sea
+  // shipped, and it does its harm as it rises: by how high it came over the rail for this hull. A ship built for
+  // these waters seldom ships one; a small boat out beyond hers is swept again and again. Green water runs over
+  // the deck and pours off. The bow slamming down into a trough throws spray and shakes her, but does no harm.
+  _seas(dt, st, W, fx, fz, px, pz) {
+    const F = this.float, free = st.ship.free, sp = Math.sin(F.pitch), sr = Math.sin(F.roll);
+    const gw = this._gw ??= [{ on: false, peak: 0, acc: 0, t: 0 }, { on: false, peak: 0, acc: 0, t: 0 }, { on: false, peak: 0, acc: 0, t: 0 }];
+    // how far the water stands above the rail: at the bow, and at the worst of three stations down each side
+    let overP = -9, overS = -9;
+    for (let i = 0; i < 3; i++) {
+      const base = this.y - sp * SIDE_Q[i] * this.L + free * 0.8;
+      overP = Math.max(overP, W.portQ[i] - (base + sr * F.hb));
+      overS = Math.max(overS, W.stbdQ[i] - (base - sr * F.hb));
+    }
+    const over = _over; over[0] = W.bow - (this.y - sp * F.hl + free * (0.8 + st.ship.bowRise * 0.3)); over[1] = overP; over[2] = overS;
+    this._relMax = Math.max(over[0] + free * (0.8 + st.ship.bowRise * 0.3), Math.max(overP, overS) + free * 0.8);   // (tests) the water against the hull, rail aside
+    for (let k = 0; k < 3; k++) {
+      const g = gw[k], e = over[k];
+      if (e > 0.03) {
+        if (!g.on) { g.on = true; g.peak = 0; g.acc = 0; g.t = 0; this._shipSea(k, fx, fz, px, pz, W); }
+        g.t += dt;
+        if (e > g.peak) {
+          const rel = (e - g.peak) / free; g.peak = e;
+          this.deckWater = Math.min(1.25, this.deckWater + rel * (k ? 1.6 : 1.2));
+          // only a hull out beyond her rating takes harm from it; within it she sheds the water and carries on
+          g.acc += st.hpMax * 0.035 * rel * (k ? 1.4 : 1) * clamp((this.rough - 0.78) / 0.5, 0, 1.6) * st.waveDmgMult;
+          if (k) F.vr += (k === 1 ? -1 : 1) * rel * 1.4 / (0.6 + this.mass * 0.2);   // the weight of water on one side heels her
+          else F.vp += rel * 0.8 / (0.6 + this.mass * 0.2);                           // or presses the bow down
+        }
+        // the harm lands as the crest tops out (or after a moment for a long one)
+        if (g.acc > 0 && (e < g.peak - 0.03 || g.t > 0.45)) { this._hit(Math.min(g.acc, st.hpMax * 0.5), k, 'green'); g.acc = 0; g.t = 0; }
+      } else if (g.on && e < -0.08) {
+        g.on = false;
+        if (g.acc > 0) { this._hit(Math.min(g.acc, st.hpMax * 0.5), k, 'green'); g.acc = 0; }
+        this.lastWave = { where: k ? (k === 1 ? 'port' : 'starboard') : 'bow', over: g.peak, dmg: this._lastDmg ?? 0 };
+      }
+    }
+    // Breaking crests: the whitecaps the player sees are crests too steep to stand, and one breaking against her
+    // bow, a side or her stern throws its top over her. Read just outside the hull with Sea.breaking (the shading's
+    // own crest test), counted once per crest, and weighed against what this hull is rated for (rough).
+    const wa = this.sea.waves[2].angle, tx = Math.sin(wa), tz = Math.cos(wa);   // which way the seas are running
+    const gb = this._gb ??= [0, 1, 2, 3].map(() => ({ on: false, peak: 0 }));
+    const bk = _brk, out = 0.5 + this.B * 0.08;
+    bk[0] = this.sea.breaking(this.x + fx * (F.hl + out), this.z + fz * (F.hl + out)) * clamp(0.3 - (tx * fx + tz * fz) * 0.9, 0.15, 1);
+    bk[3] = this.sea.breaking(this.x - fx * (F.hl + out), this.z - fz * (F.hl + out)) * clamp(0.3 + (tx * fx + tz * fz) * 0.9, 0.15, 1);
+    bk[1] = 0; bk[2] = 0;
+    for (let i = 0; i < 3; i++) {
+      const q = SIDE_Q[i] * this.L, qx = this.x + fx * q, qz = this.z + fz * q, d = F.hb + out;
+      bk[1] = Math.max(bk[1], this.sea.breaking(qx + px * d, qz + pz * d));
+      bk[2] = Math.max(bk[2], this.sea.breaking(qx - px * d, qz - pz * d));
+    }
+    bk[1] *= clamp(0.3 - (tx * px + tz * pz) * 0.9, 0.15, 1); bk[2] *= clamp(0.3 + (tx * px + tz * pz) * 0.9, 0.15, 1);
+    for (let k = 0; k < 4; k++) {
+      const g = gb[k], b = bk[k];
+      if (!g.on && b > 0.25) { g.on = true; g.peak = b; }
+      else if (g.on) {
+        g.peak = Math.max(g.peak, b);
+        if (b < g.peak - 0.12 || b < 0.12) {
+          g.on = false;
+          const E = g.peak * this.rough, over = this.rough - 0.8;
+          this._breakOn(k, E, fx, fz, px, pz, W);
+          // Harm only beyond her rating (rough above 0.8), growing fast past it: a little at 1, real at 1.3, deadly
+          // by 1.6. One sea at a time (seaCd), so a long hull is not hurt more for meeting more crests at once.
+          if (over > 0 && g.peak > 0.3 && this.seaCd <= 0) {
+            this.seaCd = 1.2;
+            const harm = Math.min(0.5, 0.065 * over ** 2.2 * (g.peak / 0.7) * BRK_SIDE[k]);
+            this.deckWater = Math.min(1.25, this.deckWater + clamp(over * 2, 0, 1) * g.peak * 0.9);
+            this._hit(st.hpMax * harm * st.waveDmgMult, k, 'break');
+            if (k === 1 || k === 2) F.vr += (k === 1 ? -1 : 1) * clamp(over, 0, 1) * g.peak * 0.9 / (0.6 + this.mass * 0.2);
+            this.lastWave = { where: ['bow', 'port', 'starboard', 'stern'][k] + ' (breaker)', over: E, dmg: this._lastDmg ?? 0 };
+          }
+        }
+      }
+    }
+    // the bow slamming: the hull's forefoot coming down fast onto (or into) the water
+    const rel = this.y - sp * F.hl - W.bow;
+    const vRel = this._bowRel == null ? 0 : (rel - this._bowRel) / dt;
+    this._bowRel = rel;
+    if (vRel < -1.6 && rel < 0.25 && this.slamCd <= 0) {
+      this.slamCd = 0.45;
+      const power = clamp(-vRel * 0.8 + Math.abs(this.speed) * 0.12, 1.2, 8) * clamp(0.7 + this.B * 0.06, 0.7, 1.3);
+      const bx = this.x + fx * F.hl * 0.9, bz = this.z + fz * F.hl * 0.9;
+      for (const sg of _SIDES) this.fx.sprayDir(bx + px * sg * F.hb * 0.55, W.bow + 0.1, bz + pz * sg * F.hb * 0.55, px * sg * 0.95 + fx * 0.15, pz * sg * 0.95 + fz * 0.15, Math.round(5 + power * 3), power * 0.65, 0.55);
+      for (let i = 0; i < 3; i++) this.fx.foamAt(bx + rand(-1, 1) * F.hb, bz + rand(-1, 1) * F.hb, rand(0.6, 1.2) * (0.6 + power * 0.12), 2);
+      audio.play(power > 3.5 ? 'thud' : 'spray', { volume: clamp(0.15 + power * 0.09, 0.15, 0.85), pitch: rand(0.85, 1.1) * (power > 3.5 ? 0.9 : 1) });
+      if (power > 3) this.shake = Math.max(this.shake ?? 0, clamp((power - 3) * 0.12, 0, 0.6));
+    }
+    // green water pours off over the rails and out of the freeing ports
+    if (this.deckWater > 0.12) {
+      this._spillT = (this._spillT ?? 0) - dt;
+      if (this._spillT <= 0) {
+        this._spillT = 0.05;
+        const sg = (F.roll > 0 ? -1 : 1) * (Math.random() < 0.75 ? 1 : -1), q = rand(-0.4, 0.4) * this.L, dy = this.y + this.deck.y;
+        const half = this.deck.halfWidth(clamp(q, this.deck.zMin, this.deck.zMax));
+        const x = this.x + fx * q + px * sg * half, z = this.z + fz * q + pz * sg * half;
+        this.fx.sprayDir(x, dy, z, px * sg, pz * sg, Math.ceil(this.deckWater * 3), 1.1, 0.35);
+      }
+    }
+  }
+  // One sea coming aboard, at the bow (k 0) or over the port (1) or starboard (2) rail: the spray, the foam, the sound.
+  _shipSea(k, fx, fz, px, pz, W) {
+    const F = this.float, big = clamp(this.sea.amp / Math.max(0.3, this.stats.ship.free), 0.4, 3);
+    const n = Math.round(10 + big * 8), pow = 1.6 + big * 1.2;
+    if (k === 0) {
+      const bx = this.x + fx * F.hl, bz = this.z + fz * F.hl;
+      this.fx.sprayDir(bx, W.bow + 0.3, bz, -fx * 0.8, -fz * 0.8, n, pow, 0.8);
+      for (let i = 0; i < 4; i++) this.fx.foamAt(bx + rand(-1, 1) * F.hb, bz + rand(-1, 1) * F.hb, rand(0.8, 1.6) * (0.7 + big * 0.2), 2.2);
+    } else {
+      const sg = k === 1 ? 1 : -1, q = rand(-0.25, 0.25) * this.L;
+      const x = this.x + fx * q + px * sg * F.hb, z = this.z + fz * q + pz * sg * F.hb;
+      this.fx.sprayDir(x, (k === 1 ? W.port : W.stbd) + 0.3, z, -px * sg, -pz * sg, n, pow, 0.9);
+      for (let i = 0; i < 4; i++) this.fx.foamAt(x + fx * rand(-1.5, 1.5), z + fz * rand(-1.5, 1.5), rand(0.8, 1.5) * (0.7 + big * 0.2), 2.2);
+    }
+    audio.play('bigsplash', { volume: clamp(0.3 + big * 0.25, 0.3, 1), pitch: rand(0.8, 1.0) });
+    if (big > 1) audio.play('thud', { volume: clamp(big * 0.3, 0.2, 0.9), pitch: rand(0.75, 0.9) });
+  }
+  // A breaking crest against her: white water bursting up at that side, more the harder it was.
+  _breakOn(k, E, fx, fz, px, pz, W) {
+    if (E < 0.25) return;
+    const F = this.float, n = Math.round(4 + E * 14), pow = 1.2 + E * 2.2;
+    let x = this.x, z = this.z, dx = 0, dz = 0, y = W.mid;
+    if (k === 0) { x += fx * F.hl; z += fz * F.hl; dx = -fx; dz = -fz; y = W.bow; }
+    else if (k === 3) { x -= fx * F.hl; z -= fz * F.hl; dx = fx; dz = fz; y = W.stern; }
+    else { const sg = k === 1 ? 1 : -1, q = rand(-0.25, 0.25) * this.L; x += fx * q + px * sg * F.hb; z += fz * q + pz * sg * F.hb; dx = -px * sg; dz = -pz * sg; y = k === 1 ? W.port : W.stbd; }
+    this.fx.sprayDir(x, y + 0.2, z, dx * 0.7, dz * 0.7, n, pow, 0.9);
+    for (let i = 0; i < 3; i++) this.fx.foamAt(x + rand(-1.2, 1.2), z + rand(-1.2, 1.2), rand(0.7, 1.3) * (0.6 + E * 0.4), 2.2);
+    audio.play(E > 0.7 ? 'bigsplash' : 'spray', { volume: clamp(0.2 + E * 0.4, 0.2, 1), pitch: rand(0.85, 1.05) });
+  }
+  _hit(dmg, k, src) {
+    this._lastDmg = dmg;
+    if (dmg < 0.05) return;
+    this.damage(dmg, 'wave');
+    this.shake = Math.max(this.shake ?? 0, clamp(0.3 + dmg / this.stats.hpMax * 6, 0.3, 1.2));
   }
 
   _apply() {
@@ -675,3 +882,44 @@ export class PlayerShip {
   dispose() { disposeObject(this.group); }
 }
 const _fw = new THREE.Vector3();
+const _over = [0, 0, 0], _brk = [0, 0, 0, 0], _SIDES = [1, -1];
+const BRK_SIDE = [1, 1.25, 1.25, 0.8];   // a breaker on the bow, port, starboard, stern: a beam sea is the worst of it
+
+// Green water on deck: a sheet over the deck's own outline that fills as seas come aboard, runs to the low side
+// as she rolls and pitches, and drains away. Lives in the boat model, so it heels with her.
+function deckWater(deck) {
+  const N = 14, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const v = i / N, z = lerp(deck.zMin, deck.zMax, v), hw = Math.max(0.05, deck.halfWidth(z) - 0.1);
+    pos.push(-hw, deck.y + 0.05, z, hw, deck.y + 0.05, z); uv.push(-1, v, 1, v);
+    if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uAmt: { value: 0 }, uTime: { value: 0 }, uTilt: { value: new THREE.Vector2() }, uCol: { value: new THREE.Color(0x2a8aa8) } },
+    vertexShader: `varying vec2 vUv; varying vec2 vP;
+      void main() { vUv = uv; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uAmt; uniform float uTime; uniform vec2 uTilt; uniform vec3 uCol;
+      varying vec2 vUv; varying vec2 vP;
+      float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        // deepest on the low side: roll > 0 lifts port (+x), pitch > 0 puts the bow down
+        float low = -vUv.x * sin(uTilt.x) * 3.0 + (vUv.y - 0.5) * sin(uTilt.y) * 4.0;
+        vec2 flow = vec2(-sin(uTilt.x), sin(uTilt.y)) * 1.6;
+        float nn = n(vP * 2.1 - flow * uTime + vec2(uTime * 0.7, -uTime * 0.5)) * 0.6 + n(vP * 5.3 - flow * uTime * 1.7 + 3.1) * 0.4;
+        float d = uAmt * 1.35 - 0.4 + low * 0.55 + (nn - 0.5) * 0.45;
+        float a = smoothstep(0.0, 0.3, d);
+        if (a < 0.02) discard;
+        float foam = smoothstep(0.52, 0.8, nn) * (0.45 + 0.55 * (1.0 - smoothstep(0.0, 0.5, d))) + 0.1;
+        gl_FragColor = vec4(mix(uCol, vec3(0.9, 0.96, 1.0) * max(length(uCol) * 1.4, 0.35), clamp(foam, 0.0, 1.0)), a * 0.8);
+      }`,
+    transparent: true, depthWrite: false, toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.renderOrder = 3; mesh.visible = false; mesh.name = 'deckWater';
+  return mesh;
+}

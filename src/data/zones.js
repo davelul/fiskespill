@@ -6,7 +6,14 @@ import { clamp, lerp, noise2, bearing } from '../util.js';
 
 const pal = (deep, mid, light, shallow, foam = 0xf4fbff) => ({
   deep: new THREE.Color(deep), mid: new THREE.Color(mid), light: new THREE.Color(light), shallow: new THREE.Color(shallow), foam: new THREE.Color(foam),
+  tide: new THREE.Color(deep), tideK: 0,
 });
+// Phase I: each sea's own colour, which comes up in broad drifting patches in its open water (see the sea shader's
+// uTide), and how strongly. Sunny Cove keeps the harbour's look; the further out, the stranger the water.
+const TIDE = {   // a hue, not a shade: the shader matches its brightness to the water's
+  1: [0x20b0a8, 0.3], 2: [0x6fae8e, 0.45], 3: [0x20d0e0, 0.5], 4: [0x6a7a3a, 0.5], 5: [0x3a3ad0, 0.45],
+  6: [0x7a8a8a, 0.45], 7: [0xa0d0e8, 0.4], 8: [0x1a6a8a, 0.35], 9: [0x8a2a6a, 0.4],
+};
 
 // weather weights: clear, cloudy, fog, rain, storm, snow
 export const ZONES = [
@@ -37,6 +44,7 @@ const AIR = {
   9: { tint: [0.97, 0.83, 0.97], sat: -0.06, haze: 0.14, fog: 0x55305a, dim: 0.74 },
 };
 for (const z of ZONES) if (z) z.air = { ...AIR[z.id], fogCol: new THREE.Color(AIR[z.id].fog) };
+for (const z of ZONES) if (z && TIDE[z.id]) { z.pal.tide.setHex(TIDE[z.id][0]); z.pal.tideK = TIDE[z.id][1]; }
 const _air = { tint: [1, 1, 1], sat: 0, haze: 0, fogCol: new THREE.Color(), dim: 1 };
 export function zoneAir(info) {
   const a = info.zone.air, b = info.k > 0 ? info.next.air : info.prev.air, k = info.k > 0 ? info.k : info.kPrev;
@@ -103,7 +111,8 @@ export function zonePalette(info) {
   const a = info.zone.pal;
   const b = info.k > 0 ? info.next.pal : info.prev.pal;
   const k = info.k > 0 ? info.k : info.kPrev;
-  for (const key of ['deep', 'mid', 'light', 'shallow', 'foam']) _p[key].copy(a[key]).lerp(b[key], k);
+  for (const key of ['deep', 'mid', 'light', 'shallow', 'foam', 'tide']) _p[key].copy(a[key]).lerp(b[key], k);
+  _p.tideK = lerp(a.tideK, b.tideK, k);
   return _p;
 }
 

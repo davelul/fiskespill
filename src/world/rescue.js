@@ -16,6 +16,7 @@ import { PLACES } from './landmarks.js';
 import { PORTS } from '../data/story.js';
 import { G, saveGame } from '../game/state.js';
 import { audio } from '../audio/audio.js';
+import { HullFloat } from './ship.js';
 import { ico } from '../ui/icons.js';
 import { fmtMoney, makeRng, clamp, damp, angDiff, lerp, rand, TAU } from '../util.js';
 
@@ -125,6 +126,7 @@ export class Rescue {
     this.g.scene.add(this.boatG);
     this.hull.L = def.L * 0.96; this.hull.B = def.B * 0.92;
     const t = this.tb; t.x = r.x; t.z = r.z; t.h = r.h; t.v = 0;
+    (this.float ??= new HullFloat()).size(def.L, def.B).place(this.g.sea, t.x, t.z, t.h);   // she rides the sea as any hull does
     this.seed = r.seed;
   }
   _dispose() {
@@ -213,12 +215,9 @@ export class Rescue {
     this.col.x = tb.x; this.col.z = tb.z; this.col.r = this.towing ? 0 : this.def.L * 0.34;
     this.boatG.visible = distBoat < 400;
     if (distBoat > 200) { const hulls = sea.hulls; if (hulls.includes(this.hull)) hulls.splice(hulls.indexOf(this.hull), 1); return; }
-    const fx = Math.sin(tb.h), fz = Math.cos(tb.h), px = fz, pz = -fx, hl = this.def.L * 0.38, hb = this.def.B * 0.42;
-    const hBow = sea.height(tb.x + fx * hl, tb.z + fz * hl), hStern = sea.height(tb.x - fx * hl, tb.z - fz * hl);
-    const hPort = sea.height(tb.x + px * hb, tb.z + pz * hb), hStbd = sea.height(tb.x - px * hb, tb.z - pz * hb);
-    tb.y = damp(tb.y, (hBow + hStern + hPort + hStbd) / 4 + 0.03, 6, dt);
-    tb.pitch = damp(tb.pitch, -Math.atan2(hBow - hStern, hl * 2), 5, dt);
-    tb.roll = damp(tb.roll, Math.atan2(hPort - hStbd, hb * 2), 5, dt);
+    const F = this.float;
+    F.step(sea, dt, tb.x, tb.z, tb.h);
+    tb.y = F.y + 0.03; tb.pitch = F.pitch; tb.roll = F.roll;
     this.boatG.position.set(tb.x, tb.y, tb.z);
     this.boatG.rotation.set(tb.pitch, tb.h, tb.roll);
     this.skipper.animate(dt, this.towing ? 'steer' : 'cheer', 1);

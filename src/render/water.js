@@ -10,10 +10,10 @@
 // whitecaps,deep blue,ripples (default 0.5,0.5,0,0) bring back the trials.
 
 import * as THREE from 'three';
-import { TAU, clamp, lerp, angDiff } from '../util.js';
+import { TAU, clamp, lerp, angDiff, smoothstep } from '../util.js';
 import { WORLD_U, NOISE_GLSL, LAMP_GLSL } from './materials.js';
 
-const NW = 6; // wave components
+const NW = 8; // wave components: two long swells that only rise in heavy weather, then six wind waves
 const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
@@ -28,6 +28,8 @@ export const WATER = {
   waveSpeed: 0.72,        // 1 = the true deep-water speed for each wavelength
   calmWaves: 1,           // the swell that is there even in flat calm
   crestSharpness: 0.62,   // 0 = round sine waves, towards 1 = crests pinched thin over wide troughs
+  windSat: 0.3,           // the steepest (amplitude x wavenumber) a wind wave is given: past it a rising sea goes into the long waves
+  swell: 1,               // height of the long swells a big sea brings (0 = none)
   buoyancyStiffness: 36,  // how hard a hull is pushed back to its water line
   buoyancyDamping: 6.5,   // how quickly its bobbing settles: lower is livelier, higher is heavier
   sway: 1,                // how much a hull is carried to and fro by each passing wave (1 = as the water moves)
@@ -39,6 +41,11 @@ export const WATER = {
 // pattern does not come round again. Each has a share of the sea state's amplitude and an amplitude of its own
 // that it keeps in any weather: even a calm sea rolls. The 14 m and 9 m waves are the ridges the eye follows.
 const WAVE_DEFS = [   // wavelength (m), share of the sea state, amplitude it always has (m), heading off the wind (rad)
+  // Phase I: the long swells. A calm sea has none of them; they rise with the sea state (Sea.big), so a gale in the
+  // outer seas rolls in hills seventy and a hundred metres long under the wind waves. They never change length while
+  // they live (that would make the sea race); only their height eases up and down, slowly, with the weather.
+  { len: 112.7, share: 0.42, floor: 0, off: 0.1, swell: true, ph0: 0.4 },
+  { len: 71.3, share: 0.34, floor: 0, off: -0.17, swell: true, ph0: 2.9 },
   { len: 51.7, share: 0.25, floor: 0.095, off: 0.0 },
   { len: 29.3, share: 0.25, floor: 0.075, off: 0.34 },
   { len: 17.1, share: 0.23, floor: 0.062, off: -0.28 },
@@ -48,6 +55,7 @@ const WAVE_DEFS = [   // wavelength (m), share of the sea state, amplitude it al
 ];
 // Two multi-frequency non-harmonic fields, identical in JS and GLSL, break up zoomed-out repetition:
 // one curves crest lines organically across 40..200m, the other forms irregular ocean wave-group sets.
+const SWELL_PINCH = 0.3;   // how much a swell carries the water sideways into its crests, beside a wind wave's 1
 const WARP = 4.5;
 const warpX = (x, z) => x + WARP * (
   0.58 * Math.sin(z * 0.031 + x * 0.011 + 1.3) +
@@ -68,11 +76,13 @@ const swellGain = (x, z, t) => 1 + GAIN * (
 // The wave model in GLSL.
 const WAVES_GLSL = /* glsl */ `
 uniform vec4 uWaveA[${NW}]; // dir.x, dir.z, k, phase
-uniform vec4 uWaveB[${NW}]; // amp, _, _, _
+uniform vec4 uWaveB[${NW}]; // amp, share of the pinch, _, _
 uniform vec4 uPk[${NP}];    // x, z, dir.x, dir.z
 uniform vec4 uPkB[${NP}];   // amp, width, halfLen, _
 uniform float uPinch;
 uniform float uTime;
+// The long swells' own height and slope at the last point seaPoint was asked about (the shading lights them apart).
+float seaSwH; vec2 seaSwG;
 // Where the water that rests at p0 is now (Gerstner: it circles as each wave passes). tx and tz are how that
 // point moves when p0 moves a metre along x or z: their cross product is the normal, and where they close
 // up the water is being pinched into a crest. pk is how near the crest of a breaker this is (0..1).
@@ -86,15 +96,17 @@ vec3 seaPoint(vec2 p0, out vec3 tx, out vec3 tz, out float pk) {
     0.40 * sin(p0.x * 0.027 - p0.y * 0.019 - uTime * 0.035 + 2.4) * sin(p0.x * 0.011 + p0.y * 0.024 + 0.9)
   );
   float y = 0.0; vec2 d = vec2(0.0); vec2 g = vec2(0.0); vec3 f = vec3(0.0); pk = 0.0;
+  seaSwH = 0.0; seaSwG = vec2(0.0);
   for (int i = 0; i < ${NW}; i++) {
     vec4 a = uWaveA[i];
     float A = uWaveB[i].x * m;
     float ph = dot(a.xy, q) * a.z + a.w;
-    float s = sin(ph), c = cos(ph), ak = A * a.z;
+    float s = sin(ph), c = cos(ph), ak = A * a.z, pm = uWaveB[i].y;   // pm: this wave's share of the pinch
     y += A * s;
-    d += a.xy * (A * c);
+    d += a.xy * (A * c * pm);
     g += a.xy * (ak * c);
-    f += vec3(a.x * a.x, a.x * a.y, a.y * a.y) * (ak * s);
+    f += vec3(a.x * a.x, a.x * a.y, a.y * a.y) * (ak * s * pm);
+    if (i < 2) { seaSwH += A * s; seaSwG += a.xy * (ak * c); }
   }
   for (int i = 0; i < ${NP}; i++) {
     vec4 a = uPk[i]; vec4 b = uPkB[i];
@@ -163,6 +175,7 @@ uniform vec3 uDeep;
 uniform vec3 uMid;
 uniform vec3 uLight;
 uniform vec3 uShallow;
+uniform vec4 uTide;        // each sea's own colour, in broad drifting patches (rgb), and how strongly they show (a)
 uniform vec3 uFoam;
 uniform vec3 uSunDir;
 uniform vec3 uSunCol;
@@ -181,6 +194,9 @@ uniform float uCloud;
 uniform float uGlow;
 uniform float uSparkle;
 uniform float uIce;
+uniform vec4 uLook;        // phase I weather look (see Sea): x big sea, y whitecaps, z gust now, w darkening
+uniform vec4 uLook2;       // x glassy calm, y spray, z squall, w rain veil
+uniform float uWindRun;    // metres the wind has blown: spume streaks run downwind in the wind's own frame
 uniform float uPix;
 uniform vec4 uTune;        // trial knobs: x more glitter, y more whitecaps, z deeper blue, w stronger ripples
 uniform float uStyle;      // 6 = HD living sea (analytic capillary normals, 2D wave physics, planar reflections, backlit SSS, GGX). Trials kept for ?water=0..5.
@@ -361,11 +377,15 @@ void main() {
   vec3 P = seaPoint(vP0, tx, tz, pkE);
   vec3 N = normalize(cross(tz, tx));
   float fold = 1.0 - (tx.x * tz.z - tx.z * tz.x);                    // 0 on open water, towards 1 where a crest is drawn thin
-  float hS = P.y / max(uHrms, 0.02);                                 // height, in the sea's own measure: troughs -, crests +
+  // height, in the sea's own measure: troughs -, crests +. Measured on the wind waves alone: the long swells under them
+  // are shaded apart (below), so a gale's hills never wash out the crests riding on them.
+  float hS = (P.y - seaSwH) / max(uHrms, 0.02);
   // The light that models the waves comes from the sun/moon side (HD stays decoupled from rotating windDir so wave shading never turns with the wind).
   vec2 Lsun = normalize(uSunDir.xz + vec2(1e-4));
   vec2 L = sPaint > 0.5 ? Lsun : normalize(Lsun * 0.6 - uWind);
-  float fS = clamp(dot(N.xz / max(N.y, 0.3), L) / max(uSteep, 0.003), -3.0, 3.0);   // lean to the light, in the sea's own measure
+  // lean to the light, in the sea's own measure: the wind waves' lean only (the swells' broad slope is added back as
+  // a shading of its own, so it never floods whole hillsides into one lit or one shaded tone)
+  float fS = clamp(dot(N.xz / max(N.y, 0.3) + seaSwG, L) / max(uSteep, 0.003), -3.0, 3.0);
 
   // --- one calm colour; a shade brighter on the slope facing the light, a shade darker on the slope behind ---
   float lit = edge(0.6, fS), shade = 1.0 - edge(-0.6, fS);
@@ -434,7 +454,7 @@ void main() {
   vec3 Nd = N;
   vec3 Nhi = N;
   vec3 Nmac = N;
-  float patchy = 0.5, spark = 0.0, cap = 0.0, windWisp = 0.0, macroHue = 0.5, windGust = 0.5;
+  float patchy = 0.5, spark = 0.0, cap = 0.0, windWisp = 0.0, macroHue = 0.5, windGust = 0.5, gustF = 0.0, spume = 0.0;
   float swimWake = 0.0, swimTrough = 0.0, swimShade = 0.0;
 
   if (sPaint > 0.5) {
@@ -495,7 +515,13 @@ void main() {
 
     // Calm harbour water stays glassy for crisp reflections; open sea modulates texture gently across wind-gust patches
     float windCalm = mix(0.52, mix(0.76, 1.24, windGust), open);
-    vec2 capWorld = waterCapGrad(wp, uDrift, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6);
+    // Cat's-paws: where a gust comes down on the water it roughens and darkens, and the patch runs downwind at
+    // the speed of the gust (carried by uDrift, never by the wind direction times time).
+    if (uLook.z > 0.01) {
+      float gp = gNoiseD(wp * 0.028 - uDrift * 0.19 + 61.0).x * 0.6 + gNoiseD(wp * 0.071 - uDrift * 0.41 + 17.0).x * 0.4;
+      gustF = smoothstep(0.02, 0.5, gp) * uLook.z * open;
+    }
+    vec2 capWorld = waterCapGrad(wp, uDrift, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6) * (1.0 + 1.1 * gustF) * mix(1.0, 0.3, uLook2.x);
     vec2 totGrad = capWorld + simGrad + swimGrad;
     Nhi = normalize(N + vec3(-totGrad.x, 0.0, -totGrad.y));
     Nmac = normalize(N + vec3(-(capWorld.x * 0.32 + simGrad.x * 0.72 + swimGrad.x * 0.55), 0.0, -(capWorld.y * 0.32 + simGrad.y * 0.72 + swimGrad.y * 0.55)));
@@ -504,7 +530,7 @@ void main() {
     // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (fixed world coordinates advected by uDrift)
     float crestBreak = smoothstep(mix(0.31, 0.20, storm), mix(0.52, 0.38, storm), fold) * smoothstep(0.28, 1.28, hS);
     float capNoise = gNoiseD(wp * 0.32 - uDrift * 0.05 + 4.1).x * 0.5 + 0.5;
-    float capMask = crestBreak * smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capNoise + storm * 0.22);
+    float capMask = crestBreak * smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3 + gustF * 0.12);
     if (capMask > 0.01) {
       cap = capMask * webFoam(wp * 1.15 - uDrift * 0.08, uTime * 0.45, 0.45 + 0.45 * capMask);
     }
@@ -513,6 +539,22 @@ void main() {
       float streakA = gNoiseD(wp * 0.18 - uDrift * 0.06).x * 0.5 + 0.5;
       float streakB = gNoiseD(wp * 0.46 - uDrift * 0.12 + 9.2).x * 0.5 + 0.5;
       windWisp = smoothstep(0.72, 0.91, streakA * 0.62 + streakB * 0.38) * smoothstep(0.22, 0.85, storm) * (0.35 + 0.65 * smoothstep(-0.2, 1.0, hS));
+    }
+    // Spume: in a gale the foam blown off the crests lies in long streaks down the wind. Drawn in the wind's frame
+    // (pw), carried along it by how far the wind has blown, so a turning wind turns them about the view.
+    // Only in patches (a field that drifts with the water), thin, broken along their length, and strongest on the
+    // backs of the crests that shed them, so they read as foam torn off the sea, not as stripes laid over it.
+    if (uLook.y * storm > 0.1 && open > 0.5) {
+      vec2 sq = vec2((pw.x - uWindRun) * 0.07, pw.y * 1.3);
+      float field = gNoiseD(wp * 0.045 - uDrift * 0.5 + 23.0).x * 0.65 + gNoiseD(wp * 0.11 - uDrift * 0.8 + 7.0).x * 0.35;
+      float patchS = smoothstep(0.05, 0.55, field);
+      if (patchS > 0.01) {
+        float sA = gNoiseD(sq + 3.7).x * 0.6 + gNoiseD(sq * vec2(2.3, 1.7) + 11.0).x * 0.4;
+        float line = smoothstep(0.62, 0.86, sA * 0.5 + 0.5);
+        float brk = smoothstep(0.35, 0.75, gNoiseD(vec2((pw.x - uWindRun) * 0.42, pw.y * 2.6) + 41.0).x * 0.5 + 0.5);
+        float onBack = smoothstep(-0.2, 0.9, hS) * (0.55 + 0.45 * clamp(fold * 2.5, 0.0, 1.0));
+        spume = line * brk * patchS * onBack * smoothstep(0.3, 0.95, storm) * uLook.y;
+      }
     }
   } else if (sAny > 0.5) {
     patchy = fbm(p * 0.016 + uDrift * 0.008 + 3.0);
@@ -565,7 +607,7 @@ void main() {
     vec3 trans = exp(-depthM * vec3(0.42, 0.16, 0.072));
 
     // Stylized painterly wave-slope shading with delicate ~12-15% tactile water grain
-    float fR = clamp(dot(Nmac.xz / max(Nmac.y, 0.3), L) / max(uSteep, 0.003), -2.6, 2.6);
+    float fR = clamp(dot(Nmac.xz / max(Nmac.y, 0.3) + seaSwG, L) / max(uSteep, 0.003), -2.6, 2.6);   // wind waves' lean (swells shaded apart)
     float shadeBand = 1.0 - smoothstep(-1.15, -0.22, fR);
     float litBand   = smoothstep(0.28, 1.18, fR);
     // Clean ~12-15% water surface texture (subtle enough to stay stylized, present enough to feel alive)
@@ -573,10 +615,33 @@ void main() {
     float trough = mix(0.80, 1.10, smoothstep(-1.2, 1.2, hS));
 
     vec3 deepTint = mix(uDeep * vec3(0.78, 0.84, 0.92), uDeep * vec3(0.84, 0.94, 0.90), macroHue);
+    // Phase I: each sea's own colour comes up in broad patches that drift with the water (kelp-brown in the Kelp
+    // Deeps, ultramarine in the Open Blue, slate in Storm Reach...), so a sea can be known by its colour alone.
+    float tideP = 0.0;
+    if (uTide.a > 0.001 && open > 0.01) {
+      float tf = gNoiseD(wp * 0.011 + uDrift * 0.003 + 71.0).x * 0.65 + gNoiseD(wp * 0.029 - uDrift * 0.005 + 13.0).x * 0.35;
+      tideP = smoothstep(-0.1, 0.4, tf) * uTide.a * open;
+    }
     vec3 pelagic = mix(deepTint, uMid, 0.22 + 0.58 * smoothstep(0.12, 0.88, patchy)) * trough;
     col = mix(pelagic, deepTint * 0.86, shadeBand * 0.60);
     col = mix(col, mix(uMid, uLight, 0.66), litBand * mix(0.46, 0.64, windGust));
     col *= (1.0 + capLit * mix(0.115, 0.145, open));
+    // Phase I: the long swells read as broad hills, lit on the face toward the light and shaded behind, with deeper
+    // blue in their troughs and a paler, greener sheen near their tops. Nothing of this in a sea without swell.
+    float bigS = uLook.x * open;
+    if (bigS > 0.001) {
+      float swL = clamp(-dot(seaSwG, L) * 7.0, -1.0, 1.0);                      // the face toward the light +
+      float swN = clamp(seaSwH / max(0.35, 1.8 * uLook.x), -1.0, 1.0);          // crest +, trough -
+      col *= 1.0 + 0.26 * swL * smoothstep(0.0, 0.3, bigS);
+      col = mix(col, deepTint * 0.8, smoothstep(0.1, 1.0, -swN) * 0.22 * bigS);
+      col = mix(col, mix(uMid, uLight, 0.5), smoothstep(0.1, 1.0, swN) * 0.2 * bigS);
+    }
+    col *= 1.0 - 0.08 * gustF;
+    // the sea's own colour in its patches: the hue changes, the light and shade of the waves stay as they are
+    if (tideP > 0.001) {
+      float lc = dot(col, vec3(0.299, 0.587, 0.114)), lt = max(dot(uTide.rgb, vec3(0.299, 0.587, 0.114)), 0.02);
+      col = mix(col, uTide.rgb * min(lc / lt, 3.0), tideP);
+    }
 
     // Optical shallows blend (harbour basin stays rich translucent emerald-teal, beaches turn sunlit turquoise)
     float bedVis = clamp((trans.g * 0.62 + trans.r * 0.38) * mix(0.46, 0.90, hdShallow), 0.0, 0.86);
@@ -668,6 +733,7 @@ void main() {
   }
   foam = max(foam, cap * open * (1.0 - shallow));
   if (windWisp > 0.01) foam = max(foam, windWisp * 0.42 * (1.0 - shallow));
+  if (spume > 0.01) foam = max(foam, spume * 0.34 * (1.0 - shallow));
   // Only major impacts (whales, rogue waves, lightning) foam on the heightfield
   if (sPaint > 0.5) foam = max(foam, smoothstep(0.58, 1.05, abs(hSim)) * 0.32 * webFoam(wp * 2.2, uTime * 1.2, 0.65));
 
@@ -786,6 +852,19 @@ void main() {
     float sp = (1.0 - smoothstep(0.01, max(0.055, uPix * 0.6), d)) * step(t, 0.18) * step(1.0 - uRain * 0.9, sH(rc + 5.5));
     col = mix(col, uLight * 1.2, rr * (1.0 - t / 0.6) * 0.72);
     foam = max(foam, sp * 0.72);
+    // heavy rain and squalls: a second, finer set of rings between the first
+    float heavy = clamp((uRain - 0.45) * 1.8 + uLook2.z * 0.6, 0.0, 1.0);
+    if (heavy > 0.01) {
+      vec2 rc2 = floor(p / 1.05 + 0.5);
+      vec2 rf2 = fract(p / 1.05 + 0.5) - 0.5;
+      float rh2 = sH(rc2 + 17.3);
+      float t2 = fract(uTime * 1.9 + rh2 * 5.0);
+      vec2 off2 = (vec2(sH(rc2 + 4.4), sH(rc2 + 8.8)) - 0.5) * 0.5;
+      float d2 = length(rf2 - off2) * 1.05;
+      float rad2 = t2 * (0.16 + 0.2 * sH(rc2 + 2.2));
+      float rr2 = (1.0 - smoothstep(0.012, max(0.045, uPix * 0.55), abs(d2 - rad2))) * step(t2, 0.5) * step(1.0 - heavy * 0.6, rh2);
+      col = mix(col, uLight * 1.15, rr2 * (1.0 - t2 / 0.5) * 0.6);
+    }
   }
 
   // --- bioluminescence (deep zones at night) ---
@@ -804,6 +883,11 @@ void main() {
   float ndl = clamp(sDir.y, 0.0, 1.0);
   vec3 light = uAmbient + uSunCol * (0.55 + 0.45 * ndl) * mix(0.55, 1.0, shadow) * (1.0 - cloud * 0.38) + lamp;
   col *= light;
+  // Heavy weather darkens the sea and takes the colour out of it: slate under rain, near black-green in a storm.
+  if (uLook.w > 0.001) {
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, vec3(lum) * vec3(0.84, 0.97, 1.06), 0.26 * uLook.w) * (1.0 - 0.1 * uLook.w);
+  }
 
   // --- True Planar Reflections + Procedural Sky Gradient + Schlick Fresnel (uStyle 6) ---
   if (sPaint > 0.5) {
@@ -868,7 +952,7 @@ void main() {
     float lowF = 1.0 - smoothstep(0.22, 0.74, sDir.y);
     float specEnergy = (min(ggxCore, 24.0) * 0.032 + min(ggxBroad, 6.5) * 0.036) * mix(0.42, 1.28, lowF);
     float ripBoost = 1.0 + clamp(length(simGrad) * 0.9, 0.0, 0.65);
-    float vis = (1.0 - uCloud * 0.72) * (1.0 - clamp(foam * 1.1, 0.0, 1.0)) * mix(0.28, 1.0, shadow);
+    float vis = (1.0 - uCloud * 0.72) * (1.0 - clamp(foam * 1.1, 0.0, 1.0)) * mix(0.28, 1.0, shadow) * (1.0 - 0.35 * clamp(uRain, 0.0, 1.0) * (1.0 - uNight));   // rain dulls the glitter (not the moonlit crests)
     vec3 specCol = mix(uSunCol * 1.50, vec3(0.76, 0.90, 1.30), uNight);
     col += specCol * (specEnergy * ripBoost * vis * mix(0.80, 0.52, uNight) * (0.7 + 0.6 * uTune.x));
   }
@@ -1102,13 +1186,18 @@ export class Sea {
     this.amp = 0.3; // significant amplitude in metres
     this.chop = 1;  // how much of the ever-present swell there is (0..1)
     this.windDir = 0.6; // radians, direction the wind blows TOWARD
+    this.look = { swell: 0.55, crest: 0.15 };   // set by the weather (Weather.apply): how much swell, how sharp the crests
+    this.big = 0;          // 0 = a sea with no swell running .. 1 = a full gale: what the shading and the swells follow
+    this.wind = 0.3;       // the wind's strength now (0..1.4), from the weather
+    this.windRun = 0;      // how far the wind has blown, in metres: carries the spume streaks downwind
+    let nWind = 0;
     this.waves = WAVE_DEFS.map((d, i) => ({
       ...d,
-      k: TAU / d.len, phase: i * 1.7,
+      k: TAU / d.len, phase: d.ph0 ?? (nWind++) * 1.7,
       angle: this.windDir + d.off,
       target: this.windDir + d.off,
       fade: 1,
-      dx: 0, dz: 0, a: 0, ph: 0,
+      dx: 0, dz: 0, a: 0, ph: 0, pm: d.swell ? SWELL_PINCH : 1,
     }));
     this.packets = [];
 
@@ -1130,6 +1219,10 @@ export class Sea {
       THREE.UniformsLib.lights,
       {
         uTime: { value: 0 }, uAmp: { value: 0.3 }, uHrms: { value: 0.2 }, uSteep: { value: 0.05 }, uPinch: { value: 1 },
+        // phase I weather look: x how big the sea runs (Sea.big), y how readily crests break white, z the gust on the
+        // water now, w how dark the weather makes the sea; uLook2: x glassy calm, y spray torn off, z squall, w rain veil
+        uLook: { value: new THREE.Vector4(0, 0.3, 0, 0) }, uLook2: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uWindRun: { value: 0 },
         uWaveA: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uWaveB: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uPk: { value: Array.from({ length: NP }, () => new THREE.Vector4()) },
@@ -1149,6 +1242,7 @@ export class Sea {
         uMid: { value: new THREE.Color(0x1f7fa8) },
         uLight: { value: new THREE.Color(0x4fb8d0) },
         uShallow: { value: new THREE.Color(0x58d6c8) },
+        uTide: { value: new THREE.Vector4(0.1, 0.5, 0.55, 0) },
         uFoam: { value: new THREE.Color(0xf4fbff) },
         uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
         uSunCol: { value: new THREE.Color(0xffffff) },
@@ -1222,6 +1316,7 @@ export class Sea {
     this.time += dt;
     this.uniforms.uDrift.value.x += Math.sin(this.windDir) * dt;
     this.uniforms.uDrift.value.y += Math.cos(this.windDir) * dt;
+    this.windRun = (this.windRun + dt * (0.6 + this.wind * 3.4)) % 100000;
     for (const w of this.waves) {             // each wave keeps its own phase, so tuning never makes the sea jump
       w.k = (TAU / w.len) * WATER.waveFrequency;
       w.phase -= Math.sqrt(9.81 * w.k) * WATER.waveSpeed * dt;
@@ -1262,23 +1357,38 @@ export class Sea {
     const wf = u.uWF.value, nx = Math.sin(this.windDir), nz = Math.cos(this.windDir), cx = this.cx ?? 0, cz = this.cz ?? 0;
     const ox = cx * wf.x + cz * wf.y + wf.z, oy = -cx * wf.y + cz * wf.x + wf.w;
     wf.set(nx, nz, ox - (cx * nx + cz * nz), oy - (-cx * nz + cz * nx));
-    let hsq = 0, steep = 0, steepSum = 0;
+    let hsq = 0, steep = 0, steepSum = 0;   // hsq and steep on the wind waves: the shading's measure (the swells are shaded apart)
+    // How big the sea runs: nothing below a moderate sea, a full gale by 2.2 m. The swells take their height from it,
+    // and the wind waves give up what they cannot carry without breaking (WATER.windSat), so a big sea is long and heavy, not
+    // the small sea made taller.
+    const A = this.amp, big = this.big = clamp((A - 0.35) / 1.85, 0, 1) ** 1.2;
+    u.uLook.value.x = big;
+    u.uWindRun.value = this.windRun;
     this.waves.forEach((w, i) => {
       w.dx = Math.sin(w.angle); w.dz = Math.cos(w.angle);
-      const full = (this.amp * w.share + w.floor * this.chop * WATER.calmWaves) * WATER.waveAmplitude;
+      let full;
+      // A wind wave can only stand so steep before it breaks: past that, a rising sea puts its height into the
+      // longer waves and the swells, not into ever steeper short ones (WATER.windSat).
+      if (w.swell) full = A * w.share * big * (0.45 + 0.55 * this.look.swell) * WATER.swell;
+      else { const raw = A * w.share, cap = WATER.windSat / w.k; full = raw / Math.sqrt(1 + (raw / cap) ** 2) + w.floor * this.chop * WATER.calmWaves; }
+      full *= WATER.waveAmplitude;
       w.a = full * w.fade;
-      hsq += full * full;
       // measured on the full sea, not the faded one: a wave turning with the wind must not change how the rest is drawn
-      steep += (full * w.k) ** 2; steepSum += full * w.k;
+      if (!w.swell) { hsq += full * full; steep += (full * w.k) ** 2; }
+      steepSum += full * w.k * w.pm;
       w.ph = w.phase;
       u.uWaveA.value[i].set(w.dx, w.dz, w.k, w.ph);
-      u.uWaveB.value[i].set(w.a, 0, 0, 0);
+      u.uWaveB.value[i].set(w.a, w.pm, 0, 0);
     });
     u.uHrms.value = Math.sqrt(hsq / 2);          // how high the sea stands, and how steep, so shading reads the same in any weather
     u.uSteep.value = Math.sqrt(steep / 2);
     // Water moves sideways into each crest. A gentle sea is given far more of that than it would have, so its
     // crests still stand up to be seen; the sharpness stays below 1, where the surface would fold over itself.
-    this.pinch = clamp(WATER.crestSharpness, 0, 0.9) / Math.max(0.01, steepSum);
+    // Heavy weather stands the crests up sharper (look.crest from the weather), never to the fold at 0.9.
+    const sharp = WATER.crestSharpness + 0.2 * this.look.crest * clamp((A - 0.4) / 1.2, 0, 1);
+    // The swells take only a little of it (SWELL_PINCH): they are long low hills that heave, and the crests the eye
+    // follows stay as sharp as in any other sea.
+    this.pinch = clamp(sharp, 0, 0.85) / Math.max(0.01, steepSum);
     u.uPinch.value = this.pinch;
     for (let i = 0; i < NP; i++) {
       const p = this.packets[i];
@@ -1443,7 +1553,7 @@ export class Sea {
     for (let i = 0; i < NW; i++) {
       const w = this.waves[i];
       if (w.a === 0) continue;
-      const ph = (w.dx * qx + w.dz * qz) * w.k + w.ph, A = w.a * m, c = A * Math.cos(ph);
+      const ph = (w.dx * qx + w.dz * qz) * w.k + w.ph, A = w.a * m, c = A * Math.cos(ph) * w.pm;
       y += A * Math.sin(ph); dx += w.dx * c; dz += w.dz * c;
     }
     for (let i = 0; i < this.packets.length; i++) {
@@ -1462,7 +1572,27 @@ export class Sea {
   _here(x, z) {
     let px = x, pz = z;
     for (let i = 0; i < 3; i++) { const o = this._at(px, pz); px = x - o.dx; pz = z - o.dz; }
+    this._rx = px; this._rz = pz;
     return this._at(px, pz);
+  }
+
+  // How hard the sea is breaking at (x, z), 0..1: the same crest test the shading draws its whitecaps with (how
+  // pinched the surface is there, and how high on its crest the point stands), so a crest that breaks on a hull is
+  // one the player sees break. Heavy weather breaks more readily (the whitecap look, uLook.y).
+  breaking(x, z) {
+    const h = this._here(x, z).y, x0 = this._rx, z0 = this._rz;
+    const qx = warpX(x0, z0), qz = warpZ(x0, z0), m = swellGain(x0, z0, this.time % 3600);
+    let f0 = 0, f1 = 0, f2 = 0, sw = 0;
+    for (let i = 0; i < NW; i++) {
+      const w = this.waves[i];
+      if (w.a === 0) continue;
+      const ph = (w.dx * qx + w.dz * qz) * w.k + w.ph, sn = Math.sin(ph), aks = w.a * m * w.k * sn * w.pm;
+      if (w.swell) sw += w.a * m * sn;
+      f0 += w.dx * w.dx * aks; f1 += w.dx * w.dz * aks; f2 += w.dz * w.dz * aks;
+    }
+    const p = this.pinch, fold = 1 - ((1 - f0 * p) * (1 - f2 * p) - (f1 * p) ** 2);
+    const u = this.uniforms, storm = clamp((this.amp - 0.15) / 1.7, 0, 1), hS = (h - sw) / Math.max(u.uHrms.value, 0.02);
+    return smoothstep(lerp(0.31, 0.2, storm), lerp(0.52, 0.38, storm), fold) * smoothstep(0.28, 1.28, hS) * clamp(0.35 + u.uLook.value.y * 0.75, 0, 1);
   }
 
   // Height of the surface above the point (x, z).
@@ -1491,7 +1621,10 @@ export class Sea {
       const v = p.amp * Math.exp(-(s * s) / (p.width * p.width));
       if (v > bv) { bv = v; best = p; }
     }
-    return best ? { packet: best, strength: bv } : null;
+    if (!best) return null;
+    const o = this._pkOut ??= { packet: null, strength: 0 };   // reused: asked every frame
+    o.packet = best; o.strength = bv;
+    return o;
   }
 
   setPalette(pal, k = 1) {
@@ -1501,6 +1634,7 @@ export class Sea {
     u.uLight.value.lerp(pal.light, k);
     u.uShallow.value.lerp(pal.shallow, k);
     u.uFoam.value.lerp(pal.foam, k);
+    if (pal.tide) { const t = u.uTide.value; t.set(lerp(t.x, pal.tide.r, k), lerp(t.y, pal.tide.g, k), lerp(t.z, pal.tide.b, k), lerp(t.w, pal.tideK, k)); }
   }
 }
 

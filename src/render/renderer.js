@@ -80,6 +80,8 @@ uniform float uVig;
 uniform float uHurt;
 uniform float uOutline;
 uniform vec2 uScroll;      // world-anchored scroll for fog / rays
+uniform vec4 uVeil;        // rain veils: x how thick, yz how far they have drifted with the wind, w their slow change
+uniform vec2 uVeilDir;     // the wind's direction in the same (scroll) frame
 uniform sampler2D tBloomA;
 uniform sampler2D tBloomB;
 uniform float uBloom;
@@ -226,6 +228,18 @@ void main() {
     col += bloom * uBloom * (0.32 + 0.58 * f) * uFog;
   }
 
+  // Rain veils: in heavy rain and squalls, curtains of thicker rain drift across with the wind, long across its
+  // run and narrow along it. World-anchored (uScroll) and carried by how far the wind has blown (uVeil.yz).
+  if (uVeil.x > 0.004) {
+    vec2 w = vUv * vec2(uRes.x / uRes.y, 1.0) * 1.1 + uScroll - uVeil.yz;
+    vec2 n = vec2(-uVeilDir.y, uVeilDir.x);
+    float a = dot(w, uVeilDir), b = dot(w, n);
+    float v = vnoise(vec2(a * 1.5, b * 0.38 + uVeil.w) + 11.0) * 0.65 + vnoise(vec2(a * 3.4, b * 0.9 - uVeil.w) + 3.0) * 0.35;
+    float veil = smoothstep(0.4, 0.82, v) * uVeil.x;
+    veil = floor(veil * 20.0 + bayer4(gl_FragCoord.xy)) / 20.0;
+    col = mix(col, uFogCol * 0.9, veil);
+  }
+
   col += vec3(0.75, 0.82, 1.0) * uFlash;
 
   vec2 v = vUv - 0.5;
@@ -301,6 +315,7 @@ export class Gfx {
         uFlash: { value: 0 }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color(0xfff0c0) },
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
+        uVeil: { value: new THREE.Vector4() }, uVeilDir: { value: new THREE.Vector2(1, 0) },
         tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 72 },
         uAoStr: { value: 0.52 }, uAoTint: { value: new THREE.Color(0x3a4d78) },
         uReflStr: { value: 0.28 },

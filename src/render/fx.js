@@ -7,6 +7,18 @@ import { rand, clamp, TAU } from '../util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
 const _col = new THREE.Color();
+const _BOLT_OFF = [0, 0.18, -0.18];
+const _poolGeo = new THREE.PlaneGeometry(1, 1); _poolGeo.rotateX(-Math.PI / 2);
+// A soft round glow, white in the middle fading to nothing at the edge (lightning glow and its flash on the water).
+function radialTexture() {
+  const N = 64, d = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot(x + 0.5 - N / 2, y + 0.5 - N / 2) / (N / 2), a = Math.max(0, 1 - r) ** 2;
+    const i = (y * N + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 255);
+  }
+  const t = new THREE.DataTexture(d, N, N); t.needsUpdate = true; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter;
+  return t;
+}
 
 class Pool {
   constructor(scene, geo, mat, max, colored = false) {
@@ -15,6 +27,7 @@ class Pool {
     this.mesh.count = 0;
     this.max = max;
     this.items = [];
+    this.free = [];      // spent particles, handed out again by spawn() so a busy sea allocates nothing
     this.colored = colored;
     if (colored) this.mesh.setColorAt(0, _col.set(0xffffff));
     scene.add(this.mesh);
@@ -27,6 +40,14 @@ class Pool {
     } else this.items.push(p);
     return p;
   }
+  // A particle to fill in: a spent one if there is one (or, with the pool full, the oldest still flying).
+  spawn() {
+    let p;
+    if (this.items.length >= this.max) { this._ov = ((this._ov ?? 0) + 1) % this.max; p = this.items[this._ov]; }
+    else { p = this.free.pop() ?? {}; this.items.push(p); }
+    p.age = 0;
+    return p;
+  }
   // step(p, dt) returns false to kill; write(p) fills _p/_q/_s
   update(dt, step, write) {
     const it = this.items;
@@ -35,7 +56,7 @@ class Pool {
     for (let i = 0; i < it.length; i++) {
       const p = it[i];
       p.age += dt;
-      if (p.age >= p.life || step(p, dt) === false) continue;
+      if (p.age >= p.life || step(p, dt) === false) { this.free.push(p); continue; }
       it[n] = p;
       write(p);
       _m.compose(_p, _q, _s);
@@ -110,9 +131,22 @@ export class Fx {
     scene.add(this.snow);
     this.flakes = Array.from({ length: this.snowN }, () => ({ x: rand(-1, 1), y: rand(0, 1), z: rand(-1, 1), v: rand(0.6, 1.3), ph: rand(TAU) }));
 
-    // Lightning
-    this.bolts = [];
-    this.boltMat = new THREE.LineBasicMaterial({ color: 0xf4f8ff, toneMapped: false });
+    // Lightning: three reusable strikes (see bolt)
+    this.boltMat = new THREE.LineBasicMaterial({ color: 0xf4f8ff, toneMapped: false, transparent: true });
+    const glowTex = radialTexture();
+    this._boltPts = new Float32Array(3 * 40);
+    this.boltNext = 0;
+    this.boltSlots = [0, 1, 2].map(() => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2 * (3 * 40 + 4)), 3));
+      const line = new THREE.LineSegments(g, this.boltMat.clone()); line.frustumCulled = false; line.visible = false; line.layers.set(2);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xc8d8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      glow.visible = false; glow.layers.set(2); glow.renderOrder = 6;
+      const pool = new THREE.Mesh(_poolGeo, new THREE.MeshBasicMaterial({ map: glowTex, color: 0xb8ccff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      pool.visible = false; pool.layers.set(2); pool.renderOrder = 3;
+      scene.add(line, glow, pool);
+      return { line, glow, pool, life: 0, max: 1 };
+    });
     this.streakTimer = 0;
 
     // Quiet atmosphere motes: sunlit dust by day, warm moths round harbour lamps at night, biolum wisps in the deep
@@ -132,16 +166,23 @@ export class Fx {
 
   // --- emitters -------------------------------------------------------------
   foamAt(x, z, size = 1, life = 2.2, vx = 0, vz = 0) {
-    this.foam.add({ x, z, vx, vz, size, life, rot: rand(TAU) });
+    const p = this.foam.spawn();
+    p.x = x; p.z = z; p.vx = vx; p.vz = vz; p.size = size; p.life = life; p.rot = rand(TAU);
   }
   ringAt(x, z, size = 1.5, life = 1.1, simStrength = 0) {
     this.rings.add({ x, z, size, life });
     if (simStrength > 0) this.sea?.ripple?.(x, z, -simStrength, clamp(0.36 + size * 0.14, 0.38, 1.05));
   }
+  // one drop of spray: dr is how readily the wind takes it (0 none .. 3 spindrift that flies with the gale)
+  _drop(x, y, z, vx, vy, vz, size, life, color, grav, dr = 0.5) {
+    const p = this.spray.spawn();
+    p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.size = size; p.life = life; p.color = color; p.grav = grav; p.dr = dr;
+    return p;
+  }
   splash(x, y, z, n = 10, power = 3, color = 0xeaf6ff, size = 0.14) {
     for (let i = 0; i < n; i++) {
       const a = rand(TAU), sp = rand(0.3, 1) * power;
-      this.spray.add({ x, y, z, vx: Math.cos(a) * sp * 0.6, vy: rand(0.6, 1.3) * power, vz: Math.sin(a) * sp * 0.6, size: size * rand(0.6, 1.4), life: rand(0.5, 1.2), color, grav: 12 });
+      this._drop(x, y, z, Math.cos(a) * sp * 0.6, rand(0.6, 1.3) * power, Math.sin(a) * sp * 0.6, size * rand(0.6, 1.4), rand(0.5, 1.2), color, 12);
     }
     this.ringAt(x, z, 1 + power * 0.5, 0.9, 0);
     this.sea?.ripple?.(x, z, -clamp(0.16 + power * 0.095, 0.16, 0.68), clamp(0.42 + power * 0.11, 0.42, 1.15));
@@ -151,44 +192,54 @@ export class Fx {
   sprayDir(x, y, z, dx, dz, n, power, spread = 0.6) {
     for (let i = 0; i < n; i++) {
       const sp = rand(0.4, 1) * power;
-      this.spray.add({ x: x + rand(-0.3, 0.3), y, z: z + rand(-0.3, 0.3), vx: dx * sp + rand(-1, 1) * spread * power * 0.4, vy: rand(0.5, 1.2) * power * 0.8, vz: dz * sp + rand(-1, 1) * spread * power * 0.4, size: rand(0.08, 0.2), life: rand(0.5, 1.1), color: 0xeaf6ff, grav: 12 });
+      this._drop(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), dx * sp + rand(-1, 1) * spread * power * 0.4, rand(0.5, 1.2) * power * 0.8, dz * sp + rand(-1, 1) * spread * power * 0.4, rand(0.08, 0.2), rand(0.5, 1.1), 0xeaf6ff, 12, 0.9);
     }
   }
   spark(x, y, z, color = 0x7de8ff, n = 6, power = 2) {
-    for (let i = 0; i < n; i++) this.spray.add({ x, y, z, vx: rand(-1, 1) * power, vy: rand(0.2, 1.5) * power, vz: rand(-1, 1) * power, size: rand(0.06, 0.13), life: rand(0.3, 0.8), color, grav: 4 });
+    for (let i = 0; i < n; i++) this._drop(x, y, z, rand(-1, 1) * power, rand(0.2, 1.5) * power, rand(-1, 1) * power, rand(0.06, 0.13), rand(0.3, 0.8), color, 4, 0);
   }
   smokeAt(x, y, z, kind = 'smoke', wx = 0, wz = 0) {
     const c = kind === 'spark' ? 0x7de8ff : kind === 'heat' ? 0xd8dde0 : kind === 'puff' ? 0xc8ccd0 : kind === 'chimney' ? 0xe8e4dc : 0x5a5e64;
     this.smoke.add({ x, y, z, vx: wx + rand(-0.2, 0.2), vy: rand(0.9, 1.6), vz: wz + rand(-0.2, 0.2), size: kind === 'puff' ? 0.25 : kind === 'spark' ? 0.15 : 0.4, grow: kind === 'spark' ? 0 : 0.7, life: kind === 'spark' ? 0.8 : rand(1.6, 2.6), color: c });
   }
-  bolt(x, z, height = 60) {
-    const pts = [];
+  // A lightning strike coming down on the water at (x, z): a jagged channel with a branch, a glow round it and a
+  // flash on the sea beneath. near (0..1) is how close it is: a near one is brighter and lingers. Three strikes can
+  // be in the air at once; their lines and glows are made once and redrawn, so a storm allocates nothing.
+  bolt(x, z, height = 60, near = 0.5) {
+    const b = this.boltSlots[this.boltNext]; this.boltNext = (this.boltNext + 1) % this.boltSlots.length;
+    const pos = b.line.geometry.attributes.position.array;
+    let n = 0;
+    const seg = (ax, ay, az, bx, by, bz) => { pos[n++] = ax; pos[n++] = ay; pos[n++] = az; pos[n++] = bx; pos[n++] = by; pos[n++] = bz; };
+    // the channel, walked down from the cloud, drawn three times side by side so it reads thick from far off
+    const P = this._boltPts; let k = 0;
     let px = x + rand(-8, 8), pz = z + rand(-8, 8), y = height;
-    pts.push(new THREE.Vector3(px, y, pz));
-    while (y > 0) {
+    P[k++] = px; P[k++] = y; P[k++] = pz;
+    while (y > 0 && k < P.length - 3) {
       y -= rand(3, 7);
       px += (x - px) * 0.25 + rand(-3, 3); pz += (z - pz) * 0.25 + rand(-3, 3);
-      pts.push(new THREE.Vector3(px, Math.max(0, y), pz));
+      P[k++] = px; P[k++] = Math.max(0, y); P[k++] = pz;
     }
-    const grp = new THREE.Group();
-    for (const off of [0, 0.18, -0.18]) {
-      const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x + off, p.y, p.z - off)));
-      const l = new THREE.Line(g, this.boltMat); l.frustumCulled = false; grp.add(l);
-    }
-    // a branch
-    const bi = Math.floor(pts.length * rand(0.3, 0.6));
-    const bp = [pts[bi].clone()];
-    for (let i = 0; i < 4; i++) bp.push(bp[i].clone().add(new THREE.Vector3(rand(-4, 4) + 3, -rand(2, 5), rand(-4, 4))));
-    const bl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(bp), this.boltMat); bl.frustumCulled = false; grp.add(bl);
-    grp.userData.life = 0.22;
-    this.scene.add(grp);
-    this.bolts.push(grp);
+    for (const off of _BOLT_OFF) for (let i = 3; i < k; i += 3) seg(P[i - 3] + off, P[i - 2], P[i - 1] - off, P[i] + off, P[i + 1], P[i + 2] - off);
+    // a branch off the upper half
+    const bi = Math.floor((k / 3) * rand(0.25, 0.55)) * 3;
+    let bx = P[bi], by = P[bi + 1], bz = P[bi + 2];
+    for (let i = 0; i < 4; i++) { const nx = bx + rand(-4, 4) + 3, ny = by - rand(2, 5), nz = bz + rand(-4, 4); seg(bx, by, bz, nx, ny, nz); bx = nx; by = ny; bz = nz; }
+    b.line.geometry.setDrawRange(0, n / 3);
+    b.line.geometry.attributes.position.needsUpdate = true;
+    b.line.geometry.computeBoundingSphere();
+    b.glow.position.set(x, height * 0.45, z); b.glow.scale.set(10 + near * 8, height * 1.15, 1);
+    b.pool.position.set(x, this.sea.height(x, z) + 0.15, z); b.pool.scale.setScalar(22 + near * 26);
+    b.life = b.max = 0.2 + near * 0.16;
+    b.line.visible = b.glow.visible = b.pool.visible = true;
     this.splash(x, 0.2, z, 16, 5);
+    this.ringAt(x, z, 6 + near * 4, 1.4, 0.6);
   }
 
   // --- per frame ------------------------------------------------------------
   update(dt, cam, weather, env = {}) {
     const sea = this.sea;
+    const w = weather.wind, wx = Math.sin(weather.windDir), wz = Math.cos(weather.windDir);
+    const wvx = wx * w * 9, wvz = wz * w * 9;   // the wind's own speed over the water (m/s), what spray is blown toward
     this.foam.update(dt, (p, d) => { p.x += p.vx * d; p.z += p.vz * d; p.vx *= 1 - d * 1.5; p.vz *= 1 - d * 1.5; }, (p) => {
       const k = p.age / p.life;
       const s = p.size * (k < 0.15 ? 0.5 + k / 0.3 : 1 - Math.pow((k - 0.15) / 0.85, 2));
@@ -206,6 +257,8 @@ export class Fx {
     });
     this.spray.update(dt, (p, d) => {
       p.vy -= p.grav * d;
+      const dr = (p.dr ?? 0) * d;
+      if (dr > 0) { p.vx += (wvx - p.vx) * dr; p.vz += (wvz - p.vz) * dr; }
       p.x += p.vx * d; p.y += p.vy * d; p.z += p.vz * d;
       if (p.vy < 0 && p.y < sea.height(p.x, p.z) - 0.05) return false;
     }, (p) => {
@@ -218,9 +271,26 @@ export class Fx {
       _p.set(p.x, p.y, p.z); _q.identity(); _s.set(s, s, s);
     });
 
+    // Spindrift: in a gale the tops of the breaking crests are torn off and blown downwind in sheets of spray.
+    // A few points near the camera are tried each frame; where the sea is breaking (Sea.breaking, the same test
+    // the whitecaps are drawn by) spray lifts off it and flies with the wind.
+    const tear = (weather.p.spray ?? 0) * clamp((w - 0.45) * 2, 0, 1);
+    if (tear > 0.02) {
+      this.driftT = (this.driftT ?? 0) + dt * tear * 26;
+      while (this.driftT >= 1) {
+        this.driftT -= 1;
+        const x = cam.x + rand(-30, 30), z = cam.z + rand(-22, 22);
+        const b = sea.breaking(x, z);
+        if (b < 0.35) continue;
+        const y = sea.height(x, z), m = Math.round(2 + b * 5);
+        for (let i = 0; i < m; i++) {
+          const f = rand(0.3, 1);
+          this._drop(x + rand(-0.8, 0.8), y + 0.1, z + rand(-0.8, 0.8), wvx * f * 0.6, rand(0.8, 2.2) * (0.6 + b * 0.6), wvz * f * 0.6, rand(0.05, 0.12), rand(0.5, 1.1), 0xe2eef6, 3.5, 2.5);
+        }
+      }
+    }
+
     // wind streaks
-    const w = weather.wind;
-    const wx = Math.sin(weather.windDir), wz = Math.cos(weather.windDir);
     this.streakTimer -= dt * (0.4 + w * 6);
     if (this.streakTimer <= 0 && w > 0.6) {
       this.streakTimer = rand(0.4, 1.2);
@@ -233,8 +303,8 @@ export class Fx {
       _s.set(0.09, 1, p.len * k);
     });
 
-    // rain
-    const rain = weather.p.rain;
+    // rain: heavier in a squall (rainNow), driven aslant by the wind as it gusts
+    const rain = weather.rainNow ?? weather.p.rain;
     this.rain.visible = rain > 0.03;
     if (this.rain.visible) {
       const n = Math.floor(this.rainN * clamp(rain, 0, 1));
@@ -251,7 +321,8 @@ export class Fx {
       }
       this.rain.geometry.setDrawRange(0, n * 2);
       this.rain.geometry.attributes.position.needsUpdate = true;
-      this.rain.material.opacity = 0.3 + rain * 0.35;
+      this.rain.material.opacity = clamp(0.3 + rain * 0.35, 0, 0.75);
+      this.rain.material.color.setHex(0xbfd8ee).lerp(_col.setHex(0x52607a), (weather.night ?? 0) * 0.7);
     }
     // snow
     this.clock = (this.clock ?? 0) + dt;
@@ -273,16 +344,16 @@ export class Fx {
       }
       this.snow.instanceMatrix.needsUpdate = true;
     }
-    // lightning
-    for (let i = this.bolts.length - 1; i >= 0; i--) {
-      const b = this.bolts[i];
-      b.userData.life -= dt;
-      b.visible = b.userData.life > 0.12 || b.userData.life < 0.07;
-      if (b.userData.life <= 0) {
-        b.traverse((o) => o.geometry?.dispose());
-        this.scene.remove(b);
-        this.bolts.splice(i, 1);
-      }
+    // lightning: the channel flickers out (one blink), the glow and the flash on the water fade a little slower
+    for (const b of this.boltSlots) {
+      if (!b.line.visible && !b.glow.visible) continue;
+      b.life -= dt;
+      const k = clamp(b.life / b.max, 0, 1), age = b.max - b.life;
+      b.line.visible = b.life > 0 && !(age > 0.08 && age < 0.13);
+      b.line.material.opacity = 0.55 + 0.45 * k;
+      const g = clamp((b.life + 0.25) / (b.max + 0.25), 0, 1);
+      b.glow.material.opacity = g * g * 0.85; b.pool.material.opacity = g * g * 0.7;
+      if (b.life < -0.25) b.line.visible = b.glow.visible = b.pool.visible = false;
     }
 
     // quiet atmosphere motes

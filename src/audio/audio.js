@@ -18,7 +18,8 @@ let master, sfxBus, musBus, ambBus, sfxSend, musSend, ambSend, musFade, musDry, 
 let A = null;               // ambience node graph
 const waves = {};           // custom PeriodicWaves: soft, warm, choir
 const vol = { master: 0.8, sfx: 0.9, music: 0.5, ambience: 0.7 };
-const amb = { sea: 0, wind: 0, rain: 0, engine: 0, engineType: 0, harbor: 0, deep: 0, night: 0 };
+const amb = { sea: 0, wind: 0, rain: 0, engine: 0, engineType: 0, harbor: 0, deep: 0, night: 0, work: 0, gust: 0 };
+// work: how hard the boat is working in the sea (0..1, phase I) lifts the rough sea under her; gust: the wind's gusts
 let ambDirty = true, ambTimer = 0;
 const lastT = {};           // name -> last scheduled start time (rate limiting)
 let active = [];            // end times of sounding one-shots
@@ -629,10 +630,10 @@ function applyAmbience() {
     const t = clamp((s - 0.25) / 0.75, 0, 1), on = (hasSea ? 1 : 0) * clamp(s / 0.25, 0, 1);
     if (A.bed.sea_calm) set(A.bed.sea_calm.gain, on * 0.32 * (1 - step(0.1, 0.5, t)), 0.8);
     if (A.bed.sea_open) set(A.bed.sea_open.gain, on * 0.7 * step(0.05, 0.4, t) * (1 - 0.6 * step(0.6, 1, t)), 0.8);
-    if (A.bed.sea_rough) set(A.bed.sea_rough.gain, on * 1.0 * step(0.45, 1, t), 0.8);
+    if (A.bed.sea_rough) set(A.bed.sea_rough.gain, on * clamp(step(0.45, 1, t) + amb.work * 0.45 * step(0.15, 0.6, t), 0, 1.15), 0.5);
     if (A.bed.rain) set(A.bed.rain.gain, (hasRain ? 1 : 0) * 0.8 * r, 0.6);
     if (A.bed.wind_soft) set(A.bed.wind_soft.gain, (hasWind ? 1 : 0) * 0.45 * step(0.1, 0.6, w) * (1 - 0.7 * step(0.6, 1, w)), 0.8);
-    if (A.bed.wind_strong) set(A.bed.wind_strong.gain, (hasWind ? 1 : 0) * 0.9 * step(0.45, 1, w), 0.8);
+    if (A.bed.wind_strong) set(A.bed.wind_strong.gain, (hasWind ? 1 : 0) * 0.9 * step(0.45, 1, w) * (0.75 + 0.4 * amb.gust), 0.5);
   }
   set(A.sw1.frequency, 0.09 + 0.08 * s); set(A.sw2.frequency, 0.14 + 0.12 * s);
   const wl = synWind * 0.2 * Math.pow(w, 0.85), hl = synWind * 0.5 * Math.pow(w, 2.5);
@@ -674,7 +675,8 @@ function ambienceEvents(dt) {
   }
   if (ev.bell <= 0) { if (h > 0.3) fire('bell', 0.3 * h, rand() < 0.5 ? 1 : 0.891); ev.bell = rand(22, 50); }
   if (ev.clink <= 0) { if (h > 0.15) fire('_clink', h * (0.6 + amb.wind)); ev.clink = rand(1.2, 5) / (0.6 + amb.wind); }
-  if (ev.creak <= 0) { if (amb.sea > 0.25 && h < 0.6) fire('creak', 0.18 + 0.22 * amb.sea, rand(0.8, 1.1)); ev.creak = rand(6, 16) / (0.5 + amb.sea); }
+  // (at sea the boat creaks for herself as she rolls, ship.js; this is the odd creak of moored boats and timbers)
+  if (ev.creak <= 0) { if (amb.sea > 0.25 && h > 0.15 && h < 0.6) fire('creak', 0.12 + 0.15 * amb.sea, rand(0.8, 1.1)); ev.creak = rand(6, 16) / (0.5 + amb.sea); }
   if (ev.ping <= 0) { if (amb.deep > 0.3) fire('_ping', amb.deep, rand() < 0.3 ? 0.75 : 1); ev.ping = rand(7, 16); }
   if (ev.buoy <= 0) { if (amb.night > 0.3 && h > 0.1) fire('_buoy', amb.night * (0.4 + 0.6 * h)); ev.buoy = rand(9, 22); }
 }

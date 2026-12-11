@@ -3,19 +3,33 @@
 // (wave height, wind push, which fish bite).
 
 import * as THREE from 'three';
-import { clamp, lerp, damp, rand, weightedPick, angDiff, TAU } from '../util.js';
+import { clamp, lerp, damp, rand, weightedPick, angDiff, TAU, smoothstep } from '../util.js';
 import { setNightLevel, WORLD_U } from '../render/materials.js';
 
 export const WEATHER_TYPES = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'];
+// Each kind of weather has a character of its own (phase I). wave scales the sea state; swell is how much of it
+// runs in long swells, crest how sharp the crests stand, foam how readily they break white, gusty how hard the
+// wind comes in gusts (cat's-paws on the water), spray how much is torn off the crests, dark how much the sea
+// darkens under it, glass how glassy the surface goes between the swells.
 export const WEATHER_INFO = {
-  clear: { name: 'Clear', icon: 'sun', wave: 0.75, wind: 0.22, fog: 0, rain: 0, snow: 0, cloud: 0.08, rays: 0.12, bolt: 0, dim: 1 },
-  cloudy: { name: 'Sun & Cloud', icon: 'cloudsun', wave: 1.0, wind: 0.42, fog: 0, rain: 0, snow: 0, cloud: 0.8, rays: 0.6, bolt: 0, dim: 0.93 },
-  fog: { name: 'Fog', icon: 'fog', wave: 0.6, wind: 0.08, fog: 0.8, rain: 0, snow: 0, cloud: 0.4, rays: 0.1, bolt: 0, dim: 0.82 },
-  rain: { name: 'Rain', icon: 'rain', wave: 1.25, wind: 0.6, fog: 0.16, rain: 0.6, snow: 0, cloud: 0.9, rays: 0, bolt: 0, dim: 0.72 },
-  storm: { name: 'Thunderstorm', icon: 'storm', wave: 1.75, wind: 1.0, fog: 0.22, rain: 1.0, snow: 0, cloud: 1.0, rays: 0, bolt: 1, dim: 0.55 },
-  snow: { name: 'Snow', icon: 'snow', wave: 0.9, wind: 0.4, fog: 0.28, rain: 0, snow: 0.9, cloud: 0.7, rays: 0, bolt: 0, dim: 0.85 },
+  clear: { name: 'Clear', icon: 'sun', wave: 0.75, wind: 0.22, fog: 0, rain: 0, snow: 0, cloud: 0.08, rays: 0.12, bolt: 0, dim: 1, swell: 0.55, crest: 0.15, foam: 0.25, gusty: 0.2, spray: 0, dark: 0, glass: 0.25 },
+  cloudy: { name: 'Sun & Cloud', icon: 'cloudsun', wave: 1.0, wind: 0.42, fog: 0, rain: 0, snow: 0, cloud: 0.8, rays: 0.6, bolt: 0, dim: 0.93, swell: 0.6, crest: 0.35, foam: 0.45, gusty: 0.45, spray: 0.1, dark: 0.05, glass: 0 },
+  fog: { name: 'Fog', icon: 'fog', wave: 0.6, wind: 0.08, fog: 0.8, rain: 0, snow: 0, cloud: 0.4, rays: 0.1, bolt: 0, dim: 0.82, swell: 0.85, crest: 0, foam: 0.05, gusty: 0.05, spray: 0, dark: 0.1, glass: 1 },
+  rain: { name: 'Rain', icon: 'rain', wave: 1.25, wind: 0.6, fog: 0.16, rain: 0.6, snow: 0, cloud: 0.9, rays: 0, bolt: 0, dim: 0.72, swell: 0.6, crest: 0.4, foam: 0.5, gusty: 0.7, spray: 0.3, dark: 0.35, glass: 0 },
+  storm: { name: 'Thunderstorm', icon: 'storm', wave: 1.75, wind: 1.0, fog: 0.22, rain: 1.0, snow: 0, cloud: 1.0, rays: 0, bolt: 1, dim: 0.55, swell: 1, crest: 1, foam: 1, gusty: 1, spray: 1, dark: 0.45, glass: 0 },
+  snow: { name: 'Snow', icon: 'snow', wave: 0.9, wind: 0.4, fog: 0.28, rain: 0, snow: 0.9, cloud: 0.7, rays: 0, bolt: 0, dim: 0.85, swell: 0.5, crest: 0.3, foam: 0.35, gusty: 0.5, spray: 0.2, dark: 0.2, glass: 0 },
 };
-const KEYS = ['wave', 'wind', 'fog', 'rain', 'snow', 'cloud', 'rays', 'bolt', 'dim'];
+const KEYS = ['wave', 'wind', 'fog', 'rain', 'snow', 'cloud', 'rays', 'bolt', 'dim', 'swell', 'crest', 'foam', 'gusty', 'spray', 'dark', 'glass'];
+// A change of weather comes in like a front, not all at once: the sky goes first, then the wind and the white
+// horses it raises, and the sea builds slowly behind them. Rain waits for the clouds, lightning for the rain.
+// Clearing goes the other way round: the rain stops first and the swell is the last to go down.
+// Rates per second (damp): [building up, dying down].
+const RATE = {
+  cloud: [0.11, 0.05], dim: [0.1, 0.05], rays: [0.1, 0.06], fog: [0.05, 0.07],
+  wind: [0.07, 0.05], gusty: [0.07, 0.05], foam: [0.06, 0.05], spray: [0.08, 0.1], crest: [0.05, 0.04],
+  wave: [0.035, 0.025], swell: [0.025, 0.02], dark: [0.06, 0.05], glass: [0.04, 0.06],
+  rain: [0.1, 0.16], snow: [0.08, 0.1], bolt: [0.3, 0.3],
+};
 
 // hour, sun colour, sun intensity, sky, ground, hemi intensity, tint rgb, night
 const DAY_KEYS = [
@@ -55,6 +69,9 @@ export class Weather {
     this.forced = null;
     this.remote = null; // co-op: weather type dictated by the host
     this.wet = 0; // how soaked the world is: rises in rain, dries slowly
+    this.squall = 0; this.sq = { phase: 0 }; this.squallT = 40; this.remoteSquall = false;
+    this.veil = { x: 0, y: 0, t: 0 };   // rain veils: how far they have drifted (post scroll frame), and their slow change
+    this.flick = [];  // lightning: the flickers still to come, [delay, strength]
   }
 
   pick(zone) {
@@ -68,6 +85,9 @@ export class Weather {
     this.windTarget = this.windDir + rand(-1.3, 1.3);
     if (instant) { Object.assign(this.p, WEATHER_INFO[type]); this.wet = clamp(this.p.rain * 1.6, 0, 1); this._airSnap = true; }
   }
+
+  // Straight to the weather there is now, with no front coming in (a Continue at sea, a sail-to in the dev panel).
+  snap() { Object.assign(this.p, WEATHER_INFO[this.forced ?? this.type]); this.wet = clamp(this.p.rain * 1.6, 0, 1); this._airSnap = true; }
 
   update(dt, zone, hour) {
     this.hour = hour;
@@ -83,11 +103,31 @@ export class Weather {
       this.set(this.pick(zone));
       if (impossible) this.timer = rand(60, 140);
     }
-    const tgt = WEATHER_INFO[this.forced ?? this.type];
-    for (const k of KEYS) this.p[k] = damp(this.p[k], tgt[k], 0.12, dt);
+    const tgt = WEATHER_INFO[this.forced ?? this.type], p = this.p;
+    for (const k of KEYS) {
+      let want = tgt[k];
+      if (k === 'rain' || k === 'snow') want *= smoothstep(0.45, 0.8, p.cloud);           // no rain from a clear sky
+      else if (k === 'bolt') want *= smoothstep(0.55, 0.85, p.rain) * smoothstep(0.8, 0.95, p.cloud);
+      const r = RATE[k];
+      p[k] = damp(p[k], want, want > p[k] ? r[0] : r[1], dt);
+    }
     this.clock = (this.clock ?? 0) + dt;
     this.windDir += clamp(angDiff(this.windDir, this.windTarget), -0.02, 0.02) * dt * 4;
-    this.gust = Math.sin(this.clock * 0.7) * 0.5 + Math.sin(this.clock * 1.9) * 0.5;
+    // Gusts: a slow swell of the wind always, sharper and deeper the gustier the weather. In rain and storm a
+    // squall comes through now and then: harder wind and heavier rain for half a minute.
+    const c = this.clock;
+    this.gust = (Math.sin(c * 0.7) * 0.45 + Math.sin(c * 1.9 + 1.3) * 0.3 + Math.sin(c * 0.23 + 4.1) * 0.25) * (0.35 + 0.65 * p.gusty);
+    if (!this.remoteSquall) {
+      this.squallT -= dt;
+      if (this.squallT <= 0) {
+        if (this.sq.phase === 0 && p.gusty > 0.55 && Math.random() < p.gusty * 0.8) { this.sq.phase = 1; this.squallT = rand(14, 26); }
+        else { this.sq.phase = 0; this.squallT = rand(35, 80); }
+      }
+    }
+    this.squall = damp(this.squall, this.sq.phase ? p.gusty : 0, this.sq.phase ? 0.35 : 0.18, dt);
+    // the veils drift with the wind at about its speed (same frame as the post pass's uScroll: 0.01 per metre)
+    { const v = this.veil, sp = (3 + this.wind * 11) * 0.01 * dt, sx = Math.sin(this.windDir), sz = Math.cos(this.windDir);
+      v.x = (v.x + (sx - sz) * sp) % 1000; v.y = (v.y + (sx + sz) * sp) % 1000; v.t = (v.t + dt * 0.02) % 1000; }
 
     const wetTgt = clamp(this.p.rain * 1.6, 0, 1);
     this.wet = wetTgt > this.wet ? Math.min(wetTgt, this.wet + dt / 14) : Math.max(wetTgt, this.wet - dt / 70);
@@ -124,19 +164,36 @@ export class Weather {
     this.sunDir.set(lerp(nx / nl, dx / dl, sw), lerp(ny / nl, dy / dl, sw), lerp(nz / nl, dz / dl, sw)).normalize();
 
     // --- lightning ---
+    // A strike is a bright flash and one to three after-flickers; far ones light the clouds with no bolt.
     this.flash = Math.max(0, this.flash - dt * 3.2);
-    if (this.p.bolt > 0.5) {
+    for (let i = this.flick.length - 1; i >= 0; i--) {
+      const f = this.flick[i];
+      f[0] -= dt;
+      if (f[0] <= 0) { this.flash = Math.max(this.flash, f[1]); this.flick.splice(i, 1); }
+    }
+    if (this.p.bolt > 0.5 && !this.remoteBolts) {
       this.boltTimer -= dt;
       if (this.boltTimer <= 0) {
-        this.boltTimer = rand(3.5, 11);
-        const near = Math.random();
-        this.flash = 0.45 + near * 0.55;
-        this.onBolt?.(near);
+        this.boltTimer = rand(3.5, 11) / (0.6 + 0.4 * this.p.bolt) * (this.squall > 0.4 ? 0.6 : 1);
+        this.strike(Math.random(), rand(TAU));
       }
     }
   }
 
-  get wind() { return clamp(this.p.wind * (1 + this.gust * 0.25), 0, 1.3); }
+  // One lightning strike: near 0 (far, only the clouds light up) .. 1 (right overhead); a is its bearing.
+  strike(near, a) {
+    this.flash = Math.max(this.flash, 0.3 + near * 0.7);
+    const n = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) this.flick.push([0.08 + i * rand(0.07, 0.16), (0.25 + near * 0.5) * rand(0.5, 1)]);
+    this.onBolt?.(near, a);
+  }
+
+  // the wind now, gusts and squalls included (0 calm .. 1 a gale, a little more in a squall)
+  get wind() { return clamp(this.p.wind * (1 + this.gust * 0.3 + this.squall * 0.3), 0, 1.4); }
+  // the rain now: a squall makes it heavier
+  get rainNow() { return clamp(this.p.rain * (1 + this.squall * 0.5), 0, 1.3); }
+  // how hard the gust is blowing right now, 0..1 (drives the cat's-paws on the water and the wind's roar)
+  get gust01() { return clamp((0.5 + this.gust * 0.5) * this.p.gusty + this.squall * 0.5, 0, 1); }
 
   // Push everything into the renderer + sea.
   apply(gfx, sea, zoneGlow = 0, zoneIce = 0, air = null) {
@@ -168,6 +225,9 @@ export class Weather {
       .lerp(_c2.setHex(0x101c30), this.night * 0.85);
     u.uFogCol.value.copy(_c1);
     u.uFlash.value = this.flash * 0.55;
+    { const sx = Math.sin(this.windDir), sz = Math.cos(this.windDir), l = Math.hypot(sx - sz, sx + sz) || 1;
+      u.uVeil.value.set(clamp((this.rainNow - 0.55) * 0.5 + this.squall * 0.3, 0, 0.36) * (1 - this.night * 0.7), this.veil.x, this.veil.y, this.veil.t);
+      u.uVeilDir.value.set((sx - sz) / l, (sx + sz) / l); }
     u.uRays.value = (p.rays + this.lowSun * 0.18 * (1 - p.fog)) * (1 - this.night) ** 2 * 0.22;
     u.uRayCol.value.copy(this.sunCol);
     u.uVig.value = 0.28 + (1 - dim) * 0.34 + this.night * 0.18;
@@ -189,7 +249,13 @@ export class Weather {
       .lerp(_c2.setHex(0x6e7f90), clamp((1 - dim) * 1.4 + p.fog * 0.6, 0, 0.75))
       .lerp(A.fogCol, A.haze * 2.5 * (1 - this.night));
     s.uNight.value = this.night;
-    s.uRain.value = p.rain;
+    const rainNow = this.rainNow;
+    s.uRain.value = rainNow;
+    // phase I: the weather's own look on the water, and what shapes the waves themselves (read by Sea._refresh)
+    sea.look.swell = p.swell; sea.look.crest = p.crest; sea.wind = this.wind;
+    // (at night the dark is already there: the weather darkens less, so a storm sea can still be read by its foam)
+    s.uLook.value.set(sea.big, clamp(p.foam + this.squall * 0.2, 0, 1.2), this.gust01, clamp(p.dark + this.squall * 0.15, 0, 1) * (1 - this.night * 0.6));
+    s.uLook2.value.set(p.glass, p.spray, this.squall, rainNow);
     s.uCloud.value = p.cloud * (1 - this.night * 0.6);
     s.uSparkle.value = (1 - p.cloud * 0.7) * (1 - this.night * 0.5) * dim;
     s.uGlow.value = zoneGlow * (0.35 + this.night * 0.65);

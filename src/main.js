@@ -196,10 +196,12 @@ class Game {
       if (s().hp < 0.3 && !this._critWarned) { this._critWarned = true; audio.play('warning'); this.hud.showHint(ico('warn') + ' The hull is failing! Get back to harbour — <b>E</b> at the dock to repair.', 6); }
     };
     this.ship.onSink = (kind) => this._sink(kind);
-    this.weather.onBolt = (near) => {
-      const a = rand(Math.PI * 2), d = lerp(140, 22, near);
-      this.fx.bolt(this.ship.x + Math.cos(a) * d, this.ship.z + Math.sin(a) * d, 70);
-      audio.play('thunder', { delay: (1 - near) * 2.2, volume: 0.45 + near * 0.55, pitch: rand(0.85, 1.1) });
+    this.weather.onBolt = (near, a = rand(Math.PI * 2)) => {
+      this.coop.bolt?.(near, a);
+      // far strikes only light the clouds; near ones come down on the water, and the thunder follows by distance
+      const d = lerp(170, 26, near);
+      if (near > 0.22) this.fx.bolt(this.ship.x + Math.cos(a) * d, this.ship.z + Math.sin(a) * d, 70, near);
+      audio.play('thunder', { delay: (1 - near) * 3.4, volume: 0.3 + near * 0.7, pitch: rand(0.85, 1.1) * (near < 0.3 ? 0.8 : 1) });
       if (near > 0.8 && s().settings.shake) this.gfx.addShake(0.3);
     };
     bus.on('catch', (c) => {
@@ -271,6 +273,7 @@ class Game {
     if (s.pos && s.boat && !isNew) {
       this.ship.place(s.pos.x, s.pos.z, s.pos.h);
       this._toSea(true);
+      this.seaSnap = 1.5;   // the weather and the sea are as they are out there from the first frame, never growing in
     } else {
       if (!isNew && s.boat && s.boatPos) {
         this.ship.place(s.boatPos.x, s.boatPos.z, s.boatPos.h);
@@ -698,10 +701,11 @@ class Game {
     world.update(dt, at.x, at.z, s.day, s.time, weather.type);
     const info = world.info, zone = info.zone;
     weather.update(dt, zone, s.time);
+    if (this.seaSnap > 0) { this.seaSnap -= dt; weather.snap(); }
     const distHome = Math.hypot(at.x, at.z);
     const shelter = lerp(0.3, 1, smoothstep(70, 230, distHome));
-    const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
-    sea.amp = damp(sea.amp, ampT, 0.45, dt);
+    const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter * (this.dev?.seaMul ?? 1);
+    sea.amp = this.seaSnap > 0 ? ampT : damp(sea.amp, ampT, 0.45, dt);
     sea.chop = lerp(0.75, 1, smoothstep(40, 200, distHome));     // the harbour is sheltered, never still
     // Near the island the swell always runs in toward land, whatever the wind: inside the harbour basin it stays
     // locked to the SE harbour mouth so walking around town never spins the water texture; far out it follows the wind.
@@ -770,6 +774,7 @@ class Game {
     }
     this.dialogue.update(dtReal);
     coop.update(dtReal);
+    this.dev?.tick(dtReal);
     _fxAt.x = this.gfx.target.x; _fxAt.z = this.gfx.target.z;
     _fxEnv.glow = zoneBlend(info, 'glow'); _fxEnv.lamps = this._cands;
     this.fx.update(dt, _fxAt, weather, _fxEnv);
@@ -801,7 +806,8 @@ class Game {
     if (this.mode !== 'title') { this.hud.update(dtReal); this._prompts(); }
     const engType = ship.stats.engineType;
     audio.setAmbience({
-      sea: clamp(0.25 + sea.amp * 0.5, 0, 1), wind: clamp(weather.wind * 0.9, 0, 1), rain: weather.p.rain,
+      sea: clamp(0.25 + sea.amp * 0.5, 0, 1), wind: clamp(weather.wind * 0.9, 0, 1), rain: clamp(weather.rainNow, 0, 1),
+      work: sailing ? ship.working ?? 0 : 0, gust: weather.gust01,
       engine: sailing && engType > 0 ? clamp(Math.abs(ship.throttle) * 0.8 + 0.15, 0, 1) : 0, engineType: engType,
       harbor: 1 - smoothstep(45, 170, distHome), deep: zone.id >= 8 ? 1 : zone.id === 7 ? 0.4 : 0, night: weather.night,
     });
@@ -954,7 +960,11 @@ class Game {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  try { window.game = new Game(); }
+  try {
+    window.game = new Game();
+    // ?dev=1: weather, sea and boat controls for testing (tools/dev.js, never loaded otherwise)
+    if (new URLSearchParams(location.search).has('dev')) import('../tools/dev.js').then((m) => m.attachGameDev(window.game)).catch((e) => console.error(e));
+  }
   catch (e) {
     console.error(e);
     document.getElementById('ui').innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:40px;font-size:20px">Saltwhistle could not start.<br>${String(e.message ?? e)}<br><br>It needs a browser with WebGL 2.</div>`;

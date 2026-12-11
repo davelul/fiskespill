@@ -28,7 +28,7 @@ import { QUEST_BY_ID } from '../data/story.js';
 import { RARITY } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
-import { WATER } from '../render/water.js';
+import { HullFloat } from '../world/ship.js';
 import { G, STORY_KEYS, saveGame, newState } from '../game/state.js';
 import { bus } from '../game/bus.js';
 import { audio } from '../audio/audio.js';
@@ -92,6 +92,7 @@ class Ghost {
     this.group.add(this.model.group);
     this.L = ship.L; this.B = ship.B;
     this.hull.L = ship.L * 0.96; this.hull.B = ship.B * 0.92;
+    (this.float ??= new HullFloat()).size(ship.L, ship.B); this.placed = false;   // her own buoyancy, as on her own screen
     if (this.rod) disposeObject(this.rod);
     this.rod = buildRod(info.up?.rod ?? 0, info.up?.line ?? 0);
     this.rod.visible = false;
@@ -133,7 +134,7 @@ class Ghost {
     let x = lerp(a.x, b.x, k), z = lerp(a.z, b.z, k), hd = a.h + angDiff(a.h, b.h) * k, sp = lerp(a.v, b.v, Math.min(1, k));
     const docked = st.md === 1;
     if (docked) { const rd = ROADS[slot % ROADS.length]; x = rd.x; z = rd.z; hd = rd.h; sp = 0; }
-    if (!this.placed || Math.hypot(x - this.x, z - this.z) > 60) { this.x = x; this.z = z; this.heading = hd; this.y = sea.height(x, z); this.placed = true; }
+    if (!this.placed || Math.hypot(x - this.x, z - this.z) > 60) { this.x = x; this.z = z; this.heading = hd; this.float.place(sea, x, z, hd); this.placed = true; }
     else { this.x = damp(this.x, x, 14, dt); this.z = damp(this.z, z, 14, dt); this.heading += angDiff(this.heading, hd) * Math.min(1, dt * 12); }
     this.speed = sp;
     const cam = g.gfx.target, far = Math.hypot(this.x - cam.x, this.z - cam.z) > g.gfx.viewH * 2.2 + 60;
@@ -141,17 +142,14 @@ class Ghost {
     this.hull.x = this.x; this.hull.z = this.z; this.hull.heading = this.heading; this.hull.speed = sp; this.hull.on = far || this.sink > 0.6 ? 0 : 1;
     if (far) { this.tag.classList.add('hidden'); this.bobber.visible = false; this.line.visible = false; return; }
 
-    // --- ride the same swell ---
+    // --- ride the same sea: the same hull model as her own boat (HullFloat), on the same waves ---
     const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading), px_ = fz_, pz_ = -fx_;
-    const hl = this.L * 0.38, hb = this.B * 0.42;
-    const hBow = sea.height(this.x + fx_ * hl, this.z + fz_ * hl), hStern = sea.height(this.x - fx_ * hl, this.z - fz_ * hl);
-    const hPort = sea.height(this.x + px_ * hb, this.z + pz_ * hb), hStbd = sea.height(this.x - px_ * hb, this.z - pz_ * hb);
     this.sink = damp(this.sink, st.sk ? 1 : 0, st.sk ? 0.7 : 4, dt);
-    const hMid = sea.height(this.x, this.z);
-    const tgtY = lerp((hBow + hStern + hPort + hStbd + hMid * 2) / 6, Math.max(hBow, hStern, hPort, hStbd, hMid), WATER.rideHigh) + 0.03 - this.sink * (this.model.deck.y + 1.2);
-    this.y = damp(this.y, tgtY, 6, dt);
-    this.pitch = damp(this.pitch, -Math.atan2(hBow - hStern, hl * 2) - this.sink * 0.25, 5, dt);
-    this.roll = damp(this.roll, Math.atan2(hPort - hStbd, hb * 2) + this.sink * 0.55, 5, dt);
+    const F = this.float;
+    F.step(sea, dt, this.x, this.z, this.heading, -clamp(sp * 0.004, -0.03, 0.05));
+    this.y = F.y + 0.03 - this.sink * (this.model.deck.y + 1.2);
+    this.pitch = F.pitch - this.sink * 0.25;
+    this.roll = F.roll + this.sink * 0.55;
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.set(this.pitch, this.heading, this.roll);
     this.group.updateMatrixWorld(true);
@@ -313,7 +311,7 @@ export class Coop {
     this.players.clear();
     for (const m of this.mons.values()) this._dropMon(m);
     this.mons.clear();
-    this.g.weather.remote = null;
+    this.g.weather.remote = null; this.g.weather.remoteSquall = this.g.weather.remoteBolts = false;
     this.g.extraLights = null;
     this.near = 0;
     this.closeChat();
@@ -432,6 +430,7 @@ export class Coop {
       g.hud.toast(`${ico('check')} ${nm} finished <b>${esc(q.title)}</b>${share > 0 ? `<br>Your pay: <span class="money">${fmtMoney(share)}</span>` : ''}`, 6);
       if (q.banner) g.hud.showBanner(q.banner[0], q.banner[1], q.banner[2], 6);
     }
+    else if (e.k === 'bolt') { if (p.id === 0 && !this.isHost) g.weather.strike(clamp(+e.n || 0, 0, 1), +e.a || 0); }   // the host's lightning
     else if (e.k === 'pk') { // a rogue breaker someone else spotted
       if (Math.hypot(e.x - g.ship.x, e.z - g.ship.z) < 500) g.sea.spawnPacket(e.x, e.z, e.d, e.a, e.w, e.hl, e.sp, e.life);
     } else if (e.k === 'rest') g.hud.toast(`${ico('moon')} ${e.by ? (e.by === this.name ? '<b>You</b>' : `<b>${esc(e.by)}</b>`) : nm} slept at the tavern — it is now ${String(Math.floor(e.hour)).padStart(2, '0')}:${e.hour % 1 ? '30' : '00'}`, 5);
@@ -443,6 +442,7 @@ export class Coop {
   }
 
   // Tell the crew about a rogue wave this client just spawned.
+  bolt(near, a) { if (this.active && this.isHost) this._event({ k: 'bolt', n: r2(near), a: r2(a) }); }
   packet(x, z, d, a, w, hl, sp, life) { if (this.active) this._event({ k: 'pk', x: r2(x), z: r2(z), d: r3(d), a: r2(a), w, hl, sp, life }); }
   sunk() { if (this.active) this._event({ k: 'sunk' }); }
 
@@ -471,7 +471,7 @@ export class Coop {
   // ------------------------------------------------------------- clock + sky
   _env() {
     const g = this.g, w = g.weather;
-    return { t: 'env', day: G.s.day, time: r3(G.s.time), w: w.forced ?? w.type, wd: r3(w.windDir), wt: r3(w.windTarget), sea: r2(g.sea.time), wp: g.sea.waves.map((v) => r3(v.phase)) };
+    return { t: 'env', day: G.s.day, time: r3(G.s.time), w: w.forced ?? w.type, wd: r3(w.windDir), wt: r3(w.windTarget), sq: w.sq.phase, sea: r2(g.sea.time), wp: g.sea.waves.map((v) => r3(v.phase)) };
   }
 
   _applyEnv(e, first = false) {
@@ -485,6 +485,9 @@ export class Coop {
     s.time = first || Math.abs(diff) > 0.05 ? e.time : s.time + diff * 0.3;
     w.remote = e.w;
     w.windTarget = e.wt;
+    // squalls and lightning come from the host too, so the whole crew is soaked, and sees the flash, together
+    w.remoteSquall = w.remoteBolts = true;
+    if (e.sq != null) w.sq.phase = e.sq ? 1 : 0;
     if (first || Math.abs(angDiff(w.windDir, e.wd)) > 0.3) w.windDir = e.wd; else w.windDir += angDiff(w.windDir, e.wd) * 0.3;
     const sd = e.sea - g.sea.time;
     g.sea.time = first || Math.abs(sd) > 0.6 ? e.sea : g.sea.time + sd * 0.25;

@@ -4,14 +4,14 @@ const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const MIME = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
-module.exports = async function open(w = 1280, h = 760) {
+module.exports = async function open(w = 1280, h = 760, q = '') {   // q: a query string, e.g. '?dev=1'
   const server = http.createServer((req, res) => { const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0])); fs.readFile(f, (e, d) => { if (e) return res.writeHead(404).end(); res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }).end(d); }); });
   await new Promise((r) => server.listen(0, r));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   page.on('pageerror', (e) => console.log('PAGEERR', e.message, e.stack?.split('\n')[1]));
   page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text()); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/index.html${q}`);
   await page.waitForFunction(() => window.game && document.querySelector('#title .btn'), null, { timeout: 90000 });
   await page.evaluate(() => [...document.querySelectorAll('#title .btn')].find((b) => b.textContent.startsWith('New Game')).click());
   await page.waitForFunction(() => window.game.dialogue.open, null, { timeout: 90000 });
