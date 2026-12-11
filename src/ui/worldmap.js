@@ -188,8 +188,9 @@ export class WorldMap {
     }
     // home
     badge(C, C, 16, '#ffcf5c', 'anchor'); label('Saltwhistle', C, C + 38, '#ffcf5c', 19, 900);
-    // where the story wants you, and a boat calling for a tow
-    for (const sp of g.quests.seaSpots()) { const [x, y] = P(sp.x, sp.z); c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fillStyle = 'rgba(255,207,92,0.3)'; c.fill(); dot(x, y, 6.5, '#ffcf5c'); }
+    // a boat calling for a tow (the radio gives her position); quest places are not marked on the chart
+    const calls = []; g.rescue?.spots(calls);
+    for (const sp of calls) { const [x, y] = P(sp.x, sp.z); c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fillStyle = 'rgba(255,207,92,0.3)'; c.fill(); dot(x, y, 6.5, '#ffcf5c'); }
     // you
     const at = g.at, [mx, my] = P(at.x, at.z), hdg = g.mode === 'town' ? 0 : g.ship.heading, fx = Math.sin(hdg), fz = Math.cos(hdg);
     const a = Math.atan2((fx + fz) * Math.SQRT1_2, (fx - fz) * Math.SQRT1_2);

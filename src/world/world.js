@@ -39,6 +39,7 @@ export class World {
     this.chumSpot = null;   // temporary player-tossed chum feeding frenzy
     this.mythicSpot = null; // active Mythic phenomenon in the sea { sp, x, z, r, life, t, shadow }
     this.mythicCheckT = 14;
+    this.sonar = 0;       // the ship's sonar range, set by the game each frame (what it lets you see)
     this.clock = 0;
     this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
     this.day = 0;
@@ -278,7 +279,8 @@ export class World {
 
   _spawnShadow(sp, x, z) {
     const mesh = buildFishShadow(sp);
-    if (RAR_SHADOW[sp.rarity]) mesh.material = RAR_SHADOW[sp.rarity];
+    // coloured silhouettes only through a Sonar Dome (180 m) or better; without it a rare fish looks like any other
+    if (RAR_SHADOW[sp.rarity] && this.sonar >= 180) mesh.material = RAR_SHADOW[sp.rarity];
     const sizeBoost = sp.rarity >= 4 ? 1.85 : sp.rarity === 3 ? 1.68 : 1.5;
     const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], sp.rarity >= 3 ? 0.65 : 0.4)) * sizeBoost, 0.55, 6.2);
     mesh.scale.setScalar(len);
@@ -337,7 +339,11 @@ export class World {
       s.mesh.scale.setScalar(s.len * s.fade);
 
       // Recognizable surface tells for Rare / Epic / Legendary fish as you sail around
-      if (s.sp.rarity >= 2 && d < 54) {
+      // without good sonar only a faint ring gives the big ones away, and nothing gives away a rare one
+      if (s.sp.rarity >= 3 && d < 54 && this.sonar < 180) {
+        s.cueT -= dt;
+        if (s.cueT <= 0) { s.cueT = rand(1.6, 2.6); this.fx.ringAt(s.x, s.z, s.sp.rarity >= 4 ? 1.4 : 1.0, 0.6); }
+      } else if (s.sp.rarity >= 2 && d < 54) {
         s.cueT -= dt;
         if (s.cueT <= 0) {
           if (s.sp.rarity === 2) {

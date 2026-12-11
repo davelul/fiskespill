@@ -1,7 +1,7 @@
 // In-game HUD: stats, clock, minimap, toolbar, hints, catch cards and the
 // minigame overlays. Pure DOM + small 2D canvases on top of the WebGL view.
 
-import { G, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice, activeRig, unlockedRigs, streakMult, FISH_BY_ID } from '../game/state.js';
+import { G, hasChart, hasCompass, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice, activeRig, unlockedRigs, streakMult, FISH_BY_ID } from '../game/state.js';
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb, loadFishThumb } from './thumbs.js';
@@ -53,6 +53,9 @@ export class Hud {
     this.g = game;
     const ui = root();
     this.el = h('div', { id: 'hud' });
+    // the Saltwhistle light, seen from far off: a warm glow on the edge of the screen in its direction
+    this.lhEl = h('div', { id: 'lh-glow', class: 'hidden' }, h('i'), h('span', {}, 'Saltwhistle Light'));
+    this.el.append(this.lhEl);
     ui.append(this.el);
     this.money = h('span', { id: 'money' }, '$0');
     this.streakEl = h('span', { id: 'streak', class: 'hidden' });
@@ -73,7 +76,7 @@ export class Hud {
     this.zoneName = h('div', { id: 'zone-name', class: 'frame' });
     this.el.append(h('div', { id: 'hud-tr' },
       h('div', { id: 'clock', class: 'frame' }, this.dayEl, this.clock, this.wx, h('span', { class: 'wind', title: 'Wind' }, icon('wind'), this.windArrow)),
-      h('div', { id: 'minimap', class: 'frame' }, this.mapCanvas), this.zoneName));
+      this.mapEl = h('div', { id: 'minimap', class: 'frame' }, this.mapCanvas), this.zoneName));
     this.tools = {};
     const tool = (id, key, ic, label) => (this.tools[id] = h('div', { class: 'tool frame' }, h('kbd', {}, key), icon(ic), h('span', { class: 'lbl' }, label), h('div', { class: 'fillbar hidden' }, h('i'))));
     this.el.append(h('div', { id: 'toolbar' },
@@ -271,12 +274,12 @@ export class Hud {
       this.seaBar.lastChild.textContent = `${label} · ${Math.max(0.1, g.sea.amp).toFixed(1)} / ${st.wave.toFixed(1)} m`;
       // the quest in the corner
       const ob = g.quests.objective(), ashore = g.mode === 'town';
-      const qk = ob.title + '|' + ob.text + '|' + (ob.of ? ob.n + '/' + ob.of : '');
+      const qk = ob.title + '|' + ob.text + '|' + (ob.of ? ob.n + '/' + ob.of : '') + '|' + (ob.where ?? '');
       if (qk !== this._qk) {
         this._qk = qk;
         this.questT.textContent = ob.title;
         this.questX.innerHTML = '';
-        this.questX.append(ob.text, ob.of ? h('b', { class: ob.n >= ob.of ? 'ok' : '' }, ` ${ob.n}/${ob.of}`) : '');
+        this.questX.append(ob.text, ob.of ? h('b', { class: ob.n >= ob.of ? 'ok' : '' }, ` ${ob.n}/${ob.of}`) : '', ob.where ? h('div', { class: 'where' }, icon('compass'), ob.where) : '');
       }
       // streak badge
       const stk = s.streak ?? 0;
@@ -334,6 +337,7 @@ export class Hud {
       T.harpoon.classList.toggle('on', g.hunt.active); T.harpoon.classList.toggle('na', !st.harpoon);
       T.net.classList.toggle('on', g.nets.out); T.net.classList.toggle('na', !st.net);
       T.walk.classList.toggle('on', ship.pl.mode !== 'helm');
+      T.chart.classList.toggle('hidden', !hasChart());   // no chart to open before Amos hands it over (quest 12)
       T.rod.classList.toggle('na', !s.rod);
       // active rig pill (shown once 2+ rigs are unlocked)
       const rig = activeRig(), rigsOn = unlockedRigs().length > 1 && s.rod;
@@ -368,8 +372,28 @@ export class Hud {
 
     this._throttle();
     this._minigames();
+    this._lighthouse();
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = 0.066; this._minimap(); }
+  }
+
+  // The lighthouse is how you find home before you have a compass, and it stays useful after. When it is off the
+  // screen, a glow sits on the edge of the screen where it would be, fading out by about 1.6 km (brighter at night).
+  _lighthouse() {
+    const g = this.g, lh = g.harbor.places?.lighthouse, el = this.lhEl;
+    const d = lh ? Math.hypot(lh.x - g.ship.x, lh.z - g.ship.z) : 0;
+    const show = !!lh && g.mode === 'sea' && !g.sinking && d < 1600 && !g.panels.open;
+    if (!show) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
+    const v = (this._lhV ??= new (g.gfx.target.constructor)()).set(lh.x, 14, lh.z);
+    const z = this.uiScale ?? 1, p = g.gfx.worldToScreen(v, this._lhP ??= { x: 0, y: 0 });
+    p.x /= z; p.y /= z;
+    const W = innerWidth / z, H = innerHeight / z, m = 76;
+    if (p.x > 0 && p.x < W && p.y > 0 && p.y < H) { el.classList.add('hidden'); return; }   // in view: you can see it
+    const cx = W / 2, cy = H / 2, dx = p.x - cx, dy = p.y - cy;
+    const t = Math.min((W / 2 - m) / Math.max(1e-3, Math.abs(dx)), (H / 2 - m) / Math.max(1e-3, Math.abs(dy)));
+    el.classList.remove('hidden');
+    el.style.transform = `translate(${cx + dx * t}px, ${cy + dy * t}px)`;
+    el.style.opacity = (clamp(1 - (d - 250) / 1350, 0.15, 1) * (0.6 + 0.4 * (g.weather.night ?? 0))).toFixed(2);
   }
 
   _throttle() {
@@ -638,6 +662,78 @@ export class Hud {
     }
   }
 
+  // Sonar contacts on the map, by how good the sonar is (11 Dec 2026): any sonar shows schools (hotspots) and
+  // monsters, a Sonar Dome (180 m) and up shows epic and legendary fish, a Radar Mast (260 m) and up mythic sightings.
+  _sonarDots(c, P, ship, st, pulse, blink, C) {
+    const g = this.g;
+    if (st.sonar > 0) {
+      for (const hs of g.world.hotspots) {
+        if (Math.hypot(hs.x - ship.x, hs.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(hs.x, hs.z), col = hs.gold ? '#ffd76a' : '#7dffea';
+        c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 3 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        disc(c, x, y, 3, col);
+      }
+      // Epic (violet) & Legendary (pulsing gold) fish silhouettes visible on sonar!
+      if (st.sonar >= 180) for (const sh of g.world.shadows) {
+        if (sh.sp.rarity < 3) continue;
+        if (Math.hypot(sh.x - ship.x, sh.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(sh.x, sh.z);
+        const col = sh.sp.rarity >= 4 ? '#ffb52e' : '#c98bff';
+        if (sh.sp.rarity >= 4) {
+          c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, 3.5 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        }
+        disc(c, x, y, 3.6, 'rgba(6,13,24,0.85)');
+        disc(c, x, y, 2.5, col);
+      }
+      for (const cr of g.hunt.creatures) {
+        if (Math.hypot(cr.x - ship.x, cr.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(cr.x, cr.z);
+        disc(c, x, y, 5, 'rgba(6,13,24,0.8)'); disc(c, x, y, 3.8, cr.hostile ? (blink ? '#ff4040' : '#a52323') : '#ffb84a');
+      }
+    }
+    // Active Mythic Sighting: glowing crimson/gold vortex on the minimap (visible within sonar or 130m)
+    if (g.world.mythicSpot && !ashore && st.sonar >= 260) {
+      const ms = g.world.mythicSpot;
+      const md = Math.hypot(ms.x - ship.x, ms.z - ship.z);
+      if (md <= st.sonar * 1.35) {
+        let [x, y] = P(ms.x, ms.z);
+        const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
+        if (dd > C - 10) { x = C + (ddx / dd) * (C - 10); y = C + (ddy / dd) * (C - 10); }
+        c.strokeStyle = '#ff4f7b'; c.globalAlpha = 1 - pulse; c.lineWidth = 2.2; c.beginPath(); c.arc(x, y, 4.5 + pulse * 9, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        disc(c, x, y, 5.2, 'rgba(6,13,24,0.9)');
+        disc(c, x, y, 3.8, blink ? '#ff4f7b' : '#ffcf5c');
+      }
+    }
+  }
+  _pointer(c, x, y, ang, size, fill) {
+    c.save(); c.translate(x, y); c.rotate(ang);
+    c.beginPath(); c.moveTo(size, 0); c.lineTo(-size * 0.75, -size * 0.72); c.lineTo(-size * 0.35, 0); c.lineTo(-size * 0.75, size * 0.72); c.closePath();
+    c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
+    c.restore();
+  }
+  // The pocket compass: the four quarters turned like the screen (north is +z), and a gold needle for home.
+  _rose(c, S, C, at) {
+    const scr = (dx, dz) => [(dx - dz) * 0.7071, (dx + dz) * 0.7071];
+    const R = C - 12;
+    c.strokeStyle = 'rgba(255,226,166,0.55)'; c.lineWidth = 1.5; c.beginPath(); c.arc(C, C, R, 0, 6.2832); c.stroke();
+    c.font = '900 13px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const [lab, dx, dz] of [['N', 0, 1], ['E', 1, 0], ['S', 0, -1], ['W', -1, 0]]) {
+      const [x, y] = scr(dx, dz);
+      c.strokeStyle = 'rgba(255,226,166,0.5)'; c.beginPath(); c.moveTo(C + x * (R - 8), C + y * (R - 8)); c.lineTo(C + x * R, C + y * R); c.stroke();
+      c.fillStyle = lab === 'N' ? '#ff8a6a' : '#ffe2a6'; c.fillText(lab, C + x * (R + 1), C + y * (R + 1) + (lab === 'N' ? 0 : 0));
+    }
+    const hd = Math.hypot(at.x, at.z);
+    if (hd > 25) {
+      const [x, y] = scr(-at.x / hd, -at.z / hd), a = Math.atan2(y, x);
+      c.save(); c.translate(C, C); c.rotate(a);
+      c.beginPath(); c.moveTo(R - 14, 0); c.lineTo(10, -6); c.lineTo(10, 6); c.closePath();
+      c.fillStyle = '#ffcf5c'; c.fill(); c.strokeStyle = 'rgba(6,13,24,0.9)'; c.lineWidth = 1.2; c.stroke();
+      c.restore();
+      c.font = '800 10px Nunito, sans-serif'; c.fillStyle = '#ffcf5c'; c.fillText('HOME', C + Math.cos(a) * (R - 28), C + Math.sin(a) * (R - 28) - 9);
+    }
+    c.textAlign = 'start';
+  }
+
   // ---- minimap ------------------------------------------------------------------------
   _minimap() {
     const g = this.g, ship = g.at, ashore = g.mode === 'town', c = this.mapCtx, S = MAP, C = S / 2, st = g.ship.stats;
@@ -648,6 +744,23 @@ export class Hud {
     const now = performance.now(), blink = Math.floor(now / 300) % 2, pulse = (now % 1400) / 1400;
     const zi = g.world.info;
     c.clearRect(0, 0, S, S);
+    // Before Amos's chart (quest 12) there is no map at sea: only the compass (from quest 7) and the sonar, if any.
+    if (!ashore && !hasChart()) {
+      const compass = hasCompass(), sonar = st.sonar > 0;
+      this.mapEl.classList.toggle('hidden', !compass && !sonar);
+      if (!compass && !sonar) return;
+      c.fillStyle = sonar ? '#06231f' : '#0d1b2c'; c.fillRect(0, 0, S, S);
+      if (sonar) {
+        c.strokeStyle = 'rgba(125,255,234,0.16)'; c.lineWidth = 1;
+        for (const f of [0.33, 0.66, 1]) { c.beginPath(); c.arc(C, C, Math.min(st.sonar * k, C - 4) * f, 0, 6.2832); c.stroke(); }
+        this._sonarDots(c, P, ship, st, pulse, blink, C);
+      }
+      if (compass) this._rose(c, S, C, ship);
+      const hdg0 = g.ship.heading ?? 0, fx0 = Math.sin(hdg0), fz0 = Math.cos(hdg0);
+      this._pointer(c, C, C, Math.atan2((fx0 + fz0) * 0.7071, (fx0 - fz0) * 0.7071), 7.5, '#ffffff');
+      return;
+    }
+    this.mapEl.classList.remove('hidden');
     c.fillStyle = '#' + zi.zone.pal.mid.getHexString(); c.fillRect(0, 0, S, S);
     const vg = c.createRadialGradient(C, C, S * 0.2, C, C, S * 0.75); vg.addColorStop(0, 'rgba(255,255,255,0.08)'); vg.addColorStop(1, 'rgba(4,10,22,0.42)');
     c.fillStyle = vg; c.fillRect(0, 0, S, S);
@@ -670,44 +783,7 @@ export class Hud {
       c.strokeStyle = '#ffcf5c'; c.globalAlpha = 1 - pulse; c.lineWidth = 1.8; c.beginPath(); c.arc(x, y, 3.5 + pulse * 7, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
       disc(c, x, y, 3.2, '#ffcf5c');
     }
-    if (st.sonar > 0) {
-      for (const hs of g.world.hotspots) {
-        if (Math.hypot(hs.x - ship.x, hs.z - ship.z) > st.sonar) continue;
-        const [x, y] = P(hs.x, hs.z), col = hs.gold ? '#ffd76a' : '#7dffea';
-        c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 3 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
-        disc(c, x, y, 3, col);
-      }
-      // Epic (violet) & Legendary (pulsing gold) fish silhouettes visible on sonar!
-      for (const sh of g.world.shadows) {
-        if (sh.sp.rarity < 3) continue;
-        if (Math.hypot(sh.x - ship.x, sh.z - ship.z) > st.sonar) continue;
-        const [x, y] = P(sh.x, sh.z);
-        const col = sh.sp.rarity >= 4 ? '#ffb52e' : '#c98bff';
-        if (sh.sp.rarity >= 4) {
-          c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, 3.5 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
-        }
-        disc(c, x, y, 3.6, 'rgba(6,13,24,0.85)');
-        disc(c, x, y, 2.5, col);
-      }
-      for (const cr of g.hunt.creatures) {
-        if (Math.hypot(cr.x - ship.x, cr.z - ship.z) > st.sonar) continue;
-        const [x, y] = P(cr.x, cr.z);
-        disc(c, x, y, 5, 'rgba(6,13,24,0.8)'); disc(c, x, y, 3.8, cr.hostile ? (blink ? '#ff4040' : '#a52323') : '#ffb84a');
-      }
-    }
-    // Active Mythic Sighting: glowing crimson/gold vortex on the minimap (visible within sonar or 130m)
-    if (g.world.mythicSpot && !ashore) {
-      const ms = g.world.mythicSpot;
-      const md = Math.hypot(ms.x - ship.x, ms.z - ship.z);
-      if (md <= Math.max(130, st.sonar * 1.35)) {
-        let [x, y] = P(ms.x, ms.z);
-        const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
-        if (dd > C - 10) { x = C + (ddx / dd) * (C - 10); y = C + (ddy / dd) * (C - 10); }
-        c.strokeStyle = '#ff4f7b'; c.globalAlpha = 1 - pulse; c.lineWidth = 2.2; c.beginPath(); c.arc(x, y, 4.5 + pulse * 9, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
-        disc(c, x, y, 5.2, 'rgba(6,13,24,0.9)');
-        disc(c, x, y, 3.8, blink ? '#ff4f7b' : '#ffcf5c');
-      }
-    }
+    this._sonarDots(c, P, ship, st, pulse, blink, C);
     if (st.sonar >= 250) {
       c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5; c.lineCap = 'round';
       for (const pk of g.sea.packets) { const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
@@ -720,17 +796,9 @@ export class Hud {
       c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
       c.restore();
     };
-    // places at sea the story sends you to: gold dots, or a pointer on the rim to the nearest
-    if (!ashore && g.quests) {
-      let far = null, farD = 1e9, seen = 0;
-      for (const p of g.quests.seaSpots()) {
-        const [x, y] = P(p.x, p.z), dd = Math.hypot(x - C, y - C);
-        if (dd > C - 10) { if (dd < farD) { farD = dd; far = [x, y]; } continue; }
-        seen++;
-        disc(c, x, y, 5 + pulse * 3, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 5, 'rgba(6,13,24,0.85)'); disc(c, x, y, 3.6, '#ffcf5c');
-      }
-      if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
-    }
+    // Quest places are not drawn on the map (owner's rule, 11 Dec 2026): they show in the world, and the quest says where.
+    // A boat calling for a tow is, since the radio gives her position.
+    if (!ashore && g.rescue) { const calls = []; g.rescue.spots(calls); for (const p of calls) { const [x, y] = P(p.x, p.z); if (Math.hypot(x - C, y - C) > C - 6) continue; disc(c, x, y, 5 + pulse * 3, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 5, 'rgba(6,13,24,0.85)'); disc(c, x, y, 3.6, '#ffcf5c'); } }
     // ports you have found: a badge with a lemon on it
     if (!ashore) for (const { place, flag, col, icon: ic } of Object.values(PORTS)) {
       const port = g.portBy?.[place];
@@ -754,25 +822,8 @@ export class Hud {
       c.restore();
     }
     if (ashore) {
-      // on foot: the person the story is waiting on, and your boat
-      const tg = g.quests.target(), n = tg && g.town.npcs[tg]?.here ? g.town.npcs[tg] : null;
+      // on foot: your boat (the people and things the story wants are marked in the world, not here)
       if (g.ship.group.visible) { const [bx, by] = P(g.ship.x, g.ship.z); disc(c, bx, by, 4.5, 'rgba(6,13,24,0.85)'); disc(c, bx, by, 3.2, '#ffffff'); }
-      // things to pick up and lamps to light: a gold dot each, or one pointer on the rim to the nearest
-      const pts = g.quests.points();
-      let far = null, farD = 1e9, seen = 0;
-      for (const p of pts) {
-        const [x, y] = P(p.x, p.z), dd = Math.hypot(x - C, y - C);
-        if (dd > C - 10) { if (dd < farD) { farD = dd; far = [x, y]; } continue; }
-        seen++;
-        disc(c, x, y, 4.5 + pulse * 2.5, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 4.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, 3.1, '#ffcf5c');
-      }
-      if (far && !seen) { const a = Math.atan2(far[1] - C, far[0] - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
-      if (n) {
-        let [x, y] = P(n.x, n.z);
-        const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
-        if (dd > C - 10) { const a = Math.atan2(ddy, ddx); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
-        else { disc(c, x, y, 6 + pulse * 3, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 6, 'rgba(6,13,24,0.85)'); disc(c, x, y, 4.6, '#ffcf5c'); c.fillStyle = '#3a2a06'; c.font = '900 9px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', x, y + 0.5); c.textAlign = 'left'; }
-      }
     } else if (hd > range * 0.9) { const a = Math.atan2(oy - C, ox - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
     else { disc(c, ox, oy, 6, 'rgba(6,13,24,0.85)'); disc(c, ox, oy, 4.6, '#ffcf5c'); disc(c, ox, oy, 1.7, '#3a2a06'); }
     // friends: a dot on the map, or pinned to the rim when they are far off

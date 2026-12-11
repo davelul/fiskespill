@@ -562,6 +562,11 @@ export function journalProgress(zone) {
   return { have: list.filter((f) => G.s.journal[f.id]).length, total: list.length };
 }
 export function zoneReward(zone) { return Math.round(ZONES[zone].value * 400 / 50) * 50; }
+// How you find your way at sea (11 Dec 2026): the lighthouse first, the pocket compass from Mayor Brine (quest 7),
+// Amos's harbour chart (quest 12, the minimap and the M chart), and sonar for what is under the water.
+export const hasCompass = (s = G.s) => !!(s.flags?.compass || s.done?.q7);
+export const hasChart = (s = G.s) => !!(s.flags?.chart || s.done?.q12);
+
 export function mythicStatus(zone, s = G.s) {
   const sp = FISH.find((f) => f.zone === zone && f.rarity === 5) ?? null;
   const list = FISH.filter((f) => f.zone === zone);

@@ -70,6 +70,14 @@ with real physics, unloading at the quay). It lives in the Claude Doc "Saltwhist
 (https://claude.ai/artifact/E8UyUZcmLSRXZNi7FLpAX4); read it before building. Co-op is shelved for now: the
 game is mainly single-player, and new work is not tested in co-op.
 
+Phase A (navigation, 11 Dec 2026): no minimap at sea and no M chart until Amos's harbour chart (quest 12,
+`hasChart()` in `state.js`); Mayor Brine's pocket compass (quest 7, `hasCompass()`) draws a compass rose with a
+gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. The Saltwhistle Light glows on
+the edge of the screen when it is out of view (`hud._lighthouse`, up to 1.6 km). Quest places are never drawn on
+the minimap or chart (only rescue calls); the tracker says where they are (`quests._where`, "About 300 m north
+of Saltwhistle") and the gold marker shows in the world. Sonar tiers: any sonar shows schools and monsters, 180 m
+(Sonar Dome) epic/legendary fish and coloured shadows, 260 m mythic sightings. North is +z (bottom-left on screen).
+
 ## 3. Deploying
 
 - The live site is built by `.github/workflows/pages.yml`. **Only the repository's default branch can

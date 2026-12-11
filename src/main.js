@@ -34,7 +34,7 @@ import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
 import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
-import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
+import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
@@ -475,7 +475,7 @@ class Game {
       if (code === 'KeyP') { panels.togglePause(); continue; }
       if (panels.pause) continue;
       if (code === 'KeyJ') { if (panels.journal) panels.closeJournal(); else panels.openJournal(); continue; }
-      if (code === 'KeyM') { if (this.mode !== 'title' && (!panels.open || panels.mapEl)) this.worldmap.toggle(); continue; }
+      if (code === 'KeyM') { if (this.mode !== 'title' && (!panels.open || panels.mapEl)) { if (!hasChart() && !panels.mapEl) this.hud.showHint(hasCompass() ? 'You have no chart yet. The compass points home, and the lighthouse shows from far off.' : 'You have no chart yet. Keep the lighthouse in sight.', 4); else this.worldmap.toggle(); } continue; }
       if (code === 'Tab') { if (this.mode !== 'title') panels.toggleCargo(); continue; }
       if (panels.open || this.sinking) continue;
       if (this.mode === 'town') {
@@ -611,6 +611,7 @@ class Game {
 
     // ---- world, weather, sea state ----
     const at = this.at;
+    world.sonar = ship.stats.sonar ?? 0;
     world.update(dt, at.x, at.z, s.day, s.time, weather.type);
     const info = world.info, zone = info.zone;
     weather.update(dt, zone, s.time);

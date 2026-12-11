@@ -107,7 +107,24 @@ export class Quests {
     else if (st.type === 'netn') { o.n = Math.floor(s.quest.n); o.of = st.n; }
     else if (st.type === 'pay') { o.n = Math.min(s.money, st.money); o.of = st.money; }
     else if (st.type === 'lamps') { const all = this.g.harbor.lamps.filter((l) => l.quest); o.n = all.filter((l) => s.lamps[this.g.harbor.lamps.indexOf(l)]).length; o.of = all.length; }
+    o.where = this._where(st, s);
     return o;
+  }
+  // Where the next place at sea is, in words from Saltwhistle ("About 300 m north-west of Saltwhistle"). Quest places
+  // are not marked on the map (11 Dec 2026), so the tracker says where to look; the gold marker shows once you are there.
+  _where(st, s) {
+    if (this.follower) return '';
+    const list = this._seaSpots(st, s, []);
+    if (!list.length) return '';
+    const at = this.g.at ?? { x: 0, z: 0 };
+    let best = null, bd = 1e9;
+    for (const p of list) { const d = Math.hypot(p.x - at.x, p.z - at.z); if (d < bd) { bd = d; best = p; } }
+    const d = Math.hypot(best.x, best.z);
+    if (d < 120) return '';
+    const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+    const dir = names[((Math.round(Math.atan2(best.x, best.z) / (Math.PI / 4)) % 8) + 8) % 8];
+    const dist = d < 1000 ? `${Math.round(d / 50) * 50} m` : `${(d / 1000).toFixed(1)} km`;
+    return `About ${dist} ${dir} of Saltwhistle`;
   }
 
   // ---- talking -----------------------------------------------------------------
