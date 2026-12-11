@@ -105,15 +105,11 @@ export class Hud {
     this.crewPops = h('div', { id: 'crew-pops' });
     this.el.append(this.thrEl, this.crewPops);
 
-    // reel minigame
-    [this.mgCanvas, this.mgCtx] = hiCanvas(126, 314, 3);
-    this.mgName = h('div'); this.mgQte = h('div', { class: 'qte' }); this.mgInfo = h('div', { style: { color: 'var(--dim)' } });
-    this.mg = h('div', { id: 'mg', class: 'frame hidden' }, this.mgCanvas, h('div', { class: 'side' }, this.mgName, this.mgQte, this.mgInfo));
     // horizontal minigames (harpoon fight, net haul, cast power)
     [this.mghCanvas, this.mghCtx] = hiCanvas(420, 52, 3);
     this.mghT = h('div', { class: 't' }); this.mghS = h('div', { style: { fontSize: '14px', color: 'var(--dim)', minHeight: '18px' } });
     this.mgh = h('div', { id: 'mg-h', class: 'frame hidden' }, this.mghT, this.mghCanvas, this.mghS);
-    this.el.append(this.mg, this.mgh);
+    this.el.append(this.mgh);
     this.cardQueue = []; this.card = null; this.cardT = 0;
     this.hintT = 0; this.bannerT = 0; this.lastMoney = -1; this.mapT = 0; this.slow = 0;
 
@@ -177,7 +173,32 @@ export class Hud {
   }
 
   // ---- catch cards -----------------------------------------------------------
-  queueCard(c) { this.cardQueue.push(c); }
+  queueCard(c) { if (!c.shown) this.cardQueue.push(c); } // rod catches are shown in the world instead (catchLabel)
+
+  // The catch label: name in its rarity colour, tags and numbers, floating over the fish held up in the world.
+  catchLabel(c) {
+    this.clearCatchLabel();
+    const { sp, kg, item } = c, r = RARITY[sp.rarity], sc = sizeClass(sp, kg), tags = [];
+    if (c.isNew) tags.push(h('span', { class: 'tag new' }, 'NEW SPECIES'));
+    else if (c.record) tags.push(h('span', { class: 'tag rec' }, 'NEW RECORD'));
+    if (sc === 2) tags.push(h('span', { class: 'tag big' }, 'TROPHY SIZE')); else if (sc === 1 && c.full) tags.push(h('span', { class: 'tag big' }, 'LARGE'));
+    if (c.clean) tags.push(h('span', { class: 'tag perf' }, 'PERFECT CATCH +20%'));
+    if (c.perfect && c.full) tags.push(h('span', { class: 'tag perf' }, 'PERFECT CAST'));
+    if ((c.streak ?? 0) >= 2) tags.push(h('span', { class: 'tag streak' }, `STREAK ×${Math.min(6, c.streak)}`));
+    if (!c.ok) tags.push(h('span', { class: 'tag bad' }, 'HOLD FULL — RELEASED'));
+    this.cLabel = h('div', { id: 'catch-label', class: c.full ? 'full' : '', style: { '--rc': r.color } },
+      c.full ? h('div', { class: `rar ${rarClass(sp.rarity)}` }, r.name) : null,
+      h('div', { class: `name ${rarClass(sp.rarity)}` }, sp.name),
+      tags.length ? h('div', { class: 'tags' }, tags) : null,
+      h('div', { class: 'row' }, h('span', {}, fmtWeight(kg)), item ? h('span', { class: 'money' }, fmtMoney(salePrice(item))) : null));
+    this.el.append(this.cLabel);
+  }
+  placeCatchLabel(x, y) {
+    if (!this.cLabel) return;
+    const z = this.uiScale ?? 1;
+    this.cLabel.style.left = x / z + 'px'; this.cLabel.style.top = y / z + 'px';
+  }
+  clearCatchLabel() { if (this.cLabel) { this.cLabel.remove(); this.cLabel = null; } }
   get cardOpen() { return !!this.card || this.cardQueue.length > 0; }
   _openCard(c) {
     const { sp, kg, item } = c, r = RARITY[sp.rarity], sc = sizeClass(sp, kg);
@@ -556,61 +577,9 @@ export class Hud {
 
   // ---- minigame drawing ----------------------------------------------------------
   _minigames() {
-    const g = this.g, m = g.fishing.mg;
-    this.mg.classList.toggle('hidden', !m);
-    this.mg.classList.toggle('danger', !!(m && m.stress > 0.72));
+    // The rod fight has no window since phase C: it is read off the water, the line and the angler (game/fishing.js).
+    const g = this.g;
     const well = 'rgba(8,15,28,0.78)', rim = 'rgba(170,205,245,0.45)';
-    if (m) {
-      const c = this.mgCtx, W = 126, H = 314, top = 6, bot = H - 20, span = bot - top, tx = 4, tw = 62;
-      c.clearRect(0, 0, W, H);
-      const y = (v) => top + (1 - v) * span;
-      // the water column
-      const water = c.createLinearGradient(0, top, 0, bot); water.addColorStop(0, '#3d98c8'); water.addColorStop(1, '#0d2c4c');
-      rr(c, tx, top, tw, span, 12); c.fillStyle = water; c.fill();
-      c.save(); c.clip();
-      c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 1;
-      for (let i = 1; i < 8; i++) { const yy = top + (span * i) / 8; c.beginPath(); c.moveTo(tx, yy); c.lineTo(tx + (i % 2 ? 7 : 13), yy); c.stroke(); }
-      // catch zone
-      const zh = m.zone * span, zy = y(m.p) - zh / 2;
-      rr(c, tx + 4, zy, tw - 8, zh, 9);
-      c.fillStyle = m.inZone ? 'rgba(120,255,150,0.45)' : 'rgba(235,245,255,0.2)'; c.fill();
-      c.lineWidth = 2.5; c.strokeStyle = m.inZone ? '#baffc6' : 'rgba(255,255,255,0.9)'; c.stroke();
-      fishGlyph(c, tx + tw / 2, y(m.f), 40, m.frenzy > 0 ? '#ff5d5d' : cssHex(m.sp.colA));
-      if (m.flash) { c.fillStyle = m.flash > 0 ? `rgba(120,255,140,${m.flash * 0.4})` : `rgba(255,80,80,${-m.flash * 0.4})`; c.fillRect(tx, top, tw, span); }
-      c.restore();
-      rr(c, tx, top, tw, span, 12); c.lineWidth = 1.5; c.strokeStyle = rim; c.stroke();
-      // catch progress and line stress
-      const gauge = (x, v, col, lbl) => {
-        rr(c, x, top, 18, span, 8); c.fillStyle = well; c.fill();
-        c.save(); c.clip();
-        const gh = clamp(v, 0, 1) * span;
-        c.fillStyle = col; c.fillRect(x, bot - gh, 18, gh);
-        c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x + 3, bot - gh, 3, gh);
-        c.restore();
-        rr(c, x, top, 18, span, 8); c.lineWidth = 1; c.strokeStyle = rim; c.stroke();
-        c.font = '800 8.5px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
-        c.fillStyle = 'rgba(182, 205, 232, 0.8)'; c.fillText(lbl, x + 9, bot + 5);
-      };
-      const progCol = m.progress > 0.75 ? '#6fdc7a' : m.progress > 0.3 ? '#ffcf5c' : '#ff6464';
-      gauge(76, m.progress, progCol, 'REEL');
-      gauge(102, m.stress, m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb84a' : '#7de8ff', 'LINE');
-      c.font = '800 8.5px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
-      c.fillStyle = 'rgba(182, 205, 232, 0.75)'; c.fillText('HOLD SPACE', tx + tw / 2, bot + 5);
-      const r = RARITY[m.sp.rarity];
-      const nameHtml = m.known ? `<b class="${rarClass(m.sp.rarity)}">${m.sp.name}</b><br><span style="color:var(--dim)">${r.name}</span>` : `<b class="${rarClass(m.sp.rarity)}">???</b><br><span style="color:var(--dim)">Something ${['small', 'lively', 'strong', 'powerful', 'enormous', 'impossible'][m.sp.rarity]}…</span>`;
-      if (this._mgName !== nameHtml) { this._mgName = nameHtml; this.mgName.innerHTML = nameHtml; }
-      const qtePct = m.qte ? Math.round((m.qte.t / m.qte.max) * 100) : -1;
-      const qteKey = m.qte ? m.qte.key : '';
-      if (qteKey !== this._mgQteKey) {
-        this._mgQteKey = qteKey;
-        this.mgQte.innerHTML = m.qte ? `<kbd>${m.qte.key}</kbd><div class="bar" style="height:8px;min-width:0;margin-top:8px"><i style="width:${qtePct}%;background:var(--warn)"></i></div>` : '';
-      } else if (m.qte) {
-        const bar = this.mgQte.querySelector('i');
-        if (bar) bar.style.width = qtePct + '%';
-      }
-      const infoHtml = `Hold <kbd>SPACE</kbd> to lift<br><i class="legend" style="background:${progCol}"></i>catch &nbsp; <i class="legend" style="background:#7de8ff"></i>strain (full = lost)${m.ratio > 1 ? '<br><b style="color:var(--bad);font-size:14px">Too heavy for your line!</b>' : m.tooStrong ? '<br><b style="color:var(--bad);font-size:14px">Too strong for your rod!</b>' : m.running ? '<br><b style="color:var(--warn);font-size:14px">It is running! Get back on it.</b>' : ''}`;
-      if (this._mgInfo !== infoHtml) { this._mgInfo = infoHtml; this.mgInfo.innerHTML = infoHtml; }
-    }
     // horizontal overlay: harpoon fight / net haul / charge meters
     const f = g.hunt.fight, n = g.nets.mg;
     const charge = g.fishing.state === 'aim' ? g.fishing.power : g.hunt.state === 'charge' ? g.hunt.power : -1;

@@ -3,13 +3,13 @@
 import * as THREE from 'three';
 import { Builder, disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
-import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
+import { buildFish, buildFishShadow, fishLength, animateFish } from '../models/fishmodel.js';
 import { G, rollSpecies, rollWeight, addCatch, fishLevel, sizeClass, activeRig, streakMult } from './state.js';
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { HARBOUR_R } from '../data/zones.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
-import { clamp, lerp, rand, hashStr, TAU } from '../util.js';
+import { clamp, lerp, rand, hashStr, TAU, angDiff } from '../util.js';
 
 const BEHAVIOR = { slim: 'darter', eel: 'erratic', serpent: 'erratic', flat: 'sinker', ray: 'sinker', puffer: 'floater', jelly: 'floater', horse: 'floater', shark: 'tank', bill: 'darter', deep: 'calm', angler: 'sinker', squid: 'erratic', octo: 'tank', levi: 'tank', kraken: 'tank' };
 export function behaviorOf(sp) {
@@ -21,6 +21,26 @@ export function behaviorOf(sp) {
 export const ROD_EASY = 0.8, ROD_REACH = 1.8;
 // The cheapest rod that can land this species.
 export const rodNeeded = (sp) => UPGRADE_BY_ID.rod.tiers.find((t) => t.power >= fishLevel(sp) - ROD_REACH) ?? null;
+
+// How each kind of fighter spends its time (weights), and which shapes leap.
+const MOODS = {
+  calm: { rest: 50, run: 25, side: 25, jump: 8 },
+  darter: { rest: 30, run: 45, side: 12, jump: 15 },   // tunas, mackerel, billfish: long runs
+  sinker: { rest: 40, dig: 45, side: 15 },             // flatfish, rays, anglers hug the bottom
+  floater: { rest: 60, side: 25, run: 15 },
+  erratic: { rest: 25, side: 55, run: 20 },            // eels and squid twist from side to side
+  tank: { rest: 35, run: 35, side: 30 },               // sharks shake their heads
+};
+const JUMPERS = new Set(['fish', 'slim', 'bill', 'deep', 'shark']);
+const MOOD_COL = { rest: '#9fe870', run: '#ff9a5a', side: '#ffcf5c', jump: '#7ad9ff', dig: '#d9a6ff' };
+const RARITY_COL = [0xd8dde2, 0x7be07b, 0x5ab4ff, 0xc77dff, 0xffb84a, 0xff5a8a];
+const TOLD = {}; // how often each mood has been explained (full words the first few times)
+// A fight where the line never came near breaking pays this much more.
+export const CLEAN_BONUS = 1.2;
+const FIGHT_SHADOW = new THREE.MeshBasicMaterial({ color: 0x04121c, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+// Which way a step of +angle round the angler moves the fish on screen (+1 right, -1 left). Screen x grows
+// with (x - z) under the isometric camera, so the tangent (cos a, -sin a) moves it by cos a + sin a.
+const screenSide = (a) => (Math.cos(a) + Math.sin(a) >= 0 ? 1 : -1);
 
 const LINE_PTS = 14;
 const _red = new THREE.Color(0xff3a2a), _lc = new THREE.Color();
@@ -94,8 +114,8 @@ export class Fishing {
   // Stop fishing entirely and stow the rod.
   stop(silent = false, force = false) {
     const ship = this.g.rig;
-    if (!force && (this.state === 'reel' || this.state === 'landing')) return;
-    if (this.landed) { disposeObject(this.landed.model); this.landed = null; }
+    if (!force && (this.state === 'reel' || this.state === 'landing' || this.state === 'gaff' || this.state === 'show')) return;
+    this._cleanup();
     this.state = 'idle';
     this.bobber.visible = false; this.line.visible = false; this.marker.visible = false;
     ship.handRod.visible = false;
@@ -108,7 +128,17 @@ export class Fishing {
     bus.emit('fishState', this.state);
   }
 
+  _cleanup() {
+    if (this.landed) { disposeObject(this.landed.model); this.landed = null; }
+    if (this.gaff) { disposeObject(this.gaff.model); this.gaff = null; }
+    if (this.show) { disposeObject(this.show.model); this.show = null; this.g.hud.clearCatchLabel(); }
+    if (this.mg?.jump) { disposeObject(this.mg.jump.model); this.mg.jump = null; }
+    this._dropFightShadow();
+    this.marker.visible = false;
+  }
+
   _reelIn(msg, sound) {
+    this._cleanup();
     if (this.shadow) { this.shadow.target = null; this.shadow.sp0 = 4; this.shadow = null; }
     this.bobber.visible = false; this.line.visible = false;
     this.state = 'ready';
@@ -279,23 +309,20 @@ export class Fishing {
         animateFish(f.model, this.t * 3, 1);
         this.bob.x = f.model.position.x; this.bob.y = f.model.position.y; this.bob.z = f.model.position.z;
         if (k >= 1) {
-          disposeObject(f.model); this.landed = null;
           this.bobber.visible = false; this.line.visible = false;
           G.s.streak = (G.s.streak ?? 0) + 1;
-          const valMult = streakMult(G.s.streak);
+          const valMult = streakMult(G.s.streak) * (this.hook.clean ? CLEAN_BONUS : 1);
           const res = addCatch(this.hook.sp, this.hook.kg, { basket: this.g.ashore, valMult });
           if (this.spot) g.world.useHotspot(this.spot);
           if (this.hook.fromMythic) g.world.useMythicSpot();
-          bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod', perfect: this.hook.perfect, streak: G.s.streak });
+          bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod', perfect: this.hook.perfect, clean: this.hook.clean, streak: G.s.streak, shown: true });
           if (this.harbour && G.s.boat && !G.s.flags.tHarbourFish) { G.s.flags.tHarbourFish = true; bus.emit('hint', 'Harbour fish run small and fetch half price. The real fish are out past the pier head.'); }
-          pl.poseOverride = 'cheer';
-          this.state = 'cheer'; this.t = 0;
+          this._startShow(res);
         }
         break;
       }
-      case 'cheer':
-        if (this.t > 1.1) { pl.poseOverride = null; pl.mode = 'walk'; this.state = 'ready'; this.hook = null; bus.emit('fishState', this.state); }
-        break;
+      case 'gaff': this._gaff(dt, input); break;
+      case 'show': this._show(dt, input); break;
     }
     this._drawLine();
   }
@@ -306,112 +333,187 @@ export class Fishing {
     b.y = sea.height(b.x, b.z) - b.dip;
   }
 
+  // ---- the fight ------------------------------------------------------------------
+  // Phase C (11 Dec 2026): the fight happens in the world, not in a window. The fish has moods you can read
+  // off the water: it rests (reel!), runs (let it take line), pulls to one side (lean the rod the other way
+  // with A / D), jumps (let go until it is back in) or digs in for the bottom (short pulls). How close it is
+  // shows as how close the float is; the strain shows on the line, which reddens, and in the creak of the rod.
+  // Strain is still the only way to lose it (fishing-balance rule).
   _startReel() {
     const g = this.g, st = g.rig.stats, { sp, kg } = this.hook;
     const lvl = fishLevel(sp), gap = lvl - st.rodPower;
     const sc = sizeClass(sp, kg);
     const ratio = kg / st.lineKg;
     const tooStrong = gap > ROD_REACH;
+    const from = g.rig.playerWorld(_a, 0);
+    const dx = this.bob.x - from.x, dz = this.bob.z - from.z;
+    // a quick strike sets the hook well: the fish starts a little closer and calmer
+    const quick = clamp(1 - this.t / Math.max(0.2, this.window), 0, 1);
     this.mg = {
-      sp, kg, behavior: behaviorOf(sp), lvl, gap, ratio, tooStrong, need: tooStrong ? rodNeeded(sp) : null,
-      zone: clamp(0.27 - gap * 0.034, 0.1, 0.38) * (sc === 2 ? 0.9 : 1),
-      p: 0.3, pv: 0, f: 0.4, fv: 0, ft: 0.5, fTimer: 0,
+      sp, kg, behavior: behaviorOf(sp), lvl, gap, ratio, tooStrong, need: tooStrong ? rodNeeded(sp) : null, sc,
       speed: 0.42 + lvl * 0.065 + Math.max(0, gap) * 0.09,
-      progress: 0.32, stress: 0, inZone: false, running: false,
-      gain: 0.24 / (1 + lvl * 0.05 + sc * 0.15), loss: 0.15 + Math.max(0, gap) * 0.03,
-      qte: null, qteTimer: rand(3, 5), qteOn: sp.rarity >= 2 || gap > 1.5,
-      frenzy: 0, frenzied: false, time: 0, tick: 0, flash: 0, known: !!G.s.journal[sp.id],
+      progress: 0.08 + quick * 0.1, stress: 0, maxStress: 0, reeling: false,
+      gain: 0.1 / (1 + lvl * 0.06 + sc * 0.2),
+      mood: 'rest', moodT: 0, moodDur: 0.8, next: null, tellT: 0, dir: 1,
+      r0: Math.max(4, Math.hypot(dx, dz)), r: Math.max(4, Math.hypot(dx, dz)), ang0: Math.atan2(dx, dz), ang: Math.atan2(dx, dz),
+      heading: 0, jump: null, bowed: true, frenzy: 0, frenzied: false, time: 0, tick: 0, known: !!G.s.journal[sp.id],
     };
     this.state = 'reel'; this.t = 0;
     g.rig.pl.poseOverride = 'reel';
     audio.play('hook');
+    if (quick > 0.6) this._say('Hooked!', '#ffcf5c');
+    this._fightShadow(sp, kg);
     bus.emit('fishState', this.state);
     if (ratio > 2.5) bus.emit('hint', 'This one is far too heavy for your line!');
     else if (tooStrong) bus.emit('hint', `This one is too strong for your ${UPGRADE_BY_ID.rod.tiers[G.s.up.rod].name}.${this.mg.need ? ` It needs a ${this.mg.need.name} from the Tackle Shop.` : ''}`);
   }
 
+  // The hooked fish as a dark shape under the float, so you can see where it swims.
+  _fightShadow(sp, kg) {
+    this._dropFightShadow();
+    const m = buildFishShadow(sp);
+    m.material = FIGHT_SHADOW;
+    m.scale.setScalar(clamp(fishLength(sp, kg), 0.4, 5));
+    m.renderOrder = 1;
+    this.g.scene.add(m);
+    this.fightShadow = m;
+  }
+  _dropFightShadow() { if (this.fightShadow) { this.fightShadow.removeFromParent(); this.fightShadow = null; } }
+
+  // A short word over the fish (in the world, where you are looking).
+  _say(text, col) {
+    const p = this.g.gfx.worldToScreen(_b.set(this.bob.x, this.bob.y + 1.2, this.bob.z));
+    this.g.hud.floater(text, p.x, p.y - 20, col);
+  }
+
+  _pickMood(m) {
+    const w = MOODS[m.behavior] ?? MOODS.calm;
+    const canJump = JUMPERS.has(m.sp.shape) && m.lvl >= 1;
+    const opts = Object.entries(w).filter(([k]) => k !== 'jump' || canJump).filter(([k]) => k !== m.mood || k === 'rest');
+    let tot = 0; for (const [, v] of opts) tot += v;
+    let r = Math.random() * tot, pick = 'rest';
+    for (const [k, v] of opts) { r -= v; if (r <= 0) { pick = k; break; } }
+    return pick;
+  }
+  _setMood(m, mood) {
+    const short = m.behavior === 'erratic';
+    m.mood = mood; m.moodT = 0;
+    m.moodDur = mood === 'rest' ? rand(1.3, 2.6) : mood === 'run' ? rand(1.0, m.behavior === 'darter' ? 2.8 : 2.0) : mood === 'side' ? (short ? rand(0.5, 0.9) : rand(0.8, 1.6)) : mood === 'dig' ? rand(1.4, 2.4) : 1.0;
+    if (mood === 'side') m.dir = Math.random() < 0.5 ? -1 : 1;
+    if (mood === 'jump') this._startJump(m);
+    const n = (TOLD[mood] = (TOLD[mood] ?? 0) + 1), full = n <= 3;
+    const word = {
+      rest: full ? 'Resting: reel!' : 'Reel!',
+      run: full ? 'Runs: let it go!' : 'Runs!',
+      side: m.dir < 0 ? (full ? 'Pulls left: hold D!' : 'Left: D!') : (full ? 'Pulls right: hold A!' : 'Right: A!'),
+      jump: full ? 'Jumps: let go!' : 'Jump!',
+      dig: full ? 'Digs in: short pulls!' : 'Digs in!',
+    }[mood];
+    this._say(word, MOOD_COL[mood]);
+  }
+  _startJump(m) {
+    const model = buildFish(m.sp);
+    model.scale.setScalar(clamp(fishLength(m.sp, m.kg), 0.35, 3.2));
+    this.g.scene.add(model);
+    m.jump = { model, h: clamp(1.2 + fishLength(m.sp, m.kg) * 0.6, 1.2, 3.2) };
+    m.bowed = true;
+    this.g.fx.splash(this.bob.x, this.bob.y + 0.3, this.bob.z, 14, 2.8);
+    audio.play('splash');
+  }
+  _endJump(m) {
+    if (!m.jump) return;
+    disposeObject(m.jump.model); m.jump = null;
+    this.g.fx.splash(this.bob.x, this.bob.y + 0.3, this.bob.z, 16, 3);
+    audio.play(m.kg > 20 ? 'bigsplash' : 'splash');
+    if (m.bowed) { m.progress += 0.06; m.stress = Math.max(0, m.stress - 0.1); this._say('Nicely done!', '#9fe870'); }
+  }
+
   _reel(dt, input) {
     const g = this.g, m = this.mg, sea = g.sea;
-    m.time += dt;
-    // --- fish AI ---
-    m.fTimer -= dt;
-    const fr = m.frenzy > 0 ? 1.4 : 1;
-    if (m.fTimer <= 0) {
-      switch (m.behavior) {
-        case 'calm': m.ft = clamp(m.f + rand(-0.3, 0.3), 0.05, 0.95); m.fTimer = rand(0.9, 1.8); break;
-        case 'darter': m.ft = rand(0.05, 0.95); m.fTimer = rand(0.8, 1.7); m.dash = 2.2; break;
-        case 'sinker': m.ft = Math.random() < 0.7 ? rand(0.03, 0.4) : rand(0.5, 0.95); m.fTimer = rand(0.7, 1.6); break;
-        case 'floater': m.ft = Math.random() < 0.7 ? rand(0.6, 0.97) : rand(0.05, 0.5); m.fTimer = rand(0.7, 1.6); break;
-        case 'erratic': m.ft = rand(0.03, 0.97); m.fTimer = rand(0.3, 0.8); break;
-        case 'tank': m.ft = clamp(m.f + rand(-0.45, 0.45), 0.05, 0.95); m.fTimer = rand(1.1, 2.0); break;
-      }
-      m.fTimer /= fr;
+    m.time += dt; m.moodT += dt;
+    const reel = !!input.action;
+    m.reeling = reel;
+    // --- moods: a short tell (a swirl on the water) before anything sudden ---
+    if (m.next) {
+      m.tellT -= dt;
+      if (m.tellT <= 0) { this._setMood(m, m.next); m.next = null; }
+    } else if (m.moodT >= m.moodDur && m.mood !== 'jump') {
+      const nx = this._pickMood(m);
+      if (nx === 'rest') this._setMood(m, 'rest');
+      else { m.next = nx; m.tellT = 0.45; g.fx.ringAt(this.bob.x, this.bob.z, 1.2, 0.9, 0.3); }
     }
-    const sp = m.speed * fr * (m.dash ? m.dash : 1);
-    if (m.dash) m.dash = Math.max(1, m.dash - dt * 3);
-    m.fv += ((m.ft - m.f) * 9 * sp - m.fv * 5) * dt;
-    m.f = clamp(m.f + m.fv * dt, 0, 1);
-    // --- player's catch zone ---
-    m.pv += (input.action ? 3.6 : -3.0) * dt;
-    m.pv *= Math.exp(-dt * 2.2);
-    m.p += m.pv * dt;
-    const half = m.zone / 2;
-    if (m.p < half) { m.p = half; m.pv = Math.abs(m.pv) * 0.25; }
-    if (m.p > 1 - half) { m.p = 1 - half; m.pv = -Math.abs(m.pv) * 0.25; }
-    m.inZone = Math.abs(m.f - m.p) <= half;
-    // --- progress + strain ---
-    // Strain is the only way to lose a fish: when it reaches the top, the fish is gone (the line snaps
-    // if it was too heavy for it, otherwise the hook tears free). Progress only says how close it is to the boat.
-    const heavy = Math.max(0, m.ratio - 1);
-    // a fish beyond your rod pulls harder than you can hold, even in the zone
-    const pull = Math.max(0, m.gap - ROD_EASY) * 0.12 + (m.tooStrong ? 0.24 + (m.gap - ROD_REACH) * 0.08 : 0);
-    if (m.inZone) {
-      m.progress += m.gain * dt;
-      m.stress += (pull - 0.22) * dt;
-      m.tick -= dt; if (m.tick <= 0) { m.tick = 0.09; audio.play('reel', { volume: 0.35, pitch: 0.9 + m.progress * 0.6 }); }
-    } else {
-      m.progress -= m.loss * dt;
-      // out of the zone the fish takes line; once it has run all the way out (progress at 0) it pulls on the hook itself
-      m.stress += ((0.24 + Math.max(0, m.gap) * 0.05) * (0.8 + 0.4 * clamp(m.ratio, 0, 2)) * (m.running ? 1.8 : 1) + pull) * dt;
-    }
-    m.running = m.progress <= 0;
-    m.progress = clamp(m.progress, 0, m.tooStrong ? 0.9 : 1); // a rod that is too weak never gets it to the boat
-    m.stress += heavy * 0.09 * dt + (m.ratio > 2.5 ? 0.35 * dt : 0);
-    m.stress = Math.max(0, m.stress);
-    if (m.stress > 0.7 && Math.random() < dt * (2 + m.stress * 3)) audio.play('strain', { volume: 0.3 + m.stress * 0.3 });
-    // --- QTE jerks ---
-    m.flash = m.flash > 0 ? Math.max(0, m.flash - dt * 3) : Math.min(0, m.flash + dt * 3);
-    if (m.qteOn) {
-      if (m.qte) {
-        m.qte.t -= dt;
-        const key = input.qteLeft ? 'A' : input.qteRight ? 'D' : null;
-        if (key) {
-          if (key === m.qte.key) {
-            m.progress += 0.10; m.stress = Math.max(0, m.stress - 0.16); m.flash = 1; audio.play('qte_ok');
-            g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z) + 0.15, this.bob.z, 8, 2.2);
-          } else { m.progress -= 0.11; m.stress += 0.16; m.flash = -1; audio.play('qte_fail'); }
-          m.qte = null; m.qteTimer = rand(3, 5.2) / (1 + m.sp.rarity * 0.12);
-        } else if (m.qte.t <= 0) { m.progress -= 0.13; m.stress += 0.18; m.flash = -1; m.qte = null; m.qteTimer = rand(3, 5.2) / (1 + m.sp.rarity * 0.12); audio.play('qte_fail'); }
-      } else {
-        m.qteTimer -= dt;
-        if (m.qteTimer <= 0) { m.qte = { key: Math.random() < 0.5 ? 'A' : 'D', t: Math.max(0.62, 1.02 - m.sp.rarity * 0.06), max: Math.max(0.62, 1.02 - m.sp.rarity * 0.06) }; g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z), this.bob.z, 6, 2.4); audio.play('splash', { volume: 0.5 }); }
-      }
-    }
-    if (m.sp.rarity >= 4 && !m.frenzied && m.progress > 0.6) { m.frenzied = true; m.frenzy = 4.5; bus.emit('hint', `The ${m.known ? m.sp.name : 'fish'} is thrashing!`); audio.play('bigsplash'); }
+    if (m.mood === 'jump' && m.moodT >= m.moodDur) { this._endJump(m); this._setMood(m, 'rest'); }
+    if (m.sp.rarity >= 4 && !m.frenzied && m.progress > 0.6) { m.frenzied = true; m.frenzy = 4.5; m.next = null; this._setMood(m, 'run'); bus.emit('hint', `The ${m.known ? m.sp.name : 'fish'} is thrashing!`); audio.play('bigsplash'); }
     m.frenzy = Math.max(0, m.frenzy - dt);
+    const fr = m.frenzy > 0 ? 1.5 : 1;
 
-    // world feedback: bobber darts around, splashes
+    // --- what your hands do against what the fish does ---
+    const heavy = Math.max(0, m.ratio - 1);
+    const pull = Math.max(0, m.gap - ROD_EASY) * 0.12 + (m.tooStrong ? 0.24 + (m.gap - ROD_REACH) * 0.08 : 0); // a fish beyond your rod pulls harder than you can hold
+    const lean = (input.left ? -1 : 0) + (input.right ? 1 : 0);     // A = -1, D = +1
+    let dp = 0, ds = 0;
+    switch (m.next ? 'tell' : m.mood) {
+      case 'rest': dp = reel ? m.gain * 1.5 : -0.01; ds = reel ? pull - 0.12 : -0.2; break;
+      case 'tell': dp = reel ? m.gain * 0.8 : 0; ds = reel ? pull : -0.12; break;
+      case 'run': {
+        const k = (0.6 + m.speed * 0.5) * fr;
+        if (reel) { dp = -0.02; ds = (0.55 + Math.max(0, m.gap) * 0.06) * (0.8 + 0.4 * clamp(m.ratio, 0, 2)) * fr + pull; }
+        else { dp = -0.1 * k; ds = -0.18 + pull * 0.5; }
+        if (m.progress <= 0) ds += 0.4; // it has taken all the line there is
+        break;
+      }
+      case 'side': {
+        const ok = lean === -m.dir;   // lean the rod against the pull
+        dp = ok && reel ? m.gain * 0.7 : ok ? 0 : -0.03;
+        ds = ok ? (reel ? pull - 0.05 : -0.12) : 0.42 * fr + pull;
+        break;
+      }
+      case 'jump': if (reel) { m.bowed = false; ds = 1.3; } else ds = -0.25; break;
+      case 'dig': dp = reel ? m.gain * 0.45 : -0.01; ds = reel ? 0.22 + pull : -0.16; break;
+    }
+    m.progress += dp * dt;
+    m.stress += (ds + heavy * 0.09 + (m.ratio > 2.5 ? 0.35 : 0)) * dt;
+    m.progress = clamp(m.progress, 0, m.tooStrong ? 0.9 : 1); // a rod that is too weak never gets it to the boat
+    m.stress = Math.max(0, m.stress);
+    m.maxStress = Math.max(m.maxStress, m.stress);
+    if (reel) { m.tick -= dt; if (m.tick <= 0) { m.tick = 0.09; audio.play('reel', { volume: 0.35, pitch: 0.9 + m.progress * 0.6 }); } }
+    if (m.stress > 0.6 && Math.random() < dt * (2 + m.stress * 3)) audio.play('strain', { volume: 0.3 + m.stress * 0.3 });
+    g.rig.pl.poseOverride = m.mood === 'jump' && !reel ? 'proud' : reel ? 'reel' : 'fish';
+
+    // --- the fish in the water: closer as you win, off to the side when it pulls, away when it runs ---
     const from = g.rig.playerWorld(_a, 0);
-    const dx = this.bob.x - from.x, dz = this.bob.z - from.z, d = Math.hypot(dx, dz) || 1;
-    const want = lerp(Math.max(3, d), 2.5, m.progress * dt * 0.6);
-    const side = Math.sin(m.time * (2 + m.speed * 2)) * (1.2 + m.speed);
-    this.bob.x += ((-dz / d) * side + (dx / d) * (want - d) * 2) * dt;
-    this.bob.z += ((dx / d) * side + (dz / d) * (want - d) * 2) * dt;
-    this.bob.y = sea.height(this.bob.x, this.bob.z) - 0.25;
-    if (Math.random() < dt * (2 + m.speed * 3)) g.fx.splash(this.bob.x, this.bob.y + 0.3, this.bob.z, 3, 1.4 + m.lvl * 0.15);
+    const want = lerp(m.r0, 2.4, m.progress);
+    m.r += (want - m.r) * Math.min(1, dt * 2.5);
+    if (m.mood === 'side' && !m.next) m.ang += m.dir * screenSide(m.ang) * dt * (0.35 + m.speed * 0.2) * (lean === -m.dir ? 0.3 : 1);
+    m.ang += (m.ang0 - m.ang) * dt * 0.15;
+    m.ang = clamp(m.ang, m.ang0 - 1.1, m.ang0 + 1.1);
+    const px = this.bob.x, pz = this.bob.z;
+    const wob = m.mood === 'rest' ? 0.15 : m.mood === 'dig' ? 0.1 : 0.45;
+    this.bob.x = from.x + Math.sin(m.ang) * m.r + Math.sin(m.time * 3.1) * wob * 0.3;
+    this.bob.z = from.z + Math.cos(m.ang) * m.r + Math.cos(m.time * 2.7) * wob * 0.3;
+    const deep = m.mood === 'dig' ? 0.65 : m.mood === 'run' ? 0.35 : 0.22;
+    this.bob.y = sea.height(this.bob.x, this.bob.z) - deep;
+    const vx = this.bob.x - px, vz = this.bob.z - pz;
+    if (Math.hypot(vx, vz) > dt * 0.3) m.heading += angDiff(m.heading, Math.atan2(vx, vz)) * Math.min(1, dt * 6);
+    if (m.mood === 'run' && Math.random() < dt * 9) g.fx.splash(this.bob.x, this.bob.y + 0.25, this.bob.z, 3, 1.2 + m.lvl * 0.12);
+    if (m.mood === 'side' && Math.random() < dt * 6) g.fx.splash(this.bob.x, this.bob.y + 0.25, this.bob.z, 4, 1.5);
+    if (m.mood === 'rest' && Math.random() < dt * 0.8) g.fx.ringAt(this.bob.x, this.bob.z, 0.6, 0.6, 0.12);
+    if (this.fightShadow) {
+      this.fightShadow.visible = m.mood !== 'jump';
+      this.fightShadow.position.set(this.bob.x, sea.height(this.bob.x, this.bob.z) - 0.05, this.bob.z);
+      this.fightShadow.rotation.y = m.heading;
+    }
+    if (m.jump) {
+      const k = clamp(m.moodT / m.moodDur, 0, 1), f = m.jump.model;
+      f.position.set(this.bob.x, sea.height(this.bob.x, this.bob.z) + Math.sin(k * Math.PI) * m.jump.h, this.bob.z);
+      f.rotation.set(-Math.cos(k * Math.PI) * 0.9, m.heading, Math.sin(m.time * 8) * 0.25);
+      animateFish(f, m.time * 4, 1.6);
+    }
 
     // --- outcomes ---
     if (m.stress >= 1) {
+      this._endJump(m);
+      this._dropFightShadow();
       G.s.seen[m.sp.id] = true;
       G.s.streak = 0;
       const it = m.known ? 'The ' + m.sp.name : 'It';
@@ -423,16 +525,94 @@ export class Fishing {
       } else this._reelIn(`${it} tore free of the hook…`, 'escape');
       return;
     }
-    if (m.progress >= 1) {
-      const model = buildFish(m.sp);
-      const len = clamp(fishLength(m.sp, m.kg), 0.35, 3.2);
-      model.scale.setScalar(len);
-      g.scene.add(model);
-      this.landed = { model, x0: this.bob.x, y0: sea.height(this.bob.x, this.bob.z), z0: this.bob.z };
-      g.fx.splash(this.bob.x, this.landed.y0 + 0.2, this.bob.z, 14 + m.lvl * 2, 3 + m.lvl * 0.3);
-      audio.play(m.kg > 20 ? 'bigsplash' : 'splash');
-      this.state = 'landing'; this.t = 0; this.mg = null;
-      if (this.shadow) { this.shadow.dead = true; this.shadow = null; }
+    if (m.progress >= 1 && !m.jump) {
+      // big fish come up beside the boat and have to be gaffed (or netted) at the right moment
+      if (m.sc >= 1 || m.kg >= 6 || m.sp.rarity >= 3) this._startGaff();
+      else this._land();
+    }
+  }
+
+  _startGaff() {
+    const m = this.mg, g = this.g;
+    const model = buildFish(m.sp);
+    model.scale.setScalar(clamp(fishLength(m.sp, m.kg), 0.35, 3.2));
+    g.scene.add(model);
+    this.gaff = { model, t: 0, dur: clamp(1.25 - m.lvl * 0.04, 0.8, 1.25) };
+    this._dropFightShadow();
+    this.marker.visible = true;
+    this.state = 'gaff'; this.t = 0;
+    g.rig.pl.poseOverride = 'strike';
+    this._say((TOLD.gaff = (TOLD.gaff ?? 0) + 1) <= 3 ? 'Gaff it when the ring closes! (SPACE)' : 'Gaff! (SPACE)', '#ffcf5c');
+    audio.play('splash');
+  }
+  _gaff(dt, input) {
+    const G_ = this.gaff, m = this.mg, g = this.g, sea = g.sea;
+    G_.t += dt;
+    const k = G_.t / G_.dur, y = sea.height(this.bob.x, this.bob.z);
+    G_.model.position.set(this.bob.x, y + 0.15, this.bob.z);
+    G_.model.rotation.set(0, m.heading + Math.sin(G_.t * 9) * 0.3, Math.PI / 2 * 0.85);
+    animateFish(G_.model, G_.t * 5, 1.4);
+    // the ring closes in on the fish; strike while it is on the fish
+    const sc = lerp(3.2, 0.2, clamp(k, 0, 1)) * clamp(fishLength(m.sp, m.kg), 0.6, 3);
+    this.marker.position.set(this.bob.x, y + 0.12, this.bob.z);
+    this.marker.scale.setScalar(sc);
+    const good = k > 0.62 && k < 0.92;
+    if (input.actionDown || k >= 1.05) {
+      this.marker.visible = false;
+      disposeObject(G_.model); this.gaff = null;
+      if (input.actionDown && good) { this._say('Got it!', '#9fe870'); this._land(); return; }
+      // missed: it shakes off the gaff and runs
+      this._say(input.actionDown ? (k <= 0.62 ? 'Too soon!' : 'Too late!') : 'It got away from the gaff!', '#ff9a5a');
+      m.progress = 0.7; m.stress = Math.min(0.95, m.stress + 0.22); m.maxStress = Math.max(m.maxStress, m.stress);
+      this._fightShadow(m.sp, m.kg);
+      this.state = 'reel'; this.t = 0;
+      this._setMood(m, 'run');
+    }
+  }
+
+  _land() {
+    const g = this.g, m = this.mg, sea = g.sea;
+    const model = buildFish(m.sp);
+    const len = clamp(fishLength(m.sp, m.kg), 0.35, 3.2);
+    model.scale.setScalar(len);
+    g.scene.add(model);
+    this.landed = { model, len, x0: this.bob.x, y0: sea.height(this.bob.x, this.bob.z), z0: this.bob.z };
+    this.hook.clean = m.maxStress < 0.5; // never near breaking: a perfect catch, worth more
+    g.fx.splash(this.bob.x, this.landed.y0 + 0.2, this.bob.z, 14 + m.lvl * 2, 3 + m.lvl * 0.3);
+    audio.play(m.kg > 20 ? 'bigsplash' : 'splash');
+    this._dropFightShadow();
+    this.state = 'landing'; this.t = 0; this.mg = null;
+    if (this.shadow) { this.shadow.dead = true; this.shadow = null; }
+    bus.emit('fishState', this.state);
+  }
+
+  // The catch moment: held up over your head, its name and numbers floating over it in the world.
+  // The full show the first time you land a species and for anything rare, a short one otherwise; a click skips.
+  _startShow(res) {
+    const g = this.g, sp = this.hook.sp, kg = this.hook.kg;
+    const full = res.isNew || sp.rarity >= 2;
+    this.show = { model: this.landed.model, len: this.landed.len, dur: full ? 2.8 : 1.1, full };
+    this.landed = null;
+    this.show.hold = clamp(this.show.len, 1.1, 1.8); // shown a little larger than life when small, so you can see what you caught
+    this.show.model.scale.setScalar(this.show.hold);
+    g.hud.catchLabel({ sp, kg, item: res.item, isNew: res.isNew, record: res.record, ok: res.ok, perfect: this.hook.perfect, clean: this.hook.clean, streak: G.s.streak, full });
+    g.rig.pl.poseOverride = 'trophy';
+    if (full) { audio.play(sp.rarity >= 3 ? 'levelup' : 'quest', { volume: 0.7 }); g.fx.spark(g.rig.playerWorld(_a, 2.6).x, _a.y, _a.z, RARITY_COL[sp.rarity] ?? 0xffcf5c, 10, 2.2); }
+    this.state = 'show'; this.t = 0;
+  }
+  _show(dt, input) {
+    const g = this.g, S = this.show;
+    const top = g.rig.playerWorld(_a, 2.2 + S.hold * 0.1);   // in the raised hands
+    S.model.position.copy(top);
+    S.model.rotation.set(0, this.t * (S.full ? 1.6 : 2.4), Math.sin(this.t * 3) * 0.08);
+    animateFish(S.model, this.t * 3, 0.8);
+    const p = g.gfx.worldToScreen(_b.copy(top).add(_t.set(0, 0.25 + S.hold * 0.3, 0)));
+    g.hud.placeCatchLabel(p.x, p.y - 12);
+    if (this.t >= S.dur || (input.actionDown && this.t > 0.25)) {
+      disposeObject(S.model); this.show = null;
+      g.hud.clearCatchLabel();
+      const pl = g.rig.pl;
+      pl.poseOverride = null; pl.mode = 'walk'; this.state = 'ready'; this.hook = null;
       bus.emit('fishState', this.state);
     }
   }

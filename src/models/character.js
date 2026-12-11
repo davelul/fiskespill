@@ -83,7 +83,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
 
   const ch = { group, root, body, head, armL, armR, legL, legR, foreL, foreR, shinL, shinR, hand, pose: 'idle', phase: Math.random() * 10, moving: 0 };
 
-  // pose: idle | walk | run | row | steer | castback | flick | cast | fish | jig | alert | strike | proud | reel | haul | cheer | sit
+  // pose: idle | walk | run | row | steer | castback | flick | cast | fish | jig | alert | strike | proud | reel | haul | cheer | trophy | sit
   // Rotations: a negative x swings a limb forward; a positive knee folds the shin back, a negative
   // elbow lifts the forearm. On their feet the body is lowered each frame so the lower foot just
   // touches the ground: no floating mid-stride and no feet sinking through the floor.
@@ -127,6 +127,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
       case 'fish': aR = -1.0 + s * 0.03; eR = 0; aL = -0.75; eL = -0.5; bob = Math.sin(p * 0.5) * 0.01; break;
       case 'reel': aR = -1.2; eR = 0; aL = -0.9 + s * 0.2; eL = -0.7; lean = -0.2 + c * 0.03; lR = -0.2; kR = 0.2; break;
       case 'haul': aL = -1.3 + s * 0.5; aR = -1.3 - s * 0.5; eL = -0.3 - 0.3 * Math.max(0, s); eR = -0.3 - 0.3 * Math.max(0, -s); lean = 0.15 + s * 0.08; kL = kR = 0.25; break;
+      case 'trophy': aL = aR = -2.95; eL = eR = -0.1; aLz = 0.22; aRz = -0.22; lean = -0.06; bob = Math.sin(p * 1.5) * 0.015; break;   // a catch held up over the head in both hands
       case 'cheer': { const j = Math.abs(Math.sin(p * 3)); aL = aR = -2.9 + s * 0.2; eL = eR = -0.15; bob = j * 0.12; kL = kR = 0.15 + (1 - j) * 0.35; aLz = 0.3; aRz = -0.3; break; }
       default: aL = s * 0.04; aR = -s * 0.04; eL = eR = -0.12; bob = s * 0.006; hy = Math.sin(p * 0.3) * 0.25; kL = 0.03; kR = 0.06 + Math.max(0, Math.sin(p * 0.21)) * 0.08;   // weight on one leg, now and then
     }

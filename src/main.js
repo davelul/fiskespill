@@ -479,13 +479,13 @@ class Game {
       if (code === 'Tab') { if (this.mode !== 'title') panels.toggleCargo(); continue; }
       if (panels.open || this.sinking) continue;
       if (this.mode === 'town') {
-        const busy = this.fishing.state === 'reel' || this.fishing.state === 'landing';
+        const busy = ['reel', 'landing', 'gaff', 'show'].includes(this.fishing.state);
         if (code === 'KeyE' && !this.quests.busy) this.town.interact();
         else if ((code === 'Digit1' || code === 'KeyR' || code === 'KeyF') && !busy) { if (this.fishing.active) this.fishing.stop(); else this._shoreRod(); }
         continue;
       }
       if (this.mode !== 'sea' || this.ship.auto || this.docking) continue;
-      const fightBusy = this.fishing.state === 'reel' || this.fishing.state === 'landing' || this.hunt.state === 'fight' || this.hunt.state === 'flying' || !!this.nets.mg;
+      const fightBusy = ['reel', 'landing', 'gaff', 'show'].includes(this.fishing.state) || this.hunt.state === 'fight' || this.hunt.state === 'flying' || !!this.nets.mg;
       switch (code) {
         case 'KeyF':
           if (fightBusy || ship.pl.mode === 'auto') break;
@@ -763,7 +763,7 @@ class Game {
     gfx.viewHTarget = vh;
     const lead = clamp(ship.speed * 0.55, -3, 9);
     let tx = ship.x + Math.sin(ship.heading) * lead, tz = ship.z + Math.cos(ship.heading) * lead;
-    if (this.fishing.state === 'waiting' || this.fishing.state === 'bite' || this.fishing.state === 'reel') { tx = lerp(tx, this.fishing.bobber.position.x, 0.35); tz = lerp(tz, this.fishing.bobber.position.z, 0.35); }
+    if (['waiting', 'bite', 'reel', 'gaff'].includes(this.fishing.state)) { tx = lerp(tx, this.fishing.bobber.position.x, 0.35); tz = lerp(tz, this.fishing.bobber.position.z, 0.35); }
     if (this.hunt.fight) { tx = lerp(tx, this.hunt.fight.c.x, 0.4); tz = lerp(tz, this.hunt.fight.c.z, 0.4); }
     gfx.follow(tx, 0, tz, dt, snap);
   }
