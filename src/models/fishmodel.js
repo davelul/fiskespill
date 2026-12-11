@@ -861,6 +861,14 @@ function buildFinfish(K) {
   if (hatchet) { peak = 0.34; ped = 0.1; hbK = 1.25; nose = 0.4; }
   if (is(/fangtooth|cabezon|sculpin|stargazer|mawling/)) { nose = 0.5; peak = 0.26; }
   if (is(/remora/)) { nose = 0.3; }
+  // look-alike pass: give common neighbours their own silhouette
+  const mullet = is(/thicklip|grey mullet/), sprat = is(/sprat/), tang = is(/tang|surgeon/), trigger = is(/trigger/), butterfly = is(/butterfly/), angel = is(/angelfish/);
+  if (mullet) { nose = 0.42; peak = 0.34; ped = 0.26; wm = hm * 0.78; tail = 'fork'; fork = 0.42; }
+  if (sprat) { hm = 0.088; wm = hm * 0.6; peak = 0.44; nose = 0.16; ped = 0.18; }
+  if (tang) { nose = 0.1; tail = 'fork'; fork = 0.28; tailSpan *= 1.15; }
+  if (trigger) { nose = 0.07; peak = 0.5; tail = 'trunc'; hbK = 0.9; }
+  if (butterfly) { tail = 'trunc'; hm *= 1.06; }
+  if (angel) { tail = 'round'; hm *= 1.08; }
   const er = mola ? 0.5 : kind === 'deep' ? 1.1 : tuna ? 1.7 : 1.35;
   const ht = tear(hm, nose, peak, ped, 0.75, er), hb = tear(hm * hbK, nose * 1.15, peak * (hatchet ? 0.9 : 1.08), ped, 0.75, hatchet ? 2.6 : er);
   const w = tear(wm, nose * 1.3, peak * 0.85, mola ? 0.4 : 0.14, 0.75, 1.1);
@@ -911,11 +919,22 @@ function buildFinfish(K) {
     dorsal(0.62, 0.86, 0.36, FIN.tri, { n: 3, ts: [0, 0.3, 1], sweep: 0.55 });
     anal(0.62, 0.86, 0.34, FIN.tri, { n: 3, ts: [0, 0.3, 1], sweep: 0.55 });
   } else if (kind === 'deep') {
-    const tall = idol || r.chance(0.25);
+    const tall = (idol || r.chance(0.25)) && !tang && !trigger;
+    if (trigger) {
+      // a single upright trigger spine, then mirrored soft fins set far back
+      const p = body.top(0.3); spike(b, p, add(p, [0, 0.13, -0.03]), 0.01, P.finD, 4);
+      dorsal(0.34, 0.42, dh * 0.5, FIN.tri, { n: 2, sweep: 0.4 });
+      dorsal(0.56, 0.86, dh * 1.1, FIN.sickle, { n: 4, sweep: 0.7 });
+      anal(0.56, 0.86, dh * 1.1, FIN.sickle, { n: 4, sweep: 0.7 });
+    } else {
     dorsal(0.2, 0.9, dh * (tall ? 1.3 : 0.9), tall ? FIN.back : FIN.sail, { n: 6, jag: tall ? 0 : 0.18, sweep: tall ? 0.9 : 0.3 });
     anal(0.5, 0.9, dh * (tall ? 1.3 : 0.85), tall ? FIN.back : FIN.lobe, { n: 4, sweep: tall ? 0.9 : 0.3 });
     if (is(/idol/)) dorsal(0.36, 0.5, 0.42, FIN.sickle, { n: 2, sweep: 1.5, col: WHITE, col2: WHITE });
     if (is(/dory/)) for (let i = 0; i < 4; i++) { const u = 0.26 + i * 0.07, p = body.top(u); spike(b, p, add(p, [0, 0.2 - i * 0.02, -0.1]), 0.006, P.fin, 3); }
+    }
+    // angelfish trail long streamers off the back of both fins; butterflyfish trail one thread
+    if (angel) for (const sg of [1, -1]) { const p = sg > 0 ? body.top(0.84, -0.004) : body.bot(0.84, -0.004); spike(b, p, add(p, [0, sg * 0.1, -0.24]), 0.012, P.fin, 4, P.finD); }
+    if (butterfly) { const p = body.top(0.7, -0.004); spike(b, p, add(p, [0, 0.12, -0.26]), 0.005, P.fin, 5); }
   } else if (longfin || rattail) {
     dorsal(rattail ? 0.3 : 0.2, 0.97, dh * (is(/mahi/) ? 1.25 : is(/grayling/) ? 1.7 : 0.85), FIN.long, { n: 7, jag: 0.15, sweep: 0.25, shape: is(/mahi|grayling/) ? FIN.spiny : FIN.long });
     anal(0.45, 0.97, dh * 0.7, FIN.long, { n: 5, sweep: 0.25 });
@@ -926,6 +945,13 @@ function buildFinfish(K) {
   } else if (pike) {
     dorsal(0.72, 0.9, dh * 1.2, FIN.tri, { n: 3, sweep: 0.6 }); anal(0.72, 0.9, dh * 1.1, FIN.tri, { n: 3, sweep: 0.6 });
     if (is(/barracuda/)) dorsal(0.36, 0.46, dh * 1.1, FIN.tri, { n: 2, sweep: 0.5 });
+  } else if (mullet) {
+    dorsal(0.34, 0.44, dh * 1.05, FIN.spiny, { n: 4, jag: 0.5, sweep: 0.3 });
+    dorsal(0.64, 0.76, dh * 0.95, FIN.tri, { n: 3, sweep: 0.6 });
+    anal(0.64, 0.78, dh * 0.85, FIN.tri, { n: 3, sweep: 0.6 });
+  } else if (sprat) {
+    dorsal(0.4, 0.54, dh * 1.25, FIN.tri, { n: 3, sweep: 0.5 });
+    anal(0.7, 0.84, dh * 0.7, FIN.tri, { n: 3, sweep: 0.6 });
   } else if (sturgeon) {
     dorsal(0.76, 0.92, 0.07, FIN.tri, { n: 3, sweep: 0.7 }); anal(0.8, 0.92, 0.05, FIN.tri, { n: 2, sweep: 0.7 });
   } else {
@@ -972,6 +998,12 @@ function buildFinfish(K) {
   // phase D species: a tripodfish stands on three long fin rays; the Bonecrown wears an old skull as a helmet
   if (is(/tripod/)) { for (const s of [1, -1]) { const p = body.pt(0.36, 1, s); spike(b, p, add(p, [s * 0.04, -0.42, -0.04]), 0.008, P.fin, 4); } const q = body.pt(0.9, 1, 1); spike(b, q, add(q, [0, -0.36, -0.2]), 0.008, P.fin, 4); }
   if (is(/bonecrown/)) { bump(b, body.top(0.12, -0.01), norm([0, 1, 0.35]), wm * 0.95, 0.06, wm * 0.6, 0xd8cfb8, 0xefe8d8, 6); for (const s of [1, -1]) { const p = body.top(0.1); spike(b, p, add(p, [s * 0.07, 0.1, -0.05]), 0.012, 0xefe8d8, 4); } }
+  if (mullet) { const n0 = body.rings[0].c; bump(b, add(n0, [0, -0.012, -0.012]), norm([0, -0.2, 1]), wm * 0.55, 0.022, wm * 0.4, mixHex(P.A, 0xd8a090, 0.4), mixHex(P.A, 0xe8b8a8, 0.5), 6); }
+  if (is(/young pollack/)) { const n0 = body.rings[0].c; tri(b, add(n0, [0.03, -0.03, -0.02]), add(n0, [-0.03, -0.03, -0.02]), add(n0, [0, -0.03, 0.04]), P.belly); for (const s of [1, -1]) body.paint(b, 0.24, 0.92, 0.3, 0.33, s, shade(P.A, 0.5), 0.005); }
+  if (sprat) for (let i = 0; i < 7; i++) { const u = 0.2 + i * 0.07, p = body.bot(u, -0.002); tri(b, add(p, [0, 0, 0.02]), add(p, [0, 0, -0.02]), add(p, [0, -0.014, -0.012]), P.belly); }
+  if (tang) for (const s of [1, -1]) { const p = body.pt(0.86, 0.5, s); spike(b, add(p, [s * 0.004, 0, 0.02]), add(p, [s * 0.01, 0, -0.03]), 0.01, P.C ?? WHITE, 3, WHITE); }
+  if (butterfly) { const n0 = body.rings[0].c; spike(b, add(n0, [0, 0, -0.02]), add(n0, [0, -0.01, 0.09]), 0.022, P.A, 5, P.B); }
+  if (trigger) { const n0 = body.rings[0].c; bump(b, add(n0, [0, 0, -0.01]), [0, 0, 1], 0.03, 0.03, 0.02, P.A, P.C ?? P.B, 5); }
   if (is(/blenny/)) for (const s of [1, -1]) spike(b, body.pt(0.1, 0.12, s), add(body.pt(0.1, 0.12, s), [s * 0.02, 0.05, 0]), 0.008, P.B, 3);
   if (is(/gilthead|wishfish/)) body.paint(b, 0.06, 0.09, 0, 0.3, 1, P.B, 0.005), body.paint(b, 0.06, 0.09, 0, 0.3, -1, P.B, 0.005);
 
@@ -1229,8 +1261,8 @@ function buildAngler(K) {
 // Archetype: flat  (flatfish lying on their side, both eyes on top)
 function buildFlat(K) {
   const { rng: r, P, b, t } = K, is = K.is;
-  const sole = is(/sole/), round = is(/turbot|brill|dab|mirage/), hal = is(/halibut/);
-  const wm = sole ? r.range(0.17, 0.2) : round ? r.range(0.3, 0.35) : hal ? r.range(0.2, 0.23) : r.range(0.23, 0.28);
+  const sole = is(/sole/), round = is(/turbot|brill|dab|mirage/), hal = is(/halibut/), turbot = is(/turbot/), brill = is(/brill/);
+  const wm = sole ? r.range(0.17, 0.2) : turbot ? r.range(0.36, 0.39) : brill ? r.range(0.27, 0.29) : round ? r.range(0.3, 0.35) : hal ? r.range(0.2, 0.23) : r.range(0.23, 0.28);
   const Lb = 0.8, under = P.pat === 'belly' ? P.B : mixHex(P.A, 0xf4f0e4, 0.75);
   const body = stdBody(K, {
     Lb, us: [0, 0.04, 0.075, 0.11, 0.155, 0.2, 0.26, 0.32, 0.385, 0.45, 0.515, 0.58, 0.64, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1],
@@ -1262,6 +1294,10 @@ function buildFlat(K) {
   }
   body.paint(b, 0.0, 0.06, 0.2, 0.3, 1, shade(P.A, 0.45), 0.005);
   for (const s of [1, -1]) body.paint(b, 0.215, 0.228, 0.04, 0.34, s, shade(P.A, 0.7), 0.004);
+  // turbot: bony knobs scattered over the top; brill: free fin rays fringing the head; sole: dark pectoral spot
+  if (turbot) for (let i = 0; i < 18; i++) { const u = r.range(0.22, 0.85), a = r.range(0.06, 0.4); bump(b, body.pt(u, a, 1, -0.004), [0, 1, 0], 0.012, 0.012, 0.007, shade(P.A, 0.8), mixHex(P.A, 0xffffff, 0.3), 5); }
+  if (brill) for (let i = 0; i < 5; i++) { const u = 0.08 + i * 0.03, e = body.pt(u, 0.5, 1, -0.005); spike(b, e, add(e, [0.05 + i * 0.004, 0.008, 0.02]), 0.004, P.fin, 3); }
+  if (sole) body.dot(b, 0.25, 0.3, 1, 0.022, shade(P.A, 0.3), 0.006);
   if (P.pat === 'spots') spots(K, body, { n: 8, u0: 0.26, u1: 0.9, a0: 0.04, a1: 0.42, size: 0.026 });
   if (K.glow) {
     spots(K, body, { n: 7, u0: 0.26, u1: 0.9, a0: 0.04, a1: 0.42, size: 0.03, layer: 'glow' });

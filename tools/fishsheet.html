@@ -27,7 +27,7 @@ const ids = q.get("ids")?.split(",");
 const zone = +(q.get('zone') ?? 1);
 const list = ids ? ids.map((id) => FISH.find((f) => f.id === id)).filter(Boolean) : FISH.filter((f) => f.zone === zone);
 document.documentElement.style.setProperty('--cols', q.get('cols') ?? 6);
-document.getElementById('h').textContent = ids ? 'Selected fish' : `Zone ${zone} · ${ZONES?.[zone - 1]?.name ?? ''} · ${list.length} species`;
+document.getElementById('h').textContent = ids ? 'Selected fish' : `Zone ${zone} · ${ZONES?.[zone]?.name ?? ''} · ${list.length} species`;
 const canvas = document.createElement('canvas');
 const W = 504, H = 300;
 const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
