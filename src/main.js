@@ -36,7 +36,7 @@ import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
 import { StrangeEdge } from './world/edge.js';
 import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
-import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
+import { ZONES, zoneBlend, zonePalette, zoneAir } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
 const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null };
@@ -744,7 +744,7 @@ class Game {
     sea.follow(this.gfx.target.x, this.gfx.target.z);
     sea.uniforms.uPix.value = this.gfx.texel;
     sea.uniforms.uViewDir.value.copy(this.gfx.viewDir);
-    weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'));
+    weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'), zoneAir(info));
     const u = this.gfx.post.uniforms;
     this.flashHold = Math.max(0, this.flashHold - dtReal * 1.6);
     u.uFlash.value = Math.max(u.uFlash.value, this.flashHold);

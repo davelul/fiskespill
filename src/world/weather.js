@@ -66,7 +66,7 @@ export class Weather {
     this.type = type;
     this.timer = rand(100, 220);
     this.windTarget = this.windDir + rand(-1.3, 1.3);
-    if (instant) { Object.assign(this.p, WEATHER_INFO[type]); this.wet = clamp(this.p.rain * 1.6, 0, 1); }
+    if (instant) { Object.assign(this.p, WEATHER_INFO[type]); this.wet = clamp(this.p.rain * 1.6, 0, 1); this._airSnap = true; }
   }
 
   update(dt, zone, hour) {
@@ -139,8 +139,15 @@ export class Weather {
   get wind() { return clamp(this.p.wind * (1 + this.gust * 0.25), 0, 1.3); }
 
   // Push everything into the renderer + sea.
-  apply(gfx, sea, zoneGlow = 0, zoneIce = 0) {
-    const p = this.p, dim = p.dim;
+  apply(gfx, sea, zoneGlow = 0, zoneIce = 0, air = null) {
+    // the sea's own air eases in so a voyage or a border never snaps the picture
+    const A = this.air ??= { tint: [1, 1, 1], sat: 0, haze: 0, fogCol: new THREE.Color(0xcdd8de), dim: 1 };
+    if (air) {
+      const k = this._airSnap ? 1 : 0.04; this._airSnap = false;
+      for (let i = 0; i < 3; i++) A.tint[i] = lerp(A.tint[i], air.tint[i], k);
+      A.sat = lerp(A.sat, air.sat, k); A.haze = lerp(A.haze, air.haze, k); A.dim = lerp(A.dim, air.dim, k); A.fogCol.lerp(air.fogCol, k);
+    }
+    const p = this.p, dim = p.dim * A.dim;
     const flick = this.flash > 0.3 ? 1 + this.flash * 2.5 : 1;
     gfx.sunDir.copy(this.sunDir);
     gfx.sun.color.copy(this.sunCol);
@@ -150,10 +157,12 @@ export class Weather {
     gfx.hemi.intensity = this.hemiInt * (0.75 + dim * 0.25) * flick;
     const u = gfx.post.uniforms;
     u.uTint.value.copy(this.tint).multiplyScalar(0.8 + dim * 0.2);
-    u.uSat.value = 0.84 + dim * 0.24 - p.fog * 0.18;
-    u.uFog.value = p.fog;
+    u.uTint.value.r *= A.tint[0]; u.uTint.value.g *= A.tint[1]; u.uTint.value.b *= A.tint[2];
+    const fog = p.fog + A.haze * (1 - p.fog);
+    u.uSat.value = 0.84 + p.dim * 0.24 - fog * 0.18 + A.sat;
+    u.uFog.value = fog;
     // Cooler twilight mist colour at dusk/night so warm lantern scattering pops cleanly
-    _c1.setHex(0xcdd8de)
+    _c1.copy(A.fogCol)
       .lerp(_c2.setHex(0x55626c), clamp(p.rain * 0.8, 0, 1))
       .lerp(_c2.setHex(0x4a5b82), this.lowSun * 0.45)
       .lerp(_c2.setHex(0x101c30), this.night * 0.85);
@@ -177,7 +186,8 @@ export class Weather {
     s.uSkyCol.value.setHex(0x9ed4f8)
       .lerp(_c2.setHex(0xffb478), this.lowSun * 0.85)
       .lerp(_c2.setHex(0x4662a4), this.night * 0.9)
-      .lerp(_c2.setHex(0x6e7f90), clamp((1 - dim) * 1.4 + p.fog * 0.6, 0, 0.75));
+      .lerp(_c2.setHex(0x6e7f90), clamp((1 - dim) * 1.4 + p.fog * 0.6, 0, 0.75))
+      .lerp(A.fogCol, A.haze * 2.5 * (1 - this.night));
     s.uNight.value = this.night;
     s.uRain.value = p.rain;
     s.uCloud.value = p.cloud * (1 - this.night * 0.6);

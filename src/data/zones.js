@@ -22,6 +22,29 @@ export const ZONES = [
   { id: 9, name: 'The Abyssal Maw', r0: 10000, dir: 180, wave: 2.3, value: 13500, pal: pal(0x12061f, 0x2a0f3f, 0x5a2a7a, 0x7a3f9a, 0xe6c8ff), weather: [12, 18, 24, 18, 28, 0], danger: 7, mood: 'abyss', tag: 'Here be monsters. All of them.', props: { spire: 0.5, vent: 0.4, wreck: 0.15, bone: 0.35 }, glow: 1 },
 ];
 export const ZONE_COUNT = 9;
+// Each sea has its own air (phase D): a light grade over the whole picture. tint multiplies the colour grade,
+// sat shifts saturation, haze is a floor of mist even in clear weather, fog is the colour of that mist by day,
+// dim darkens sun and sky. Sunny Cove is the neutral reference, so the harbour looks as it always has.
+const AIR = {
+  1: { tint: [1, 1, 1], sat: 0, haze: 0, fog: 0xcdd8de, dim: 1 },
+  2: { tint: [1.01, 1.0, 0.98], sat: 0.03, haze: 0, fog: 0xdfe6e4, dim: 1 },
+  3: { tint: [1.02, 1.0, 0.97], sat: 0.1, haze: 0, fog: 0xd4ece6, dim: 1 },
+  4: { tint: [0.95, 1.01, 0.95], sat: -0.05, haze: 0.07, fog: 0xb4c6b6, dim: 0.95 },
+  5: { tint: [0.95, 0.99, 1.05], sat: 0.04, haze: 0.02, fog: 0xc0d6ee, dim: 1 },
+  6: { tint: [0.9, 0.95, 0.94], sat: -0.14, haze: 0.12, fog: 0x7c8a86, dim: 0.88 },
+  7: { tint: [0.95, 1.0, 1.08], sat: -0.08, haze: 0.06, fog: 0xe6f0f8, dim: 1.02 },
+  8: { tint: [0.84, 0.88, 1.06], sat: -0.04, haze: 0.1, fog: 0x34406c, dim: 0.8 },
+  9: { tint: [0.97, 0.83, 0.97], sat: -0.06, haze: 0.14, fog: 0x55305a, dim: 0.74 },
+};
+for (const z of ZONES) if (z) z.air = { ...AIR[z.id], fogCol: new THREE.Color(AIR[z.id].fog) };
+const _air = { tint: [1, 1, 1], sat: 0, haze: 0, fogCol: new THREE.Color(), dim: 1 };
+export function zoneAir(info) {
+  const a = info.zone.air, b = info.k > 0 ? info.next.air : info.prev.air, k = info.k > 0 ? info.k : info.kPrev;
+  for (let i = 0; i < 3; i++) _air.tint[i] = lerp(a.tint[i], b.tint[i], k);
+  _air.sat = lerp(a.sat, b.sat, k); _air.haze = lerp(a.haze, b.haze, k); _air.dim = lerp(a.dim, b.dim, k);
+  _air.fogCol.copy(a.fogCol).lerp(b.fogCol, k);
+  return _air;
+}
 // The new world (phase D, 11 Dec 2026, Petter's map): five seas ring the island out to 10 km, then the world
 // splits four ways out to the edge at 20 km: Frostfang north, Storm Reach east, the Maw south, the Trench west.
 // Distance is how hard it is, direction is what kind of sea it is. North is straight up the screen.

@@ -342,3 +342,4 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
     mayor's conversation overwrites the quest.
   - `game.camLock = { vh, x, z }` holds the camera for stills.
 - **Model viewer:** `tools/viewer.html` with `tools/dev.js`.
+Each sea has its own air (zones.js AIR / zoneAir): a light grade, saturation, a haze floor and mist colour, eased in by Weather.apply and snapped on instant weather sets. Sunny Cove is neutral so the harbour is unchanged. Common look-alikes got own traits in fishmodel.js (mullet, sprat, pollack, tangs, trigger, butterfly, angelfish, turbot/brill/sole).
