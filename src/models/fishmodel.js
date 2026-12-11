@@ -828,10 +828,10 @@ function buildFinfish(K) {
   const { sp, rng: r, P, nm, b, t, big } = K;
   const kind = sp.shape;
   const is = K.is;
-  const cod = is(/cod|pollack|whiting|saithe|haddock|toothfish|pouting/);
+  const cod = is(/cod|pollack|pollock|whiting|saithe|haddock|toothfish|pouting/);
   const tuna = is(/tuna|bonito|albacore|amberjack|trevally|skipjack|bluefish|mackerel|wahoo|runner|pilot/);
   const robust = is(/grouper|bass|wrasse|snapper|sheephead|cabezon|rockfish|redfish|parrot|coelacanth|harbourmaster|lingcod|sculpin|stargazer|mawling|meagre/);
-  const longfin = is(/wolffish|blenny|goby|shanny|weever|greenling|mahi/);
+  const longfin = is(/wolffish|blenny|goby|shanny|weever|greenling|mahi|grayling/);
   const winged = is(/gurnard|sculpin|lionfish|stargazer|flying/);
   const sturgeon = is(/sturgeon/), salmon = is(/salmon|char|smelt|capelin|shad|herring|sprat|dace/);
   const beak = is(/gar|needle|saury/), pike = is(/pike|barracuda|viper|gar|needle|saury/);
@@ -917,7 +917,7 @@ function buildFinfish(K) {
     if (is(/idol/)) dorsal(0.36, 0.5, 0.42, FIN.sickle, { n: 2, sweep: 1.5, col: WHITE, col2: WHITE });
     if (is(/dory/)) for (let i = 0; i < 4; i++) { const u = 0.26 + i * 0.07, p = body.top(u); spike(b, p, add(p, [0, 0.2 - i * 0.02, -0.1]), 0.006, P.fin, 3); }
   } else if (longfin || rattail) {
-    dorsal(rattail ? 0.3 : 0.2, 0.97, dh * (is(/mahi/) ? 1.25 : 0.85), FIN.long, { n: 7, jag: 0.15, sweep: 0.25, shape: is(/mahi/) ? FIN.spiny : FIN.long });
+    dorsal(rattail ? 0.3 : 0.2, 0.97, dh * (is(/mahi/) ? 1.25 : is(/grayling/) ? 1.7 : 0.85), FIN.long, { n: 7, jag: 0.15, sweep: 0.25, shape: is(/mahi|grayling/) ? FIN.spiny : FIN.long });
     anal(0.45, 0.97, dh * 0.7, FIN.long, { n: 5, sweep: 0.25 });
   } else if (robust || is(/lionfish/)) {
     dorsal(0.25, 0.6, dh * (is(/lionfish/) ? 1.9 : 1), FIN.spiny, { n: 6, jag: is(/lionfish/) ? 0.75 : 0.4, sweep: 0.2 });
@@ -969,6 +969,9 @@ function buildFinfish(K) {
   if (cod || sturgeon || is(/mullet|gurnard|ling|goat/)) { const c = body.pt(0.07, 1, 1); for (const s of sturgeon || is(/mullet/) ? [1, -1] : [0]) tri(b, add(c, [s * 0.012, 0.004, 0.008]), add(c, [s * 0.012, 0.004, -0.008]), add(c, [s * 0.02, -0.05, -0.02]), P.belly); }
   if (is(/hump|sheephead|parrot|mahi/)) bump(b, body.top(0.14, -0.02), norm([0, 1, 0.5]), wm * 0.8, 0.04, wm * 0.5, P.A, P.back, 5);
   if (is(/remora/)) body.paint(b, 0.04, 0.24, 0, 0.16, 1, P.belly, 0.005), body.paint(b, 0.04, 0.24, 0, 0.16, -1, P.belly, 0.005);
+  // phase D species: a tripodfish stands on three long fin rays; the Bonecrown wears an old skull as a helmet
+  if (is(/tripod/)) { for (const s of [1, -1]) { const p = body.pt(0.36, 1, s); spike(b, p, add(p, [s * 0.04, -0.42, -0.04]), 0.008, P.fin, 4); } const q = body.pt(0.9, 1, 1); spike(b, q, add(q, [0, -0.36, -0.2]), 0.008, P.fin, 4); }
+  if (is(/bonecrown/)) { bump(b, body.top(0.12, -0.01), norm([0, 1, 0.35]), wm * 0.95, 0.06, wm * 0.6, 0xd8cfb8, 0xefe8d8, 6); for (const s of [1, -1]) { const p = body.top(0.1); spike(b, p, add(p, [s * 0.07, 0.1, -0.05]), 0.012, 0xefe8d8, 4); } }
   if (is(/blenny/)) for (const s of [1, -1]) spike(b, body.pt(0.1, 0.12, s), add(body.pt(0.1, 0.12, s), [s * 0.02, 0.05, 0]), 0.008, P.B, 3);
   if (is(/gilthead|wishfish/)) body.paint(b, 0.06, 0.09, 0, 0.3, 1, P.B, 0.005), body.paint(b, 0.06, 0.09, 0, 0.3, -1, P.B, 0.005);
 
@@ -1375,6 +1378,7 @@ function buildEel(K) {
   if (hag) for (const s of [1, -1]) for (const dy of [0.01, -0.012]) { const p = body.pt(0.005, 0.5, s); tri(b, p, add(p, [0, 0.008, -0.01]), add(p, [s * 0.03, dy, 0.035]), P.fin); }
   if (!hag) eyes(K, body, gulper ? 0.03 : 0.05, 0.3, rad * (gulper ? 0.5 : 0.46) * Math.min(head, 1.4), { side: 0.4 });
   if (!open && !lamprey) face(K, body, { mouthU: 0.06, gillU: 0.13, mouthA: 0.56, teeth: is(/wolf|ling/) ? 3 : 0 });
+  if (is(/narwhal/)) { const c = body.rings[0].c; spike(b, add(c, [0.01, 0, -0.01]), add(c, [0.02, 0.01, 0.55]), rad * 0.22, 0xefe8d8, 5, 0xd8d0c0); }   // one spiralled tusk
   if (codish) { const c = body.pt(0.03, 1, 1); tri(b, add(c, [0, 0.004, 0.006]), add(c, [0, 0.004, -0.006]), add(c, [0, -0.04, -0.015]), P.belly); }
   if (P.pat === 'spots') spots(K, body, { n: 14, u0: 0.14, u1: 0.95, a0: 0.05, a1: 0.6, size: rad * 0.5 });
   if (K.glow) { // lightning zigzag down the flank
