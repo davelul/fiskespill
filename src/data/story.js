@@ -607,7 +607,7 @@ export const QUESTS = [
     offer: [
       ['otis', 'Rods are for people with time. Nets are for people with a town to feed.'],
       ['otis', 'I had a loft full of nets before the Howl. What is left is one old hand trawl with more holes than net. I have patched it. Mostly.'],
-      ['otis', 'Take it out and bring me back thirty fish from the net. Sprats count. Crabs count. If it holds, I sell nets again, and the first one costs you half.'],
+      ['otis', 'Take it out and bring me back thirty fish from the net. Sprats count. Crabs count. If it holds, every boat Meg builds you will leave her slip with a proper net aboard.'],
     ],
     start: { net: 1 },
     steps: [
@@ -616,11 +616,11 @@ export const QUESTS = [
         type: 'talk', npc: 'otis', text: 'Tell Otis the net held',
         lines: [
           ['otis', 'Thirty fish and the net came back in one piece. Three pieces, but they were all attached.'],
-          ['otis', 'Right. The loft is open. Nets on the wall, and the first one is half price, as promised. I am a man of my word, and the word is "half".'],
+          ['otis', 'Right. The loft is open again. Every boat you get from Meg carries a net to match her size, and I will rig it myself. I am a man of my word.'],
         ],
       },
     ],
-    reward: { money: 120, flag: 'netHalf' }, got: 'Nets at the Tackle Shop, the next one half price',
+    reward: { money: 120 }, got: 'Every boat now carries her own net',
   },
   {
     id: 'q19', ch: 3, title: 'The Flamingo Problem', giver: 'wren',
@@ -746,11 +746,11 @@ export const QUESTS = [
         type: 'talk', npc: 'otis', text: 'Tell Otis the shark is landed',
         lines: [
           ['otis', 'Four hundred kilos of bad temper, and you still have both arms. That is the part that impresses me.'],
-          ['otis', 'Keep the crossbow. Consider it paid for in stories. The harpoons go back on the wall, and anyone with the coin can have a better one.'],
+          ['otis', 'Keep the crossbow. Consider it paid for in stories. And every boat Meg builds you from now on gets a harpoon on her bow to match her size.'],
         ],
       },
     ],
-    reward: { money: 500, flag: 'harpoons' }, got: 'Harpoons at the Tackle Shop',
+    reward: { money: 500 }, got: 'Every boat now carries her own harpoon',
   },
   {
     id: 'q25', ch: 4, side: true, title: 'The Otter\'s Larder', giver: 'wren',

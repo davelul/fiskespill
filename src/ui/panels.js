@@ -679,7 +679,10 @@ export class Panels {
 
   _tackle(body) {
     body.append(h('div', { class: 'note' }, '"If it swims, we sell something to catch it." Captain\'s gear carries over to every boat you own, and shows up right on deck.'));
-    for (const id of ['rod', 'line', 'lure', 'net', 'harpoon']) body.append(this._upgradeRow(id));
+    for (const id of ['rod', 'line', 'lure']) body.append(this._upgradeRow(id));
+    // nets and harpoons come with the boat now (phase E)
+    const gear = [G.s.up.net > 0 && UPGRADE_BY_ID.net.tiers[G.s.up.net].name, G.s.up.harpoon > 0 && UPGRADE_BY_ID.harpoon.tiers[G.s.up.harpoon].name].filter(Boolean);
+    body.append(h('div', { class: 'note', style: { opacity: 0.8, margin: '8px 4px' } }, `Nets and harpoons come with your boat, sized to her class.${gear.length ? ` Aboard now: ${gear.join(' and ')}.` : ''}`));
   }
 
   _shipyard(body) {

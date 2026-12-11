@@ -1,7 +1,7 @@
 // The quest log: runs the story in data/story.js. One quest at a time, each a
 // short list of steps; the people in town start and finish them.
 
-import { G, saveGame, CARGO, addCargo, fitEngine, sushiState, sushiChefCount } from './state.js';
+import { G, saveGame, CARGO, addCargo, fitEngine, fitBoatGear, sushiState, sushiChefCount } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, PORTS, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
 import { PLACES, BUOY_SPOTS, SURVEY_SPOTS, LANE_SPOTS } from '../world/landmarks.js';
@@ -311,6 +311,7 @@ export class Quests {
     if (r.crew) this._joinCrew(r.crew);
     for (const [id, n] of Object.entries(r.cargo ?? {})) addCargo(id, n);
     if (r.flag) s.flags[r.flag] = true;
+    if (q.id === 'q18' || q.id === 'q24') { fitBoatGear(s); g.onBoatChanged(); }
     if (q.got) got.push(`<b>${q.got}</b>`);
     for (const id of r.open ?? []) s.open[id] = true;
     if (r.stage != null) s.stage = Math.max(s.stage, r.stage);

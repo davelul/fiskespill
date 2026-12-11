@@ -97,6 +97,7 @@ export function loadGame() {
       G.s.boatUp[G.s.ship] = cur;
     }
     fitEngine();
+    fitBoatGear();
     return true;
   } catch (e) {
     console.warn('load failed', e);
@@ -469,8 +470,18 @@ export function buyShip(id) {
   G.s.ship = id;
   G.s.hp = 1;
   fitEngine();
+  fitBoatGear();
   G.dirty = true;
   return true;
+}
+// Phase E (plan): nets and harpoons come with the boat instead of being sold. Once Otis has his loft back
+// (quest 18) every boat carries the best net her class can take; once he hands out harpoons (quest 24) the
+// same for the harpoon on her bow. A lent harpoon better than the boat's own stays until the boat outgrows it.
+export function fitBoatGear(s = G.s) {
+  const tier = SHIP_BY_ID[s.ship]?.tier ?? 1;
+  const best = (id) => UPGRADE_BY_ID[id].tiers.reduce((b, t, i) => (i > 0 && (t.ship ?? 1) <= tier ? i : b), 0);
+  if (s.done?.q18) s.up.net = best('net');
+  if (s.done?.q24) s.up.harpoon = Math.max(best('harpoon'), s.up.harpoon ?? 0);
 }
 // Sync per-boat hull fittings (including dinghy oars vs skiff+ built-in engine).
 export function fitEngine(s = G.s) {
