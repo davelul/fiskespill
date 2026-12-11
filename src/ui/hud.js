@@ -54,7 +54,7 @@ export class Hud {
     const ui = root();
     this.el = h('div', { id: 'hud' });
     // the Saltwhistle light, seen from far off: a warm glow on the edge of the screen in its direction
-    this.lhEl = h('div', { id: 'lh-glow', class: 'hidden' }, h('i'), h('span', {}, 'Saltwhistle Light'));
+    this.lhEl = h('div', { id: 'lh-glow', class: 'hidden' }, h('i'));
     this.el.append(this.lhEl);
     ui.append(this.el);
     this.money = h('span', { id: 'money' }, '$0');
