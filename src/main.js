@@ -10,7 +10,6 @@ import { Weather } from './world/weather.js';
 import { World } from './world/world.js';
 import { PlayerShip } from './world/ship.js';
 import { Life } from './world/life.js';
-import { Salvage } from './world/salvage.js';
 import { Landmarks } from './world/landmarks.js';
 import { Observe } from './game/observe.js';
 import { Ports } from './world/ports.js';
@@ -60,7 +59,6 @@ class Game {
     loadGame(); // so the title screen shows your own boat at the quay
     this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
     this.life = new Life(this);
-    this.salvage = new Salvage(this);
     this.landmarks = new Landmarks(this);
     this.world.fixed = this.landmarks.props;
     this.observe = new Observe(this);
@@ -534,7 +532,6 @@ class Game {
         case 'KeyE': {
           if (this.coop.aboard != null) { if (!fightBusy) this.coop.leaveBoat(null); break; }
           if (this.coop.boardable && !fightBusy) { this.coop.board(); break; }
-          if (this.salvage.near && !fightBusy) { this.salvage.haul(); break; }
           if (this.landmarks.near && !fightBusy && !this.quests.busy) { this.landmarks.near.act(); break; }
           if (this.ports.near && !fightBusy && !this.quests.busy) { this.ports.tieUp(); break; }
           const land = this.town.landingNear(ship);
@@ -617,7 +614,6 @@ class Game {
     world.update(dt, at.x, at.z, s.day, s.time, weather.type);
     const info = world.info, zone = info.zone;
     weather.update(dt, zone, s.time);
-    world.drift.update(dt, at.x, at.z, weather.windDir, (x, z) => !world.openWater(x, z));
     const distHome = Math.hypot(at.x, at.z);
     const shelter = lerp(0.3, 1, smoothstep(70, 230, distHome));
     const ampT = this.mode === 'title' ? 0.14 : zoneBlend(info, 'wave') * weather.p.wave * shelter;
@@ -672,7 +668,6 @@ class Game {
       this.quests.update(dt);
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);
-      this.salvage.update(dt, this.time);
       this.landmarks.update(dt, this.time);
       this.ports.update(dt, this.time);
       this.iron.update(dt, this.time);
@@ -846,7 +841,6 @@ class Game {
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
     else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';
     else if (this.coop.boardable) p = `<kbd>E</kbd> Climb aboard ${this.coop.boardable.name.replace(/[<>&]/g, '')}'s boat`;
-    else if (this.salvage.near) p = `<kbd>E</kbd> ${this.salvage.prompt}`;
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
     else if (landing) p = `<kbd>E</kbd> ${landing.label}`;

@@ -1,5 +1,5 @@
 // Opens the game in headless Chromium with a new save and the milestone 2 helpers installed (T.after, T.meet,
-// T.sea, T.haulAll, T.home). Usage: const { page, close } = await require('./m2kit.js')(); see HANDOFF.md.
+// T.sea, T.home). Usage: const { page, close } = await require('./m2kit.js')(); see HANDOFF.md.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
@@ -25,18 +25,6 @@ module.exports = async function open(w = 1280, h = 760) {
     };
     T.meet = async (id) => { const n = game.town.npcs[id]; return T.e(n.x + 0.8, n.z + 0.8); };
     T.sea = (x, z) => { game.setSail(); game.ship.place(x, z, 0); T.tick(5); };
-    T.haulAll = (kind, max = 20) => { // sail up to salvage of `kind` and haul it in, until `max` are aboard or the quest stops wanting them
-      let got = 0;
-      for (let i = 0; i < 4000 && got < max; i++) {
-        const it = game.salvage.items.find((o) => o.kind === kind && !(o.tries > 4));
-        if (!it) { T.tick(10); continue; }
-        it.tries = (it.tries ?? 0) + 1;
-        const a = it.tries * 1.3; game.ship.place(it.x - Math.sin(a) * 2.5, it.z - Math.cos(a) * 2.5, a); game.ship.speed = 0; T.tick(2);
-        if (game.salvage.near) { game.pressed.push('KeyE'); T.tick(1); got++; T.tick(20); }
-        if (!game.quests.salvageWants()[kind] && kind !== 'crate') break;
-      }
-      return got;
-    };
     T.home = () => { game._dock(true); game._ashore(); T.tick(5); };
   });
   return { page, browser, server, close: async () => { await browser.close(); server.close(); } };

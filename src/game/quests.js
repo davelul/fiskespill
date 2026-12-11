@@ -320,6 +320,8 @@ export class Quests {
     if (st.where && st.where !== where) return;
     if (st.fish && c.sp?.id !== st.fish) return;
     G.s.quest.n++; this.rev++;
+    // a step may find something in every `every`th fish (Pip's bottles, swallowed whole)
+    if (st.every && G.s.quest.n % st.every === 0) this.g.hud.toast(`${ico(st.icon ?? 'star')} ${st.got}: <b>${G.s.quest.n / st.every} of ${Math.floor(st.n / st.every)}</b>`, 4);
     if (G.s.quest.n >= st.n) this._advance();
   }
   _onNet({ caught }) {
@@ -498,7 +500,7 @@ export class Quests {
       else saveGame();
     } finally { this.busy = false; }
   }
-  // An animal sketched into the journal. `place` is the landmark it was seen at, if any.
+  // An animal noted in the journal. `place` is the landmark it was seen at, if any.
   observed(animal, place) {
     const st = this.step;
     if (this.follower) return;
@@ -523,8 +525,8 @@ export class Quests {
     this.g.hud.toast(`${ico('book')} Seals counted at ${PLACES[place].name}: <b>${n} of ${st.places.length}</b>`, 3.5);
     if (n >= st.places.length) this._advance();
   }
-  // May the player sketch animals? (Pip hands over the sketchbook with The Seal Count.)
-  get sketching() { return !!G.s.done.q13 || G.s.quest?.id === 'q13' || this.finished; }
+  // The animal journal is always open now (no more sketchbook from Pip).
+  get sketching() { return true; }
 
   // ---- salvage at sea ------------------------------------------------------------
   // What the current step wants hauled out of the sea: { log: 3 } means three more logs.

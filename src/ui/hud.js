@@ -712,14 +712,6 @@ export class Hud {
       c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5; c.lineCap = 'round';
       for (const pk of g.sea.packets) { const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
     }
-    // salvage adrift: small driftwood dots, gold for what the story wants (pinned to the rim when it is far)
-    if (!ashore && g.salvage) for (const it of g.salvage.dots()) {
-      let [x, y] = P(it.x, it.z);
-      const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
-      if (dd > C - 8) { if (!it.gold) continue; x = C + (ddx / dd) * (C - 8); y = C + (ddy / dd) * (C - 8); }
-      if (it.gold) disc(c, x, y, 4.5 + pulse * 2.5, `rgba(255,207,92,${0.35 * (1 - pulse)})`);
-      disc(c, x, y, it.gold ? 4.2 : 3.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, it.gold ? 3 : 2.2, it.gold ? '#ffcf5c' : '#c9a070');
-    }
     // the harbour: a gold marker, or a pointer on the rim when it is off the map
     const hd = Math.hypot(ship.x, ship.z);
     const pointer = (x, y, ang, size, fill) => {

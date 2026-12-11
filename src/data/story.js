@@ -9,12 +9,11 @@
 //   fetch    pick up everything in `items` (ids from PICKUPS)
 //   reach    get `dist` metres from the harbour in your boat
 //   kinds    sell `n` different species at the market
-//   salvage  haul `n` drifting `item`s ('log', 'bottle') aboard at sea (world/salvage.js)
 //   pay      bring `money` coins to `npc` (lines when you have it, `short` when you do not)
 //   lamps    light the quay lamps along the basin (harbor.lamps with quest: true)
 //   spot     do the thing at `place` (world/landmarks.js PLACES) with E; `npc` is who you meet there
 //   buoys    lay the marker buoys round the Teeth
-//   observe  sketch `animal` at each of `places`, or each of `animals` anywhere
+//   observe  find `animal` at each of `places`, or each of `animals` anywhere (sail close; follow the moving ones)
 //   survey   sail over each of `points` (SURVEY_SPOTS)
 //   cargo    bring `n` loads of `item` (CARGO in state.js) to `npc`; you can hand them over a few at a time
 //   netn     land `n` fish with the net (each one counts, however small)
@@ -27,11 +26,12 @@
 //            sets flags.slain or flags.sleeps
 // A `pay` step may `give` cargo; a `deliver` step may want `minRarity` and put them on the `trophy` wall;
 // an `observe` step with `animal` and `n` wants that many separate sightings of it.
-// A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon).
+// A `catch` step may name the `fish` it wants (a harpoon fish is hunted with the harpoon), and may find `got` in
+// every `every`th fish (a toast counts them).
 // A `survey` step may say what you `found` at each mark, and `spawn` a creature when the last is done.
 // A `cargo` step may set a `flag` once the whole load is in (the frost steel plate on your bow). A `lifeboats`
 // boat may be a named boat with her own `ship`, `col` and `skipper` (PLACES.ptarmigan).
-// An `observe` step may say `for` whom the sketches are (Dr. Wren if it does not).
+// An `observe` step may say `for` whom the sightings are (Dr. Wren if it does not).
 // A `wrecks` step may give its own `label`, `got` and `icon` (bone samples, quest 47). A `talk` step may pick its
 // lines by flag with `linesBy` ({ flag: lines }; `lines` if none is set).
 // Lines are [who, text]; 'you' is the player. A step's `card` is a fade-to-black
@@ -115,7 +115,7 @@ export const NPCS = {
     name: 'Dr. Edith Wren', short: 'Dr. Wren', where: 'at Coral Quay', port: 'coral', moves: 'q19', townWhere: 'on the long pier', at: [39.6, 33.2], face: 3.6,
     outfit: { coat: 0x6f8f5a, pants: 0xd9c79a, skin: 0xf0c8a0, hat: 'bucket', hatCol: 0x7a6a40, hair: 0xd8d8d8, boots: 0x4a3a2a },
     chat: [
-      ['Everything out here is a little further from home than it ought to be. Fish, birds, turtles. Me.', 'If you see something you cannot name, draw it. Then bring it to me and I will pretend I can name it.'],
+      ['Everything out here is a little further from home than it ought to be. Fish, birds, turtles. Me.', 'If you see something you cannot name, write it down. Then bring it to me and I will pretend I can name it.'],
       ['The turtles are back in the Gardens. A small thing. I wrote it down twice.', 'I have a desk, a lamp and a view of the sea. Science has been done with less.'],
     ],
   },
@@ -373,11 +373,11 @@ export const QUESTS = [
     offer: [
       ['meg', 'You lit the quay. Good. Now I can see how little I have got.'],
       ['meg', 'That hull on my slip has been ribs and wishes since the Howl. The storm took every stick of seasoned timber in town.'],
-      ['meg', 'But it did not take it far. Half the old timber yard is floating about out past the pier head. Big logs, sound as a bell once they dry.'],
-      ['meg', 'Bring your boat up slow alongside one and press E to haul it in. Six will do for the planking.'],
+      ['meg', 'But it did not take it far. Half the old timber yard washed up on North Bar, straight out from the lighthouse. Big logs, sound as a bell once they dry.'],
+      ['meg', 'Bring your boat up slow alongside the bar and load what you can. That will do for the planking.'],
     ],
     steps: [
-      { type: 'salvage', item: 'log', n: 6, got: 'Log for Meg', text: 'Haul 6 drifting logs out of the sea past the harbour' },
+      { type: 'spot', place: 'northBar', label: 'Load the logs', flag: 'logsNorth', text: 'Load the old timber yard logs on North Bar', then: { card: 'You run the bow onto the sand and roll the logs aboard one by one. The boat sits low all the way home.' } },
       {
         type: 'talk', npc: 'meg', text: 'Bring the logs to Meg at the shipyard',
         lines: [
@@ -396,12 +396,12 @@ export const QUESTS = [
   {
     id: 'q9', ch: 2, title: 'Puffin\'s Wings', giver: 'meg',
     offer: [
-      ['meg', 'Four more logs for the topsides and the thwarts. And then the bit nobody likes: fittings.'],
+      ['meg', 'More logs for the topsides and the thwarts. The rest of the yard went east, onto Gannet Bar. And then the bit nobody likes: fittings.'],
       ['meg', 'Bronze for the rudder, a proper tiller, rope, paint. Three hundred coins, and not a copper of it goes in my pocket.'],
       ['meg', 'Do that, and she is yours. A Puffin Skiff, built right here in Saltwhistle. First new boat off this slip in a year.'],
     ],
     steps: [
-      { type: 'salvage', item: 'log', n: 4, got: 'Log for Meg', text: 'Haul 4 more drifting logs out of the sea' },
+      { type: 'spot', place: 'gannetBar', label: 'Load the logs', flag: 'logsGannet', text: 'Load the last logs on Gannet Bar, far out east', then: { card: 'Gannets scold you from every side while you lash the last of the old yard across the thwarts.' } },
       {
         type: 'pay', npc: 'meg', money: 300, text: 'Bring Meg 300 coins for the fittings',
         short: [['meg', 'The timber is here. The bronze is not. Three hundred coins, and the chandler in the next bay will not take fish.']],
@@ -447,10 +447,10 @@ export const QUESTS = [
     offer: [
       ['pip', 'You have a REAL boat now. Everybody says so.'],
       ['pip', 'Look. I found this on the beach. A bottle with a letter in it. It says "PART ONE" and then a drawing of half an island.'],
-      ['pip', 'There must be more parts. Bottles float, so they are in the sea. You are in the sea a lot. Will you find them? Please? Three, I think. Maybe three.'],
+      ['pip', 'There must be more parts. Grandad says fish swallow anything shiny, even bottles. You catch fish a lot. Will you find them? Please? Three, I think. Maybe three.'],
     ],
     steps: [
-      { type: 'salvage', item: 'bottle', n: 3, got: 'Bottle with a letter', text: 'Fish 3 bottles with letters out of the sea (they drift further out)' },
+      { type: 'catch', where: 'boat', n: 15, every: 5, got: 'A bottle in a fish', icon: 'star', text: 'Catch 15 fish from the boat: Pip thinks some of them swallowed bottles' },
       {
         type: 'talk', npc: 'pip', text: 'Bring the bottles to Pip on the green',
         lines: [
@@ -500,15 +500,15 @@ export const QUESTS = [
     offer: [
       ['pip', 'I am doing a project. It is about seals. I need to count them, but I am not allowed in boats past the pier.'],
       ['pip', 'There are two sandbars where they lie in the sun: North Bar, straight out from the lighthouse, and Gannet Bar, far out east.'],
-      ['pip', 'Here, have my sketchbook. Stop the boat near the seals and draw them, then I can count them from the drawings. Draw anything else you see too!'],
+      ['pip', 'Here, have my animal journal. Sail close to the seals and write down what you see, then I can count them. Write down anything else you meet too!'],
     ],
     steps: [
-      { type: 'observe', animal: 'seal', places: ['northBar', 'gannetBar'], text: 'Lie still near the seals on North Bar and Gannet Bar and sketch them' },
+      { type: 'observe', animal: 'seal', places: ['northBar', 'gannetBar'], text: 'Find the seals on North Bar and Gannet Bar (sail close to each bar)' },
       {
-        type: 'talk', npc: 'pip', text: 'Show Pip your seal sketches',
+        type: 'talk', npc: 'pip', text: 'Tell Pip about the seals',
         lines: [
           ['pip', 'One, two, three... that one is the same seal, it has the funny whiskers. So that is... lots. Lots of seals.'],
-          ['pip', 'My project is finished. You can keep the sketchbook. It can be your animal journal. There are empty pages for whales and things.'],
+          ['pip', 'My project is finished. You can keep the journal. There are empty pages for whales and things.'],
         ],
       },
     ],
@@ -623,17 +623,17 @@ export const QUESTS = [
   {
     id: 'q19', ch: 3, title: 'The Flamingo Problem', giver: 'wren',
     offer: [
-      ['wren', 'You there, with the boat. Do you have a pencil? Of course you do, you have a sketchbook. Splendid.'],
+      ['wren', 'You there, with the boat. Do you keep a journal? Of course you do, I can see it in your pocket. Splendid.'],
       ['wren', 'Dr. Edith Wren, naturalist. I came out to study the reef, and the Howl left me stranded with a man who talks to lemons.'],
       ['wren', 'My problem is flamingos. They should not be here. Neither should half the things I have seen this year. Everything is moving outward, as if something pushed it.'],
-      ['wren', 'Sketch me a flamingo, a green turtle and a dolphin, out here in the warm water. Then I can start to work out what is doing the pushing.'],
+      ['wren', 'Find me a flamingo, a green turtle and a dolphin, out here in the warm water. Then I can start to work out what is doing the pushing.'],
     ],
     steps: [
-      { type: 'observe', animals: ['flamingo', 'turtle', 'dolphin'], text: 'Sketch a flamingo, a turtle and a dolphin (lie still near them; dolphins on the move)' },
+      { type: 'observe', animals: ['flamingo', 'turtle', 'dolphin'], text: 'Find a flamingo, a turtle and a dolphin (sail close; keep up with the dolphins)' },
       {
-        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches at Coral Quay',
+        type: 'talk', npc: 'wren', text: 'Tell Dr. Wren what you found, at Coral Quay',
         lines: [
-          ['wren', 'Oh, these are good. You draw a turtle with real feeling.'],
+          ['wren', 'Oh, this is good. You describe a turtle with real feeling.'],
           ['wren', 'The turtles are feeding three days further out than my notes say they should. And the dolphins only ride boats that are heading home. They are nervous.'],
           ['wren', 'I need a proper desk and a proper library, and Marlow wants his spare room back. I am moving to Saltwhistle. Your mayor will not mind. Mayors never mind a doctor.'],
         ],
@@ -755,13 +755,13 @@ export const QUESTS = [
     offer: [
       ['wren', 'Otters! In the Kelp Deeps, floating on their backs, holding a stone they are very proud of. I have that on good authority. Mine.'],
       ['wren', 'Where there are otters there are urchins, where there are urchins there is kelp, and where there is kelp there are fish. It is a larder. I want to know if it is still stocked.'],
-      ['wren', 'Sketch me an otter and a humpback whale out there. Then find the three great kelp forests, and I will put them on your chart for good.'],
+      ['wren', 'Find me an otter and a humpback whale out there. Then find the three great kelp forests, and I will put them on your chart for good.'],
     ],
     steps: [
-      { type: 'observe', animals: ['otter', 'whale'], text: 'Sketch a sea otter and a humpback whale in the Kelp Deeps (lie still near them)' },
+      { type: 'observe', animals: ['otter', 'whale'], text: 'Find a sea otter and a humpback whale in the Kelp Deeps (sail close to them)' },
       { type: 'survey', points: ['kelpWest', 'kelpNorth', 'kelpEast'], found: 'Kelp forest found', text: 'Find the 3 great kelp forests in the Kelp Deeps (sail over each)' },
       {
-        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches and soundings',
+        type: 'talk', npc: 'wren', text: 'Tell Dr. Wren about the otter, the whale and the forests',
         lines: [
           ['wren', 'Otters, whales, three forests and every one of them full of fish. The larder is stocked. Somebody simply moved the furniture.'],
           ['wren', 'I have inked the forests on your chart. Fish there and you will not go home light.'],
@@ -966,13 +966,13 @@ export const QUESTS = [
     id: 'q34', ch: 5, title: 'The Big Shadow', giver: 'wren',
     offer: [
       ['wren', 'Sailors coming in from the open blue all say the same thing. A shadow under the boat, longer than the boat, that never comes up.'],
-      ['wren', 'I need two sketches of it, from two different sightings. Not one shadow drawn twice: two times it passed.'],
-      ['wren', 'Go out past the kelp into the open blue, in fair weather. When the water goes dark under you, keep alongside it and draw.'],
+      ['wren', 'I need two sightings of it, and you must keep up with it each time. Not one shadow seen twice: two times it passed.'],
+      ['wren', 'Go out past the kelp into the open blue, in fair weather. When the water goes dark under you, keep alongside it.'],
     ],
     steps: [
-      { type: 'observe', animal: 'shadow', n: 2, text: 'Sketch the big shadow twice in the open blue (keep alongside it)' },
+      { type: 'observe', animal: 'shadow', n: 2, text: 'Follow the big shadow twice in the open blue (keep alongside it)' },
       {
-        type: 'talk', npc: 'wren', text: 'Show Dr. Wren your sketches of the shadow',
+        type: 'talk', npc: 'wren', text: 'Tell Dr. Wren about the shadow',
         lines: [
           ['wren', 'Two sightings. The same shape, the same length, a long way apart.'],
           ['wren', 'It is not a whale. It is not anything in my books. And each time, it was heading for land.'],
@@ -1132,7 +1132,7 @@ export const QUESTS = [
     offer: [
       ['pip', 'Is it true there are penguins up in the ice? Real ones? With the little coats?'],
       ['pip', 'I wrote to them. Well. I wrote to the doctor who lives with them, and asked him to read it to them.'],
-      ['pip', 'Can you take my letter? And draw me a penguin, a polar bear and one of the white seals. Mum says I cannot go myself until I am nine.'],
+      ['pip', 'Can you take my letter? And find me a penguin, a polar bear and one of the white seals, and tell me all about them. Mum says I cannot go myself until I am nine.'],
     ],
     start: { cargo: { letter: 1 } },
     steps: [
@@ -1145,9 +1145,9 @@ export const QUESTS = [
           ['silas', 'My assistant Juniper has been begging to go south and look at trees. She can write back for me. My handwriting frightens children.'],
         ],
       },
-      { type: 'observe', animals: ['penguin', 'polarbear', 'harpseal'], for: 'Pip', text: 'Sketch a penguin, a polar bear and a harp seal on the ice floes (lie still near them)' },
+      { type: 'observe', animals: ['penguin', 'polarbear', 'harpseal'], for: 'Pip', text: 'Find a penguin, a polar bear and a harp seal on the ice floes (sail close to them)' },
       {
-        type: 'talk', npc: 'pip', text: 'Show Pip your sketches',
+        type: 'talk', npc: 'pip', text: 'Tell Pip about the ice animals',
         lines: [
           ['pip', 'A penguin! And a bear! And a seal that is all white, like a pillow!'],
           ['pip', 'They are going on the wall by my bed. Mum will say no. I will do it anyway.'],

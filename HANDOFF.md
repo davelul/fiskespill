@@ -28,8 +28,8 @@ away. The story ends with a choice: kill it or let it sleep.
 - **The water look** was redone on 9 December 2026 at the owner's request (`uStyle` 5 in
   `src/render/water.js`, "mellomting": crisp bands on brighter fields, slow glints and whitecaps that never
   flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style. The owner chose it
-  from trials; ask before changing it. Small weed and sticks drift on open water (`src/world/drift.js`) so
-  speed reads at sea; keep them sparse.
+  from trials; ask before changing it. The drifting weed and sticks were removed on 11 December 2026 (the
+  owner found the sea cluttered); the wake, foam and passing waves show speed now.
 - **The sea must never race, snow or "load in" (owner's rule, 9 Dec 2026).** He has caught this three times:
   snow on lamp reflections while zooming, waves racing for 15 s after Continue, whitecaps racing when the
   wind turns. Every change to the sea (shader or `Sea` in `src/render/water.js`, wake map, foam) must keep to:
@@ -61,6 +61,14 @@ away. The story ends with a choice: kill it or let it sleep.
   first and say honestly if it was your mistake.
 - **Git.** No pull requests unless asked. Commit messages end with the attribution lines the session gives
   you.
+
+## 2b. The plan from 11 December 2026
+
+The owner and Claude agreed a big plan for a bigger world (20 times the area, seas by distance and direction,
+one mechanic per boat, navigation from lighthouse to sonar, real fish models, an in-world fishing game, waves
+with real physics, unloading at the quay). It lives in the Claude Doc "Saltwhistle: plan for større verden"
+(https://claude.ai/artifact/E8UyUZcmLSRXZNi7FLpAX4); read it before building. Co-op is shelved for now: the
+game is mainly single-player, and new work is not tested in co-op.
 
 ## 3. Deploying
 
@@ -119,16 +127,16 @@ glow, buckets). Ask how they feel before building on them.
 **Milestone 2, "A Boat Worth the Name" (quests 8–14), is built** (December 2026) and waits for the owner's
 play-test:
 
-- **Salvage** (`src/world/salvage.js`): logs, crates, barrels, life rings and (for Pip) bottles drift on open
-  water 125–460 m out. Slow alongside and press E. Quest items carry a gold marker and show gold on the
-  minimap; the rest pay a few coins. Life.js's decorative flotsam is down to weed and lost floats.
+- **Salvage** was removed on 11 December 2026 (too much in the sea). Quests 8 and 9 load logs on North Bar
+  and Gannet Bar (`spot` steps); quest 11 finds Pip's bottles in every fifth fish (`catch` with `every`).
 - **Fixed places at sea** (`src/world/landmarks.js`): Bottle Isle (Pip's chest), North Bar and Gannet Bar
   (seals), the Teeth (Amos's four buoys, which stay and light up at night). The world folds them into its
   prop lists (`world.fixed`) and keeps random props away from them.
 - **The hull on the slip** is its own mesh (`harbor.setHull(p)`, `G.s.hull`): bare ribs, planked after
   quest 8, gone after the launch in quest 9 (then the next hull's ribs).
-- **Sketching** (`src/game/observe.js`, `src/data/animals.js`): lie still near an animal for 3.5 s.
-  Unlocks with quest 13. Animals and relics are two more tabs in the journal (J).
+- **Animal journal** (`src/game/observe.js`, `src/data/animals.js`): sail close to an animal and it is noted;
+  dolphins and the big shadow must be followed for 3 s. Sketching was removed on 11 December 2026 (the owner
+  found it dull). Animals and relics are two more tabs in the journal (J).
 - **Relics** (`src/data/relics.js`): one slot for now; the Lucky Bobber gives 8% faster bites.
 - **Gates while the story runs**: ships above the skiff (shipyard), crew hiring (after quest 10), ship
   lights (after quest 12). Once the written story ends, everything opens as before.

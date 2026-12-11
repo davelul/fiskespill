@@ -113,6 +113,9 @@ function flyingFishParts() {
   const g = new THREE.Group(); g.add(body, wl, wr); g.visible = false;
   return { g, wl, wr };
 }
+// Seas where the glowing jellyfish come up at night: the warm reef and the deep dark (Petter, Dec 2026).
+const JELLY_ZONES = new Set([3, 8]);
+
 function jellyGroup(col) {
   const b = new Builder();
   b.layer('glow');
@@ -287,7 +290,6 @@ export class Life {
     // --- a bait ball, things adrift, something very large underneath ---
     this.school = { im: new THREE.InstancedMesh(shoalGeo(), UNDER, 18), fish: Array.from({ length: 18 }, (_, i) => ({ r: 0.5 + (i % 6) * 0.3 + rand(0.2), a: rand(TAU), w: rand(0.8, 1.2), ph: rand(10), s: rand(0.8, 1.3) })), on: false, cd: rand(4, 10), x: 0, z: 0, h: 0, k: 0, scat: 0, n: 12, jump: 5, dir: 1, ph: rand(10) };
     this.school.im.frustumCulled = false; this.school.im.visible = false; this.school.im.renderOrder = 3; this.scene.add(this.school.im);
-    this.flot = Array.from({ length: 2 }, (_, i) => ({ m: null, cd: rand(2, 10) + i * 3, x: 0, z: 0, h: 0, ph: rand(10), kind: 0 }));
     const lm = leviathan(16);
     this.levi = { m: lm, darkMat: lm.material, glowMat: UNDER_GLOW.clone(), n: 16, on: false, cd: rand(30, 70), s: 0, x: 0, z: 0, h: 0, len: 24, glow: false }; this.scene.add(this.levi.m);
     this.glowT = 0;
@@ -317,7 +319,6 @@ export class Life {
     this._jellies(dt, t, c);
     this._traffic(dt, t, c);
     this._school(dt, t, c);
-    this._flotsam(dt, t, c);
     this._leviathan(dt, t, c);
     this._seaGlow(dt, t, c);
     this._harbourUpdate(dt, t, c);
@@ -618,9 +619,9 @@ export class Life {
     }
   }
 
-  // --- jellyfish drifting at the surface, lit from inside ----------------------------
+  // --- jellyfish drifting at the surface, lit from inside (only in some seas) ----------
   _jellies(dt, t, c) {
-    const ship = c.ship, on = c.sea && c.home > 110 && (c.night > 0.5 || c.zone.glow) && !c.storm;
+    const ship = c.ship, on = c.sea && c.home > 110 && JELLY_ZONES.has(c.zone.id) && (c.night > 0.5 || c.zone.glow) && !c.storm;
     const dx = Math.sin(c.windDir) * 0.12, dz = Math.cos(c.windDir) * 0.12;
     for (const j of this.jellies) {
       const d = Math.hypot(j.x - ship.x, j.z - ship.z);
@@ -777,34 +778,6 @@ export class Life {
   }
 
   // --- barrels, crates, a life ring, a bottle with a letter: whatever the last gale left behind ---------
-  _flotsam(dt, t, c) {
-    const ship = c.ship, on = c.sea && c.zone.id >= 2 && c.zone.id <= 6 && c.home > 150;
-    const dx = Math.sin(c.windDir) * 0.15, dz = Math.cos(c.windDir) * 0.15;
-    for (const f of this.flot) {
-      const d = Math.hypot(f.x - ship.x, f.z - ship.z);
-      if (f.m && (d > 52 || !c.sea)) { this.scene.remove(f.m); disposeObject(f.m); f.m = null; }
-      if (!f.m) {
-        f.cd -= dt;
-        if (!on || f.cd > 0) continue;
-        f.cd = rand(5, 16);
-        const a = ship.heading + rand(-1.2, 1.2), r = rand(30, 40);
-        const x = ship.x + Math.sin(a) * r, z = ship.z + Math.cos(a) * r;
-        if (this.g.world.collide(x, z, 2.5)) continue;
-        // barrels, crates, logs, rings and bottles are salvage now (world/salvage.js): only weed and lost floats drift by here
-        f.kind = this.flot.some((o) => o !== f && o.m && o.kind === 4) ? 5 : 4;
-        f.m = flotsamMesh(f.kind); f.x = x; f.z = z; f.h = rand(TAU);
-        this.scene.add(f.m);
-      }
-      f.x += dx * dt; f.z += dz * dt;
-      // the hull shoulders it aside
-      const rx = f.x - ship.x, rz = f.z - ship.z, along = rx * c.fx + rz * c.fz, lat = rx * c.fz - rz * c.fx, lim = ship.B / 2 + 0.7;
-      if (Math.abs(along) < ship.L / 2 + 0.7 && Math.abs(lat) < lim) { const sg = lat >= 0 ? 1 : -1, push = Math.min(lim - Math.abs(lat), dt * 4 + 0.02); f.x += c.fz * sg * push; f.z -= c.fx * sg * push; f.h += sg * dt * 1.5; }
-      const s = this.sea.sample(f.x, f.z, _smp);
-      f.m.position.set(f.x, s.h + f.m.userData.dy, f.z);
-      f.m.rotation.set(s.sz * 0.7 + Math.sin(t * 1.1 + f.ph) * 0.07, f.h + t * 0.04, -s.sx * 0.7 + Math.sin(t * 0.8 + f.ph) * 0.07, 'YXZ');
-    }
-  }
-
   // --- far out, now and then, something far too large slides by underneath ------------------------------
   _leviathan(dt, t, c) {
     const V = this.levi, ship = c.ship, z = c.zone.id;

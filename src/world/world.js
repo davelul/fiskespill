@@ -9,7 +9,6 @@ import { G, speciesIn, hourMatches, weatherMatches, mythicStatus } from '../game
 import { bus } from '../game/bus.js';
 import { makeRng, hash2, rand, pick, weightedPick, TAU, angDiff, clamp, lerp } from '../util.js';
 import { disposeObject } from '../render/builder.js';
-import { Drift } from './drift.js';
 
 const CHUNK = 120;
 const RANGE = 2; // chunks each side
@@ -45,7 +44,6 @@ export class World {
     this.day = 0;
     this.tick = 0;
     this.info = zoneInfo(0, 0);
-    this.drift = new Drift(scene, sea);
   }
 
   _gen(cx, cz, day) {
@@ -502,7 +500,6 @@ export class World {
   }
 
   clear() {
-    this.drift.clear();
     for (const ch of this.chunks.values()) for (const p of ch.props) disposeObject(p.group);
     this.chunks.clear();
     for (const s of this.shadows) s.mesh.removeFromParent();

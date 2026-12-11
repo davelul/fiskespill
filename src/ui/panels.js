@@ -933,7 +933,7 @@ export class Panels {
     el.append(body, detail);
   }
 
-  // The animal journal (Pip's sketchbook) and the relics, as two more tabs after the fishing zones.
+  // The animal journal and the relics, as two more tabs after the fishing zones.
   _extraTabs() {
     const s = G.s, out = [], tab = (id, label, sub) => h('div', { class: 'tab click' + (this.jzone === id ? ' on' : ''), onclick: () => { this.jzone = id; audio.play('click'); this._renderJournal(); } }, [label, h('small', {}, sub)]);
     if (this.g.quests.sketching || Object.keys(s.animals).length) out.push(tab('animals', 'Animals', `${Object.keys(s.animals).length}/${ANIMALS.length}`));
@@ -945,11 +945,11 @@ export class Panels {
     const detail = h('div', { id: 'jdetail' });
     const cell = (ic, name, sub, on, hover) => { const c = h('div', { class: 'jcell click' + (on ? '' : ' unk') }, h('div', { style: { opacity: on ? 1 : 0.35, padding: '8px 0 2px' } }, (() => { const e = icon(ic); e.style.width = e.style.height = '34px'; return e; })()), h('div', { class: 'nm' }, name), h('div', { class: 'sub' }, sub)); c.addEventListener('mouseenter', () => { detail.innerHTML = ''; detail.append(...hover()); }); return c; };
     if (this.jzone === 'animals') {
-      detail.append(h('span', { style: { color: 'var(--dim)' } }, 'Lie still near an animal at sea and you sketch it in here. Hover a page for details.'));
+      detail.append(h('span', { style: { color: 'var(--dim)' } }, 'Sail close to an animal at sea and it goes in here. Keep up with the ones on the move. Hover a page for details.'));
       for (const a of ANIMALS) {
         const e = s.animals[a.id];
-        grid.append(cell('book', e ? a.name : '???', e ? `sketched ×${e.n}` : a.where, !!e, () => e
-          ? [h('div', {}, h('b', {}, a.name), ` · first sketched on day ${e.day}`), h('div', { style: { color: 'var(--dim)' } }, a.note), h('div', {}, a.where)]
+        grid.append(cell('book', e ? a.name : '???', e ? `seen ×${e.n}` : a.where, !!e, () => e
+          ? [h('div', {}, h('b', {}, a.name), ` · first seen on day ${e.day}`), h('div', { style: { color: 'var(--dim)' } }, a.note), h('div', {}, a.where)]
           : [h('div', {}, h('b', {}, '???')), h('div', { style: { color: 'var(--dim)' } }, 'An empty page. Pip has written a hint at the top: ' + a.where + '.')]));
       }
     } else {
