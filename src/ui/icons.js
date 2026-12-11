@@ -53,6 +53,8 @@ const P = {
   book: '<path d="M4 5.5c2.5-1 5.5-1 8 .5 2.5-1.5 5.5-1.5 8-.5v13c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5z"/><path d="M12 6v13"/>',
   scroll: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9 12h7M9 16h5"/>',
   map: '<path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5-5.5 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  spade: '<path d="M12 2.5v9"/><path d="M9.5 2.5h5"/><path d="M8 11.5h8v4.5a4 4 0 0 1-8 0z"/>',
+  treasure: '<path d="M5 5l14 14M19 5 5 19" stroke-width="2.6"/>',
   weight: '<circle cx="12" cy="5.5" r="2.5"/><path d="M8 8h8l3 12.5H5z"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.8-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8z"/>',
   // signs

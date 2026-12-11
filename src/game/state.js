@@ -56,6 +56,8 @@ export function newState() {
     chart: '',       // the world map: which 100 m squares of sea you have seen (ui/worldmap.js)
     trophies: [],    // rare fish mounted on the wall of the Rusty Anchor (quest 31), by species id
     rescue: null,    // a boat calling for a tow (world/rescue.js): { x, z, h, zone, seed, until, to }
+    tmaps: [],       // treasure maps you carry (world/isles.js): { i: island, a, r: where on it, sea, from }
+    isle: { searched: {}, met: {}, bought: {} },   // the islands: ruins searched, folk met, what the traders sold today
     sushi: { tier: 0, mission: 0, vault: 0, stock: 0, quality: 1, chefs: {}, earned: 0, mealDay: 0, delivered: 0 },
   };
 }

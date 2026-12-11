@@ -448,7 +448,7 @@ export class Town {
       const hit = this._nearestLandingOnGrid(ship, gr.ok, gr.x0, gr.z0, gr.nx, gr.nz, gr.cell, bestDist);
       if (hit) {
         bestDist = hit.dist;
-        const pname = p.place && PLACES[p.place] ? PLACES[p.place].name : null;
+        const pname = p.name ?? (p.place && PLACES[p.place] ? PLACES[p.place].name : null);
         best = { site: p, x: hit.x, z: hit.z, face: Math.atan2(hit.x - ship.x, hit.z - ship.z), label: pname ? `Go ashore at ${pname}` : 'Go ashore' };
       }
     };
@@ -513,7 +513,7 @@ export class Town {
   // The dialogue box tells us who is talking, so they can turn to you.
   speaking(id) {
     this.speaker = id;
-    if (id && (this.npcs[id]?.here || this._port()?.people[id]?.ch.group.visible)) this.talkTo = id;
+    if (id && (this.npcs[id]?.here || this._port()?.people[id]?.ch.group.visible || this.g.isles?.person(id))) this.talkTo = id;
     else if (!this.g.dialogue.open) this.talkTo = null;
   }
 
@@ -613,7 +613,7 @@ export class Town {
       }
     }
     if (g.dialogue.open && this.talkTo) {
-      const n = this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo];
+      const n = this.g.isles?.person(this.talkTo) ?? (this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo]);
       if (n) pl.face += angDiff(pl.face, Math.atan2(n.x - pl.x, n.z - pl.z)) * Math.min(1, dt * 8);
     }
     pl.y = damp(pl.y, this.gyNow(pl.x, pl.z), 16, dt);
@@ -646,6 +646,8 @@ export class Town {
             pickBest({ ...sp, r: 22, pri: -1 }, Math.hypot(sp.x - pl.x, sp.z - pl.z));
           }
         }
+        // treasure, folk, ruins and the old light on the islands of the wide sea (world/isles.js)
+        for (const sp of g.isles?.footSpots(this.site) ?? []) pickBest(sp, Math.hypot(sp.x - pl.x, sp.z - pl.z));
         // the people on a port's quay, and its trade counter, while ashore there
         const port = this._port();
         if (port) {
@@ -673,7 +675,7 @@ export class Town {
     const pl = this.pl;
     out.x = pl.x; out.y = pl.y; out.z = pl.z; out.vh = 23;
     if (this.g.dialogue.open && this.talkTo) {
-      const n = this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo];
+      const n = this.g.isles?.person(this.talkTo) ?? (this._port() ? this._port().people[this.talkTo] : this.npcs[this.talkTo]);
       if (n) { out.x = (pl.x + n.x) / 2; out.z = (pl.z + n.z) / 2; out.vh = 15; }
     }
     return out;

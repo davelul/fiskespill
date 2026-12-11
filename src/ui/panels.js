@@ -238,7 +238,7 @@ export class Panels {
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
     // one counter at a time: you walked up to this door
-    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], sushi: ['pot', 'Saltwhistle Sushi'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'] }[this.tab];
+    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], sushi: ['pot', 'Saltwhistle Sushi'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'], wick: ['map', 'Wick\'s Stall'], orla: ['map', 'Orla\'s Curios'] }[this.tab];
     const port = ['coral', 'iron', 'frost', 'lantern'].includes(this.tab) && g.mode === 'sea';
     el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
@@ -597,6 +597,28 @@ export class Panels {
     this._portFish(body, 'lantern', 'THE KEEPER BUYS FISH', (left) => `Nell's prices, from a tin under the lamp: ${left ? `she takes ${left} more today` : 'her larder is full for today. Come back tomorrow'}.`, 8);
   }
 
+  // ---- the island traders (world/isles.js): maps to buried chests, and keepsakes ------------------------
+  _wick(body) { this._trader(body, 'wick', '"Everything on this table is genuine, or near enough."'); }
+  _orla(body) { this._trader(body, 'orla', '"The far seas give up strange things. I only sell the ones that behave."'); }
+  _trader(body, who, line) {
+    const s = G.s, isl = this.g.isles, st = isl.stock(who);
+    body.append(h('div', { class: 'note' }, line));
+    body.append(h('div', { class: 'sec' }, 'TREASURE MAPS'));
+    const held = isl.mapSpots();
+    body.append(h('div', { class: 'note' }, st.soldOut ? 'One map a day, and today\'s is sold. Come back tomorrow.' : st.full ? 'You already carry all the maps you can follow. Dig one up first.' : `One map a day. Each leads to a chest on an island in that sea. You carry ${held.length} of ${3}.`));
+    if (!st.maps.length) body.append(h('div', { class: 'note empty' }, 'Nothing for the seas you have sailed. Go further out and come back.'));
+    for (const m of st.maps) body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('map')),
+      h('div', { class: 'mid' }, h('div', { class: 't' }, `A map to ${ZONES[m.sea].name}`), h('div', { class: 'd' }, 'An X on an island, and a chest under it.')),
+      h('div', { class: 'right' }, this._btn(`Buy · ${fmtMoney(m.price)}`, () => { if (isl.buyMap(who, m.sea)) this._refresh(); }, 'gold', st.soldOut || st.full || s.money < m.price))));
+    body.append(h('div', { class: 'sec' }, 'KEEPSAKES'));
+    for (const r of st.relics) {
+      const R = RELICS[r.id];
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon(R.icon)),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, R.name), h('div', { class: 'd' }, `${R.perk}. ${R.desc}`)),
+        h('div', { class: 'right' }, r.have ? h('div', { class: 'lv ok' }, 'YOURS') : this._btn(`Buy · ${fmtMoney(r.price)}`, () => { if (isl.buyRelic(who, r.id)) this._refresh(); }, 'gold', s.money < r.price))));
+    }
+  }
+
   // ---- Ironholm: Hattie's counter at the edge of the open blue ------------------------------------
   _iron(body) {
     const s = G.s, g = this.g, day = tradeToday('iron');
@@ -680,6 +702,11 @@ export class Panels {
   _tackle(body) {
     body.append(h('div', { class: 'note' }, '"If it swims, we sell something to catch it." Captain\'s gear carries over to every boat you own, and shows up right on deck.'));
     for (const id of ['rod', 'line', 'lure']) body.append(this._upgradeRow(id));
+    // a spade for buried treasure (phase G)
+    const SPADE = 150, has = !!G.s.flags.spade;
+    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('spade')),
+      h('div', { class: 'mid' }, h('div', { class: 't' }, 'Spade'), h('div', { class: 'd' }, has ? 'In your kit. For where the X is.' : 'For digging where a treasure map puts its X. Every chest ever found was found with one.')),
+      h('div', { class: 'right' }, has ? h('div', { class: 'lv ok' }, 'OWNED') : this._btn(`Buy · ${fmtMoney(SPADE)}`, () => { if (G.s.money < SPADE) { audio.play('error'); return; } G.s.money -= SPADE; G.s.flags.spade = true; audio.play('buy'); this._refresh(); }, 'gold', G.s.money < SPADE))));
     // nets and harpoons come with the boat now (phase E)
     const gear = [G.s.up.net > 0 && UPGRADE_BY_ID.net.tiers[G.s.up.net].name, G.s.up.harpoon > 0 && UPGRADE_BY_ID.harpoon.tiers[G.s.up.harpoon].name].filter(Boolean);
     body.append(h('div', { class: 'note', style: { opacity: 0.8, margin: '8px 4px' } }, `Nets and harpoons come with your boat, sized to her class.${gear.length ? ` Aboard now: ${gear.join(' and ')}.` : ''}`));

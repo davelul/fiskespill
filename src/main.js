@@ -39,6 +39,7 @@ import { root } from './ui/hud.js';
 import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
 import { StrangeEdge } from './world/edge.js';
+import { Isles } from './world/isles.js';
 import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette, zoneAir } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
@@ -74,6 +75,7 @@ class Game {
     this.outposts = [this.frost, this.lantern];                                     // the small ports up north (world/outpost.js)
     this.portBy = { coralQuay: this.ports, ironholm: this.iron };   // the ports at sea, by their place on the map
     for (const o of this.outposts) this.portBy[o.place] = o;
+    this.isles = new Isles(this);                // phase G: islands, island folk and buried treasure
     this.ice = new PackIce(this);
     this.edge = new StrangeEdge(this);
     this.rescue = new Rescue(this);
@@ -748,6 +750,7 @@ class Game {
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);
       this.landmarks.update(dt, this.time);
+      this.isles.update(dt, this.time);
       this.ports.update(dt, this.time);
       this.iron.update(dt, this.time);
       for (const o of this.outposts) o.update(dt, this.time);

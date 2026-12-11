@@ -59,7 +59,7 @@ export class World {
       for (let t = 0; t < tries; t++) {
         if (rnd() > prob * (tries === 2 ? 0.6 : 0.7)) continue;
         const x = ox + 12 + rnd() * (CHUNK - 24), z = oz + 12 + rnd() * (CHUNK - 24);
-        if (!farEnough(x, z) || this.fixed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.keep ?? p.r) + 22)) continue;
+        if (!farEnough(x, z) || this.fixed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.keep ?? p.r) + 22) || this.reserved?.some((d) => Math.abs(d.x - x) < d.R + 40 && Math.hypot(d.x - x, d.z - z) < d.R + 40)) continue;
         const def = PROPS[type](rnd, zone);
         if (ch.props.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + def.r + 6)) { disposeObject(def.group); continue; }
         def.group.position.set(x, 0, z);

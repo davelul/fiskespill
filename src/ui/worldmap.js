@@ -192,6 +192,15 @@ export class WorldMap {
       c.fillStyle = 'rgba(90,140,60,0.55)'; c.beginPath(); c.arc(x, y, 22 * k * 4 + 6, 0, Math.PI * 2); c.fill();
       label(sp.name.replace(/^the /, ''), x, y + 30, '#c9f0a0', 17, 800);
     }
+    // islands you have seen (phase G): land you can step onto, bird rocks, and the named ones
+    const isl = g.isles;
+    for (const d of isl?.defs ?? []) {
+      if (!seen(d.x, d.z)) continue;
+      const [x, y] = P(d.x, d.z);
+      if (d.kind === 'skerry') { dot(x, y, 2.5, '#8a9098'); continue; }
+      c.beginPath(); c.arc(x, y, Math.max(4, d.R * k * 2), 0, Math.PI * 2); c.fillStyle = '#d9c48a'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(6,13,24,0.6)'; c.stroke();
+      if (d.name && d.kind !== 'lighthouse') label(d.name.replace(/^the /, ''), x, y - 22, '#fff8e6', 16, 700);
+    }
     // fixed places you have seen
     for (const m of MARKS) {
       const pl = PLACES[m.id]; if (!pl || !seen(pl.x, pl.z)) continue;
@@ -207,6 +216,21 @@ export class WorldMap {
       const [x, y] = P(pl.x, pl.z);
       badge(x, y, 16, pt.col, pt.icon); label(pl.name, x, y - 38, '#ffcf5c', 19, 900);
       this.hits.push({ sx: x, sy: y, name: pl.name, x: pl.x, z: pl.z, r: pl.r });
+    }
+    // the old light, once it burns again, is somewhere to sail to
+    const brack = isl?.bySp.brack;
+    if (brack && seen(brack.x, brack.z)) {
+      const [x, y] = P(brack.x, brack.z), lit = !!s.flags.brackLit;
+      if (lit) { badge(x, y, 14, '#e0b84a', 'bulb'); this.hits.push({ sx: x, sy: y, name: brack.name, x: brack.x, z: brack.z, r: brack.R }); }
+      else dot(x, y, 5, '#d9d2c0');
+      label(brack.name, x, y - (lit ? 34 : 22), lit ? '#ffcf5c' : '#fff8e6', lit ? 18 : 16, lit ? 900 : 700);
+    }
+    // where your treasure maps say to dig: a red X
+    for (const sp of isl?.mapSpots() ?? []) {
+      const [x, y] = P(sp.x, sp.z);
+      c.save(); c.lineCap = 'round';
+      c.strokeStyle = 'rgba(6,13,24,0.85)'; c.lineWidth = 9; c.beginPath(); c.moveTo(x - 10, y - 10); c.lineTo(x + 10, y + 10); c.moveTo(x + 10, y - 10); c.lineTo(x - 10, y + 10); c.stroke();
+      c.strokeStyle = '#e0402e'; c.lineWidth = 5; c.stroke(); c.restore();
     }
     // home
     badge(C, C, 16, '#ffcf5c', 'anchor'); label('Saltwhistle', C, C + 38, '#ffcf5c', 19, 900);

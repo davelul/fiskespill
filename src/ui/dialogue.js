@@ -1,6 +1,7 @@
 // Conversations: a box at the bottom of the screen with a small portrait, the
 // speaker's name and their words typed out a letter at a time.
 
+import { FOLK } from '../data/isles.js';
 import { h, root } from './hud.js';
 import { NPCS } from '../data/story.js';
 import { OUTFITS } from '../models/character.js';
@@ -67,7 +68,7 @@ export class Dialogue {
 
   _show() {
     const [who, text] = this.lines[this.i];
-    const npc = who === 'you' ? { name: 'You', outfit: OUTFITS.player } : NPCS[who];
+    const npc = who === 'you' ? { name: 'You', outfit: OUTFITS.player } : NPCS[who] ?? FOLK[who];
     this.who = who;
     this.el.classList.toggle('you', who === 'you');
     portrait(this.ctx, npc.outfit);
