@@ -7,6 +7,11 @@ import { buildFish, buildFishShadow, fishLength, animateFish } from '../models/f
 import { G, rollSpecies, rollWeight, addCatch, fishLevel, sizeClass, activeRig, streakMult } from './state.js';
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { HARBOUR_R } from '../data/zones.js';
+import { SHIP_BY_ID } from '../data/ships.js';
+// Trolling (phase E, the Saltwind Cutter's way of fishing): from the Cutter up you can cast and keep sailing.
+// The lure then trails astern, fast fish come for it, and the boat throws off its throttle when one strikes.
+export const TROLL_TIER = 3, TROLL_MAX = 7.5;
+export const canTroll = () => (SHIP_BY_ID[G.s.ship]?.tier ?? 1) >= TROLL_TIER;
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { clamp, lerp, rand, hashStr, TAU, angDiff } from '../util.js';
@@ -148,6 +153,7 @@ export class Fishing {
   }
 
   _cleanup() {
+    this.troll = false; this.trollSide = null;
     if (this.landed) { disposeObject(this.landed.model); this.landed = null; }
     if (this.gaff) { disposeObject(this.gaff.model); this.gaff = null; }
     if (this.show) { disposeObject(this.show.model); this.show = null; this.g.hud.clearCatchLabel(); }
@@ -189,7 +195,7 @@ export class Fishing {
         this.marker.position.set(from.x + _t.x * d, sea.height(from.x + _t.x * d, from.z + _t.z * d) + 0.1, from.z + _t.z * d);
         this.marker.scale.setScalar(0.8 + Math.sin(this.t * 5) * 0.08);
         if (pl.mode === 'auto') break;
-        if (Math.abs(ship.speed) > (this.g.nets?.out ? 4.5 : 3)) { this.stop(); bus.emit('hint', 'Too fast to fish.'); break; }
+        if (Math.abs(ship.speed) > (canTroll() && !g.ashore ? TROLL_MAX : this.g.nets?.out ? 4.5 : 3)) { this.stop(); bus.emit('hint', canTroll() ? 'Too fast even to troll. Ease off a little.' : 'Too fast to fish.'); break; }
         if (input.actionDown) {
           this.state = 'aim'; this.power = 0; this.t = 0;
           pl.mode = 'busy'; pl.poseOverride = 'cast';
@@ -273,7 +279,17 @@ export class Fishing {
       case 'waiting': {
         this._floatBob(dt);
         const from = ship.playerWorld(_a, 0);
-        if (Math.hypot(this.bob.x - from.x, this.bob.z - from.z) > st.cast * 1.7 + 4) { this._reelIn('The line pulled tight — reeling in.', 'reel'); break; }
+        // trolling: under way, the lure swings in astern and fish strike sooner the faster you go (up to a point)
+        const spd = Math.abs(ship.speed);
+        if (canTroll() && !g.ashore && spd > 1.4) {
+          if (spd > TROLL_MAX + 0.5) { this._reelIn('Too fast even to troll. Reeling in.', 'reel'); break; }
+          if (!this.troll) { this.troll = true; if (!G.s.flags.tTroll) { G.s.flags.tTroll = true; bus.emit('hint', 'Trolling! Keep sailing at a steady clip: fast fish chase a moving lure. The engine cuts when one strikes.'); } }
+          const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading), back = ship.L / 2 + 16, side = (this.trollSide ??= Math.random() < 0.5 ? -1 : 1) * 3;
+          const tx = ship.x - fx * back + fz * side, tz = ship.z - fz * back - fx * side, k = 1 - Math.exp(-dt * 1.6);
+          this.bob.x += (tx - this.bob.x) * k; this.bob.z += (tz - this.bob.z) * k;
+          this.t += dt * clamp(spd / 3, 0.4, 1.4);
+          if (Math.random() < dt * 3) g.fx.ringAt(this.bob.x, this.bob.z, 0.5, 0.5, 0.08);
+        } else if (Math.hypot(this.bob.x - from.x, this.bob.z - from.z) > st.cast * 1.7 + 4) { this._reelIn('The line pulled tight — reeling in.', 'reel'); break; }
         if (input.actionDown && this.t > 0.4) { // reel in early
           if (this.bob.dip > 0.05) bus.emit('hint', 'Too early! It was only a nibble.');
           this._reelIn(null, 'reel');
@@ -296,12 +312,16 @@ export class Fishing {
             sp = this.shadow.sp;
           } else {
             const extraLuck = rig.luck * (lowLight ? rig.nightMult : 1) + (this.perfectCast ? 0.25 : 0) + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0);
-            sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + extraLuck, want: g.quests?.wantedFish });
+            const roll = () => rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + extraLuck + (this.troll ? 0.15 : 0), want: g.quests?.wantedFish });
+            sp = roll();
+            // a trolled lure is chased by the runners: tunas, mackerel, billfish
+            for (let i = 0; this.troll && sp && i < 3 && behaviorOf(sp) !== 'darter'; i++) sp = roll() ?? sp;
           }
           if (!sp) { this.wait = this.t + 4; break; }
           const wBoost = rig.weightBoost + (this.perfectCast ? 0.18 : 0) + Math.min(0.15, (G.s.streak ?? 0) * 0.03);
           this.hook = { sp, kg: rollWeight(sp, Math.random, wBoost), perfect: this.perfectCast, fromMythic: !!(this.mythicSpot && sp === this.mythicSpot.sp) };
           this.state = 'bite'; this.t = 0;
+          if (this.troll) { ship.lever = 0; ship.throttle = 0; }
           this.window = Math.max(0.45, st.hookWindow * (1 - sp.rarity * 0.05) + (this.perfectCast ? 0.12 : 0));
           this.bob.dip = 0.6;
           g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z), this.bob.z, 8, 2.2);

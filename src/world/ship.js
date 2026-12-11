@@ -9,6 +9,7 @@ import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
 import { G, boatStats, crewLevel, holdUsed } from '../game/state.js';
 import { SHIP_BY_ID } from '../data/ships.js';
+const SHIP_TIER = Object.fromEntries(Object.values(SHIP_BY_ID).map((s) => [s.id, s.tier]));
 import { WORLD_EDGE } from '../data/zones.js';
 import { disposeObject } from '../render/builder.js';
 import { WATER } from '../render/water.js';
@@ -90,6 +91,8 @@ export class PlayerShip {
   get lay() { return this.model.lay; }
   get fwd() { return _fw.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
   get hasEngine() { return (this.stats?.engineType ?? 0) > 0; }
+  // keeps way on without anyone at the helm: an engine, or the sail from the Cutter up
+  get holdsWay() { return this.hasEngine || (SHIP_TIER[G.s.ship] ?? 1) >= 3; }
 
   place(x, z, heading) {
     this.x = x; this.z = z; this.heading = heading; this.speed = 0; this.vx = this.vz = 0; this.throttle = 0; this.lever = 0; this._detentT = 0; this.rudder = 0;
@@ -152,7 +155,8 @@ export class PlayerShip {
   update(dt, input, weather, t) {
     const st = this.stats, sea = this.sea;
     const ctrl = !this.frozen && !this.auto && this.pl.mode === 'helm' && !input.locked;
-    const engine = this.hasEngine;
+    // from the Saltwind Cutter up the boat carries a sail: without an engine it is set and trimmed like a throttle
+    const engine = this.hasEngine || (SHIP_TIER[G.s.ship] ?? 1) >= 3;
     // --- controls ---
     let thr = 0;
     if (engine) {
@@ -207,6 +211,13 @@ export class PlayerShip {
     let maxSpeed = pace * st.speed * (this.netOut ? 0.62 : 1) * (this.towing ? 0.6 : 1) * (1 - clamp((this.rough - 0.9) * 0.5, 0, 0.45)) * (0.55 + 0.45 * Math.min(1, G.s.hp * 2.5));
     if (this.kelpDrag) maxSpeed *= 0.8;
     if (this.slowTrawl) maxSpeed = Math.min(maxSpeed, 2.2);
+    // the sail (Cutter and up): a following or beam wind adds speed, a head wind takes it away when there is no engine
+    if ((SHIP_TIER[G.s.ship] ?? 1) >= 3 && weather) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading), wx = Math.sin(weather.windDir), wz = Math.cos(weather.windDir);
+      const fair = clamp((fx * wx + fz * wz) * 0.5 + 0.6, 0, 1), w = clamp(weather.wind, 0, 1);
+      this.sailFill = fair * w;
+      maxSpeed *= this.hasEngine ? 1 + 0.18 * fair * w : 0.55 + 0.6 * fair * (0.4 + 0.6 * w);
+    }
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 * pace : 0.9));
     const steer = clamp(Math.abs(this.speed) / (maxSpeed * 0.3 + 0.01), 0.22, 1) * (this.speed < -0.2 ? -1 : 1);

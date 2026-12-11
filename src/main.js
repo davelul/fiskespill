@@ -544,7 +544,7 @@ class Game {
           if (this.coop.aboard != null) { if (this.fishing.active) this.fishing.stop(true); else hud.showHint('This is your friend\'s boat, and they have the helm. <b>E</b> takes you back to your own.', 4); break; }
           if (ship.pl.mode === 'helm') {
             ship.pl.mode = 'walk'; audio.play('step');
-            if (ship.hasEngine && Math.abs(ship.lever) >= 0.02 && !G.s.flags.tCruiseWalk) {
+            if (ship.holdsWay && Math.abs(ship.lever) >= 0.02 && !G.s.flags.tCruiseWalk) {
               G.s.flags.tCruiseWalk = true;
               hud.showHint('Throttle stays set while you walk on deck. <b>WASD</b> to walk · <b>F</b> back to the helm.', 6);
             } else if (!G.s.flags.tWalk) {
@@ -705,7 +705,7 @@ class Game {
 
     // ---- ship + activities ----
     if (dt > 0) {
-      ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut && !(ship.hasEngine && Math.abs(ship.lever) >= 0.02));
+      ship.anchored = this.mode !== 'sea' || (ship.pl.mode !== 'helm' && !ship.netOut && !(ship.holdsWay && Math.abs(ship.lever) >= 0.02));
       ship.slowTrawl = ship.netOut && this.fishing.active;   // rod out while trawling: the boat holds a slow trawl
       ship.update(dt, input, weather, this.time);
       if (sailing) {
@@ -911,7 +911,7 @@ class Game {
     else if (landing) p = `<kbd>E</kbd> ${landing.label}`;
     else if (this.quests.drillPrompt) p = this.quests.drillPrompt;
     else if (this.observe.target) p = this.observe.prompt;
-    else if (ship.pl.mode === 'walk') p = ship.hasEngine && Math.abs(ship.lever) >= 0.02 ? '<kbd>WASD</kbd> walk · <kbd>F</kbd> take the helm (cruising)' : '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
+    else if (ship.pl.mode === 'walk') p = ship.holdsWay && Math.abs(ship.lever) >= 0.02 ? '<kbd>WASD</kbd> walk · <kbd>F</kbd> take the helm (cruising)' : '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>F</kbd> take the helm';
     else if (ship.pl.mode === 'helm' && Math.abs(ship.speed) < 1.2 && G.s.stats.caught < 3 && Math.hypot(ship.x, ship.z) > 95) p = '<kbd>SPACE</kbd> get your rod out';
     if (holdUsed() >= ship.stats.holdCap - 0.4 && !p && !landing) p = ico('crate') + ' Hold full — sail home to sell';
     hud.setPrompt(p);
