@@ -877,6 +877,8 @@ class Game {
     if (this.mode === 'town') {
       let p = '';
       if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
+      else if (f.state === 'reel' || f.state === 'landing' || f.state === 'show') p = '';
+      else if (f.state === 'gaff') p = '<kbd>SPACE</kbd> GAFF INSIDE GOLD RING!';
       else if (f.state === 'waiting') p = 'Waiting for a bite… <kbd>SPACE</kbd> reel in';
       else if (this.town.near && f.state !== 'aim') p = `<kbd>E</kbd> ${this.town.near.label}`;
       else if (f.state === 'ready') p = 'Aim at the water · hold <kbd>SPACE</kbd> to cast · <kbd>R</kbd> put the rod away';
@@ -888,7 +890,8 @@ class Game {
     let p = '';
     if (this.nets.mg) p = '';
     else if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
-    else if (f.state === 'reel') p = '';
+    else if (f.state === 'reel' || f.state === 'landing' || f.state === 'show') p = '';
+    else if (f.state === 'gaff') p = '<kbd>SPACE</kbd> GAFF INSIDE GOLD RING!';
     else if (f.state === 'waiting') p = 'Waiting for a bite… <kbd>SPACE</kbd> reel in';
     else if (f.state === 'ready') p = 'Aim with the mouse · hold <kbd>SPACE</kbd> to cast · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';

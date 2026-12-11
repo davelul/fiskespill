@@ -147,8 +147,8 @@ export function boatStats(s = G.s) {
     engineType: t('engine').type,
     repair: crewLevel('engineer') * 0.0025 * cb,
     holdCap: Math.round(ship.hold * t('hold').cap),
-    rodPower: rod.power, cast: rod.cast, hookWindow: rod.window,
-    lineKg: line.kg,
+    rodPower: rod.power, rodTier: s.up.rod ?? 0, cast: rod.cast, hookWindow: rod.window,
+    lineKg: line.kg, lineTier: s.up.line ?? 0,
     luck: lure.luck + crewLevel('scientist') * 0.06 * cb + carried(s).reduce((a, r) => a + (r.luck ?? 0), 0) + sushiBentoBonus(s).luck,
     bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1) * sushiBentoBonus(s).bite,
     harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
@@ -274,6 +274,7 @@ export const holdValue = () => G.s.hold.reduce((a, h) => a + (h.bk ? 0 : h.val),
 export function addCatch(sp, kg, o = {}) {
   const s = G.s, bk = !!o.basket;
   const item = { id: sp.id, kg, val: Math.max(1, Math.round(fishValue(sp, kg) * (o.valMult ?? 1))), units: fishUnits(sp, kg) };
+  if (o.grade) item.grade = o.grade;
   if (bk) item.bk = true;
   const cap = bk ? BASKET_CAP : boatStats().holdCap;
   const j = s.journal[sp.id];
@@ -679,8 +680,9 @@ export function stockSushiFish(items, s = G.s) {
     const sp = FISH_BY_ID[it.id];
     const r = sp ? sp.rarity : 0;
     const sv = 1.6 + r * 0.85;
+    const gradeBonus = it.grade === 'S' ? 0.55 : it.grade === 'A' ? 0.25 : 0;
     servings += sv;
-    qSum += sv * clamp(1 + r, 1, 5);
+    qSum += sv * clamp(1 + r + gradeBonus, 1, 5);
   }
   s.hold = s.hold.filter((h) => !set.has(h));
   const oldS = su.stock ?? 0, newS = Math.min(80, oldS + servings);
