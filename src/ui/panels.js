@@ -287,9 +287,9 @@ export class Panels {
     const missionSteps = [
       'Step 1/4: Purchase the Waterfront Terrace Lot ($2,500) to open your Nori Counter.',
       `Step 2/4: Stock 5 fresh fish into the kitchen (${Math.min(5, su.delivered ?? 0)}/5 stocked).`,
-      'Step 3/4: Hire your first Sushi Chef below (speak with Chef Kenji outside for a $450 bonus!).',
+      'Step 3/4: Hire your first Sushi Chef below (speak with Chef Bertie outside for a $450 bonus!).',
       `Step 4/4: Upgrade to the Omakase Hall (Tier 2) & staff 2 chefs (${chefCount}/2 chefs).`,
-      'Complete! Speak with Chef Kenji outside if you have not claimed your $5,000 bonus.',
+      'Complete! Speak with Chef Bertie outside if you have not claimed your $5,000 bonus.',
     ];
     const doneAll = su.mission >= 4 && !!s.flags.sushiBonus3;
     const mPct = doneAll ? 100 : clamp((su.mission / 4) * 100, 0, 100);
@@ -299,7 +299,7 @@ export class Panels {
       h('div', { class: 'mid' },
         h('div', { class: 'lv' }, doneAll ? 'MISSION COMPLETE' : `TASTE OF SALTWHISTLE · ${Math.min(4, su.mission)}/4`),
         h('div', { class: 't' }, tierInfo.name),
-        h('div', { class: 'd' }, doneAll ? `Lifetime register earnings: ${fmtMoney(su.earned ?? 0)}. Keep upgrading to the Grand Sushi Pavilion & hiring Master Hideo!` : missionSteps[clamp(su.mission, 0, 4)]),
+        h('div', { class: 'd' }, doneAll ? `Lifetime register earnings: ${fmtMoney(su.earned ?? 0)}. Keep upgrading to the Grand Sushi Pavilion & hiring Master Alastair!` : missionSteps[clamp(su.mission, 0, 4)]),
         h('div', { class: 'bar', style: { marginTop: '6px', maxWidth: '280px' } },
           h('i', { style: { width: mPct + '%', background: doneAll ? 'var(--good)' : '#f28eb6' } }),
           h('span', {}, doneAll ? '5-Star Reputation' : `Progress ${Math.round(mPct)}%`)))));

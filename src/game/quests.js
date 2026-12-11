@@ -150,7 +150,7 @@ export class Quests {
     const D = this.g.dialogue, s = G.s, su = sushiState(s);
     if (su.tier === 0) {
       await D.say([
-        ['kenji', 'Ah! The captain who brought the fish back to Saltwhistle. Kenji Sato — sushi chef, formerly of three harbours and zero regrets.'],
+        ['kenji', 'Ah! The captain who brought the fish back to Saltwhistle. Bertie Kipper — sushi chef, formerly of three harbours and zero regrets.'],
         ['kenji', 'Look at this terrace lot beside me. Overlooking the plaza, smelling of salt spray. Buy the deed for $2,500 and we open Saltwhistle Sushi together!'],
         ['kenji', 'You keep all the profits in the register — passive coin every hour you are out at sea, plus a fresh daily bento box for your crew. Inspect the FOR SALE sign right next to me when you are ready!'],
       ]);
@@ -172,7 +172,7 @@ export class Quests {
       }
       await D.say([
         ['kenji', 'Five-star freshness! Sailors are already queueing on the stairs — I cannot slice fast enough alone!'],
-        ['kenji', 'Step inside and hire your first Sushi Chef. Mina is eager to start, and every chef you hire multiplies your daily passive income.'],
+        ['kenji', 'Step inside and hire your first Sushi Chef. Daisy is eager to start, and every chef you hire multiplies your daily passive income.'],
       ]);
       this.g.openShop('sushi');
       return;
@@ -194,7 +194,7 @@ export class Quests {
       this.g.hud.toast(`Side Mission Complete: <b>Taste of Saltwhistle!</b> +<span class="money">$5,000</span>`, 5.5);
       await D.say([
         ['kenji', 'Look at her glowing over the harbour! From an empty terrace lot to the finest sushi house on the northern coast!'],
-        ['kenji', 'Keep upgrading to the Grand Sushi Pavilion and hiring Master Hideo — and remember to collect your register and grab your free daily bento!'],
+        ['kenji', 'Keep upgrading to the Grand Sushi Pavilion and hiring Master Alastair — and remember to collect your register and grab your free daily bento!'],
       ]);
       this.g.openShop('sushi');
       return;

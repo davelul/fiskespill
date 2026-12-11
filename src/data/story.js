@@ -155,7 +155,7 @@ export const NPCS = {
     ],
   },
   kenji: {
-    name: 'Chef Kenji Sato', short: 'Chef Kenji', where: 'on the upper terrace', at: [6.8, -7.2], face: 0.25, minStage: 1,
+    name: 'Chef Bertie Kipper', short: 'Chef Bertie', where: 'on the upper terrace', at: [6.8, -7.2], face: 0.25, minStage: 1,
     outfit: { coat: 0xf7f5ef, pants: 0x1e242c, skin: 0xf0cba4, hat: 'bandana', hatCol: 0xc83a48, hair: 0x1e1e24, boots: 0x24262c },
     chat: [
       ['Look at this view over the basin. Cold northern fish, warm cedar, neon on the rain — Saltwhistle is begging for a sushi bar.', 'Give me a counter and fresh catch from your hold, and we will have sailors lining up down the stairs.'],

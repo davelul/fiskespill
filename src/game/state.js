@@ -583,10 +583,10 @@ export const SUSHI_TIERS = [
 ];
 
 export const SUSHI_CHEFS = [
-  { id: 'mina', name: 'Mina', role: 'Apprentice Itamae', minTier: 1, baseCost: 1500, perDay: 180, qualBonus: 0.04, desc: 'Keeps the rice seasoned and the nigiri rolling all day.' },
-  { id: 'taro', name: 'Taro', role: 'Sashimi Master', minTier: 1, baseCost: 4800, perDay: 460, qualBonus: 0.08, desc: 'Razor-clean cuts that double the margin on coastal fillets.' },
-  { id: 'sora', name: 'Sora', role: 'Omakase Sommelier', minTier: 2, baseCost: 14000, perDay: 1150, qualBonus: 0.16, desc: 'Pairs rare catches with sake — boosts stocked fish profits.' },
-  { id: 'hideo', name: 'Master Hideo', role: 'Five-Star Head Chef', minTier: 3, baseCost: 42000, perDay: 3200, qualBonus: 0.24, desc: 'Draws food critics from across the archipelago.' },
+  { id: 'mina', name: 'Daisy', role: 'Apprentice Chef', minTier: 1, baseCost: 1500, perDay: 180, qualBonus: 0.04, desc: 'Keeps the rice seasoned and the nigiri rolling all day.' },
+  { id: 'taro', name: 'Hugh', role: 'Sashimi Master', minTier: 1, baseCost: 4800, perDay: 460, qualBonus: 0.08, desc: 'Razor-clean cuts that double the margin on coastal fillets.' },
+  { id: 'sora', name: 'Clara', role: 'Omakase Sommelier', minTier: 2, baseCost: 14000, perDay: 1150, qualBonus: 0.16, desc: 'Pairs rare catches with sake — boosts stocked fish profits.' },
+  { id: 'hideo', name: 'Master Alastair', role: 'Five-Star Head Chef', minTier: 3, baseCost: 42000, perDay: 3200, qualBonus: 0.24, desc: 'Draws food critics from across the archipelago.' },
 ];
 
 export function sushiState(s = G.s) {
