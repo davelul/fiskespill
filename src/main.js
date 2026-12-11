@@ -148,7 +148,7 @@ class Game {
   // Input
   // ---------------------------------------------------------------------------
   _input() {
-    const inp = this.input = { up: false, down: false, left: false, right: false, sprint: false, action: false, actionDown: false, qteLeft: false, qteRight: false, aim: new THREE.Vector3(), locked: false };
+    const inp = this.input = { up: false, down: false, left: false, right: false, sprint: false, action: false, actionDown: false, aim: new THREE.Vector3(), locked: false };
     this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false };
     this.pressed = []; this.swallow = false;
     addEventListener('keydown', (e) => {
@@ -179,7 +179,6 @@ class Game {
     if (!held) this.swallow = false;
     inp.action = held && !this.swallow;
     inp.actionDown = (p.includes('Space') || p.includes('Mouse')) && !this.swallow;
-    inp.qteLeft = p.includes('KeyA') || p.includes('ArrowLeft'); inp.qteRight = p.includes('KeyD') || p.includes('ArrowRight');
     this.gfx.screenToWater(this.mouse.x, this.mouse.y, inp.aim);
   }
   _eat() { this.swallow = true; this.input.action = false; this.input.actionDown = false; }
@@ -218,7 +217,6 @@ class Game {
     });
     bus.on('monsterCharge', () => { if (s().settings.shake) this.gfx.addShake(0.15); });
     bus.on('netHaul', (r) => { if (r.full) this._later(1, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5)); });
-    bus.on('fishState', (st) => { if (st === 'ready' && !G.s.flags.tCast) { G.s.flags.tCast = true; this.hud.showHint('Aim with the mouse. Hold <b>SPACE</b> to wind up, release to cast.', 7); } });
     bus.on('mythicSighting', (m) => {
       audio.play('unlock', { volume: 0.7 });
       this.hud.showBanner('MYTHIC SIGHTING', m.sp.name, 'A shimmering vortex has appeared nearby — check your sonar!', 5);
@@ -647,7 +645,6 @@ class Game {
   _shoreRod() {
     if (!G.s.rod) { this.hud.showHint('You have nothing to fish with.', 3); return; }
     this.fishing.begin();
-    if (!G.s.flags.tShore) { G.s.flags.tShore = true; this.hud.showHint('Stand by the water. Aim with the mouse, hold <b>SPACE</b> to wind up, release to cast.', 8); }
   }
 
   // ---------------------------------------------------------------------------
@@ -847,6 +844,22 @@ class Game {
       gfx.follow(18 + Math.sin(t * 0.07) * 14, 0, 18 + Math.cos(t * 0.09) * 14, dt, snap);
       return;
     }
+    // Frame the person and the line together, including shore fishing. Ease via
+    // gfx.follow and frame the water under a leap rather than chasing its height.
+    const f = this.fishing;
+    if (f.focused && !this.panels.open && !this.dialogue.open && !this.sinking) {
+      const a = this.rig.playerWorld(_v, 0);
+      const dx = f.bob.x - a.x, dz = f.bob.z - a.z;
+      const spanX = Math.abs(dx - dz) * Math.SQRT1_2;
+      const spanY = Math.abs(dx + dz) * Math.SQRT1_2 * Math.sin(gfx.pitch);
+      const waiting = f.state === 'waiting' || f.state === 'bite';
+      const close = f.state === 'show' || f.state === 'landing';
+      const view = waiting ? 16 : close ? 9.5 : 12.5;
+      gfx.viewHTarget = Math.max(view * clamp(this.zoom, 0.82, 1.65),
+        (spanX + 7) / aspect, spanY + 7 + Math.abs(a.y));
+      gfx.follow(a.x + dx * 0.5, a.y * 0.5 + (close ? 1.45 : 0.8), a.z + dz * 0.5, dt, snap);
+      return;
+    }
     const base = 21 + ship.L * 1.15;
     if (this.mode === 'town') {
       const v = this.town.view(_view);
@@ -861,7 +874,6 @@ class Game {
     gfx.viewHTarget = vh;
     const lead = clamp(ship.speed * 0.55, -3, 9);
     let tx = ship.x + Math.sin(ship.heading) * lead, tz = ship.z + Math.cos(ship.heading) * lead;
-    if (['waiting', 'bite', 'reel', 'gaff'].includes(this.fishing.state)) { tx = lerp(tx, this.fishing.bobber.position.x, 0.35); tz = lerp(tz, this.fishing.bobber.position.z, 0.35); }
     if (this.hunt.fight) { tx = lerp(tx, this.hunt.fight.c.x, 0.4); tz = lerp(tz, this.hunt.fight.c.z, 0.4); }
     gfx.follow(tx, 0, tz, dt, snap);
   }
@@ -919,26 +931,25 @@ class Game {
   _prompts() {
     const ship = this.ship, hud = this.hud, f = this.fishing, hn = this.hunt;
     if (this.panels.open || this.sinking || this.dialogue.open) { hud.setPrompt(''); return; }
+    if (f.active && !this.nets.mg) {
+      let tip = '';
+      if (f.state === 'ready') {
+        tip = G.s.stats.caught < 2 ? 'Aim with the mouse · Hold <kbd>SPACE</kbd> and release to cast'
+          : this.ashore && this.town.near ? `<kbd>E</kbd> ${this.town.near.label}`
+          : `Hold <kbd>SPACE</kbd> to cast · ${this.ashore ? '<kbd>R</kbd> Stow' : '<kbd>F</kbd> Helm'}`;
+      } else if (f.state === 'waiting' && G.s.stats.caught < 2) tip = 'Watch the float · <kbd>SPACE</kbd> when it sinks';
+      else if (f.state === 'reel' && G.s.stats.caught < 3) tip = 'Hold <kbd>SPACE</kbd> to reel · Ease off on strong runs';
+      hud.setPrompt(tip);
+      return;
+    }
     if (this.mode === 'town') {
-      let p = '';
-      if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
-      else if (f.state === 'reel' || f.state === 'landing' || f.state === 'show') p = '';
-      else if (f.state === 'gaff') p = '<kbd>SPACE</kbd> GAFF INSIDE GOLD RING!';
-      else if (f.state === 'waiting') p = 'Waiting for a bite… <kbd>SPACE</kbd> reel in';
-      else if (this.town.near && f.state !== 'aim') p = `<kbd>E</kbd> ${this.town.near.label}`;
-      else if (f.state === 'ready') p = 'Aim at the water · hold <kbd>SPACE</kbd> to cast · <kbd>R</kbd> put the rod away';
-      hud.setPrompt(p);
+      hud.setPrompt(this.town.near ? `<kbd>E</kbd> ${this.town.near.label}` : '');
       return;
     }
     if (this.mode !== 'sea') { hud.setPrompt(''); return; }
     const landing = this.town.landingNear(ship);
     let p = '';
     if (this.nets.mg) p = '';
-    else if (f.state === 'bite') p = '<kbd>SPACE</kbd> HOOK IT!';
-    else if (f.state === 'reel' || f.state === 'landing' || f.state === 'show') p = '';
-    else if (f.state === 'gaff') p = '<kbd>SPACE</kbd> GAFF INSIDE GOLD RING!';
-    else if (f.state === 'waiting') p = 'Waiting for a bite… <kbd>SPACE</kbd> reel in';
-    else if (f.state === 'ready') p = 'Aim with the mouse · hold <kbd>SPACE</kbd> to cast · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'ready') p = hn.reload > 0 ? 'Reloading…' : 'Aim with the mouse · hold <kbd>SPACE</kbd> to charge · <kbd>F</kbd> back to the helm';
     else if (hn.state === 'fight') p = 'Hold <kbd>SPACE</kbd> to haul it in — ease off when the rope strains';
     else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';

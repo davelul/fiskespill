@@ -95,8 +95,6 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 .toast { padding: 7px 13px; font-size: 15px; animation: toastin 0.25s; max-width: 360px; border-radius: 10px; }
 .toast.out { opacity: 0; transition: opacity 0.5s; }
 @keyframes toastin { from { transform: translateX(40px); opacity: 0; } }
-#bite { position: absolute; font-family: var(--head); font-size: 58px; line-height: 1; color: #fff; text-shadow: 0 3px 0 #c0392b, 0 0 14px rgba(255, 80, 60, 0.9), 0 0 3px #000; transform: translate(-50%, -130%); animation: bite 0.18s infinite alternate; }
-@keyframes bite { to { transform: translate(-50%, -150%) scale(1.15); } }
 #warn { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 7px 18px; font-weight: 800; font-size: 14px; letter-spacing: 0.08em; color: #fff; background: #b02c2c; border: 1px solid rgba(255, 190, 190, 0.6); border-radius: 999px; box-shadow: var(--shadow); animation: blink 0.7s infinite alternate; white-space: nowrap; }
 @keyframes blink { to { background: #5e1b1b; } }
 #floaters { position: absolute; inset: 0; }
@@ -130,7 +128,7 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #catch-label { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: none; white-space: nowrap; text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.95); animation: clIn 0.35s ease-out; }
 #catch-label .rar { font-size: 12px; font-weight: 900; letter-spacing: 0.18em; text-transform: uppercase; }
 #catch-label .name { font-size: 20px; font-weight: 900; line-height: 1.1; }
-#catch-label.full .name { font-size: 28px; }
+#catch-label.full .name { font-size: 23px; }
 #catch-label .tags { display: flex; gap: 5px; justify-content: center; margin: 4px 0 2px; }
 #catch-label .tags .tag { text-shadow: none; }
 #catch-label .row { display: flex; gap: 12px; justify-content: center; font-weight: 800; font-size: 15px; color: #fff; }
@@ -384,20 +382,16 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #mg.danger { border-color: rgba(255, 92, 92, 0.85); box-shadow: var(--shadow), 0 0 26px rgba(255, 64, 64, 0.45); animation: mgshake 0.14s infinite alternate; }
 @keyframes mgshake { from { transform: translate(0px, -50%); } to { transform: translate(2.5px, -50%); } }
 
-/* ---------- Diegetic In-World Rod Fight HUD & Skill Grades ---------- */
-#fight-hud { position: absolute; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; z-index: 6; }
-#fight-hud canvas { display: block; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65)); }
-#fight-hud .fpill { margin-top: -16px; padding: 4px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 900; letter-spacing: 0.07em; white-space: nowrap; background: rgba(9, 18, 34, 0.9); border: 1.5px solid rgba(165, 205, 245, 0.45); color: #eef5ff; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55); transition: border-color 0.12s, color 0.12s, background 0.12s; }
-#fight-hud .fpill.good { border-color: rgba(126, 235, 140, 0.72); color: #b7ffbf; background: rgba(10, 28, 22, 0.92); }
-#fight-hud .fpill.gold { border-color: rgba(255, 212, 96, 0.9); color: #ffe899; background: rgba(34, 24, 8, 0.92); box-shadow: 0 3px 14px rgba(255, 200, 70, 0.35); }
-#fight-hud .fpill.warn { border-color: rgba(255, 160, 82, 0.8); color: #ffd1a3; background: rgba(34, 19, 10, 0.92); }
-#fight-hud .fpill.bad { border-color: rgba(255, 84, 72, 0.95); color: #ffc8c2; background: rgba(56, 12, 14, 0.94); box-shadow: 0 3px 16px rgba(255, 64, 52, 0.45); }
-#fight-hud .fpill.sky { border-color: rgba(122, 217, 255, 0.85); color: #c4efff; background: rgba(10, 26, 40, 0.92); }
-#fight-hud .fpill.dig { border-color: rgba(217, 166, 255, 0.88); color: #edd4ff; background: rgba(28, 14, 42, 0.92); }
-#fight-hud .fpill.pulse { animation: fpillPulse 0.34s ease-in-out infinite alternate; }
-@keyframes fpillPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
-#fight-hud .fsub { margin-top: 3px; font-size: 10.5px; font-weight: 900; letter-spacing: 0.14em; color: #ffe29e; text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, 0.9); white-space: nowrap; }
-#fight-hud .fsub:empty { display: none; }
+/* Keep the water clear during a cast. Hull and sea state return in danger. */
+#fight-hud { position: absolute; transform: translateX(-50%); pointer-events: none; z-index: 6; }
+#fight-hud canvas { display: block; filter: drop-shadow(0 2px 2px #041a2680); }
+#hud :is(#toolbar, #hud-tr, #hud-left, #throttle, #quest, #bounties) { transition: opacity .25s; }
+#hud.fishing :is(#toolbar, #quest, #bounties),
+#hud.fishing:not(.trolling) :is(#hud-tr, #throttle, #lh-glow),
+#hud.fishing:not(.at-risk) #hud-left { opacity: 0; }
+#hud.fishing:not(.trolling) #toasts { top: 14px; }
+#hud.fishing #prompt { bottom: 22px; font-size: 16px; padding: 6px 14px; }
+#hud.fishing #hint { bottom: 80px; white-space: normal; text-align: center; }
 
 .tag.srank { background: linear-gradient(180deg, #fff099, #ffbe3b 55%, #e58e18); color: #241200; box-shadow: 0 0 12px rgba(255, 204, 72, 0.65); }
 .tag.arank { background: linear-gradient(180deg, #9cf5b0, #48c978); color: #062111; }

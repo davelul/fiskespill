@@ -431,6 +431,31 @@ function tackleBox(c, lure, line) {
   b.push().move(x - sz * 0.35, y + sz * 0.7, z).rotZ(Math.PI / 2); b.cyl(0, -sz * 0.12, 0, sz * 0.18, sz * 0.18, sz * 0.24, sc, 8); b.pop();   // spool of line
 }
 
+// Open hoop with a woven basket. The handle pivots independently so it
+// reaches the angler's free hand on both high decks and low quays.
+export function buildLandingNet() {
+  const b = new Builder(), pole = new Builder();
+  const knot = (i, row) => {
+    const angle = Math.PI * (i + row * 0.5) / 8;
+    const radius = [1, 0.94, 0.76, 0.49, 0.12][row];
+    return [Math.sin(angle) * radius, -0.18 * row, Math.cos(angle) * radius];
+  };
+  for (let i = 0; i < 16; i++) {
+    b.beam(knot(i, 0), knot(i + 1, 0), 0.048, i % 4 ? 0x81452b : BRASS, 6);
+    for (let row = 0; row < 4; row++) {
+      b.beam(knot(i, row), knot(i, row + 1), 0.012, 0x70c3bc, 3);
+      b.beam(knot(i, row), knot(i - 1, row + 1), 0.012, 0x328c91, 3);
+    }
+  }
+  pole.cyl(0, 0, 0, 0.046, 0.041, 1, 0xc37a39, 6);
+  pole.cyl(0, 0, 0, 0.061, 0.061, 0.13, RUBBER, 6);
+  pole.cyl(0, 0.89, 0, 0.059, 0.059, 0.11, BRASS, 6);
+  const group = new THREE.Group(), hoop = b.mesh(), handle = pole.mesh();
+  group.add(hoop, handle);
+  group.visible = false;
+  return { group, hoop, handle };
+}
+
 // A fishing rod pointing along +Y from the grip at the origin. Tip is at userData.tip.
 export function buildRod(tier, lineTier = 0) {
   const t = UPGRADE_BY_ID.rod.tiers[tier];
@@ -438,7 +463,11 @@ export function buildRod(tier, lineTier = 0) {
   const b = new Builder();
   const col = t.col;
   b.cyl(0, -0.25, 0, 0.065, 0.065, 0.45, tier < 2 ? shade(col, 0.8) : 0x2a2a2e, 5); // grip
-  b.cyl(0, 0.2, 0, 0.058, 0.04, len, col, 5); // chunky on purpose: anything thinner than a pixel vanishes
+  // Split the shaft so it can bend along its length without moving the grip.
+  for (let i = 0; i < 7; i++) {
+    b.cyl(0, 0.2 + len * i / 7, 0, lerp(0.058, 0.04, i / 7), lerp(0.058, 0.04, (i + 1) / 7),
+      len / 7, col, 5, { noTop: i < 6, noBottom: i > 0 });
+  }
   if (tier >= 1) { // reel
     const rc = [0, 0x8c6a3c, 0xb0b8c0, 0xc0392b, 0xe8c15a, 0x2471a3, 0xf1c40f, 0x9fe3f5, 0x7d3cff, 0xffd76a][tier];
     b.push().move(0.07, 0.22, 0).rotZ(Math.PI / 2); b.cyl(0, -0.04, 0, 0.07 + tier * 0.004, 0.07 + tier * 0.004, 0.08, rc, 7); b.pop();
@@ -452,6 +481,28 @@ export function buildRod(tier, lineTier = 0) {
   g.userData.tip = new THREE.Vector3(0, 0.2 + len, 0);
   g.userData.len = len;
   return g;
+}
+
+// Only the rod in hand needs a flex target. Bend every layer (including the
+// guides) along the same arc and move the line attachment with its tip.
+export function bendRod(rod, load) {
+  const { len, tip } = rod.userData;
+  const drop = len * 0.48, shorten = len * 0.17;
+  for (const mesh of rod.children) {
+    if (!mesh.morphTargetInfluences) {
+      if (!load) continue;
+      const geo = mesh.geometry, bent = geo.attributes.position.clone();
+      for (let i = 0; i < bent.count; i++) {
+        const t = Math.max(0, (bent.getY(i) - 0.2) / len);
+        bent.setY(i, bent.getY(i) - shorten * t ** 3);
+        bent.setZ(i, bent.getZ(i) + drop * t ** 2);
+      }
+      geo.morphAttributes.position = [bent];
+      mesh.updateMorphTargets();
+    }
+    mesh.morphTargetInfluences[0] = load;
+  }
+  tip.set(0, 0.2 + len - shorten * load, drop * load);
 }
 
 // Swivelling harpoon weapon; +Z is the firing direction. userData.muzzle = tip.

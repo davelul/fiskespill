@@ -117,7 +117,14 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
       }
       case 'sit': lL = lR = -1.45; kL = kR = 1.35; bob = -0.38; aL = aR = -0.35; eL = eR = -0.55; onFeet = false; break;
       case 'steer': aL = -0.95 + s * 0.08; aR = -0.95 - s * 0.08; eL = eR = -0.4; break;
-      case 'cast': aR = -2.6; eR = 0; aL = -0.4; eL = -0.35; lean = -0.12; lL = -0.15; kL = 0.15; break;
+      case 'cast': {
+        const power = ch.castPower ?? 1;
+        aR = -0.75 - 0.97 * power; eR = -0.08 * power;
+        aL = -0.6 - 0.46 * power; eL = -0.42; aLz = -0.18 * power;
+        lean = -0.34 * power; by = -0.18 * power;
+        lL = -0.24 * power; kL = 0.05 + 0.21 * power; kR = 0.05 + 0.19 * power;
+        break;
+      }
       case 'castback': aR = -2.4; eR = -0.4; aL = -0.5; eL = -0.4; lean = -0.15; lR = 0.12; kR = 0.12; break;   // rod back over the shoulder
       case 'jig': aR = -1.25; eR = -0.15; aL = -0.75; eL = -0.5; break;                                          // a small lift of the rod
       case 'alert': aR = -0.85 + s * 0.04; eR = 0; aL = -0.8; eL = -0.55; lean = 0.18; kL = kR = 0.2; break;      // leaning in, watching the float
@@ -125,6 +132,12 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
       case 'proud': { const j = Math.abs(Math.sin(p * 3)); aR = -1.05; eR = -0.1; aL = -2.9 + s * 0.2; eL = -0.15; aLz = 0.3; bob = j * 0.06; lean = -0.1; break; }   // rod up, fish on, other arm waving
       case 'strike': aR = -1.3; eR = -0.1; aL = -1.6; eL = -0.6; lean = -0.22; lR = -0.25; kR = 0.25; break;      // rod snapped up
       case 'fish': aR = -1.0 + s * 0.03; eR = 0; aL = -0.75; eL = -0.5; bob = Math.sin(p * 0.5) * 0.01; break;
+      case 'scoop':
+        aR = -1.54; eR = -0.32; aL = -0.77; eL = -0.14;
+        lean = 0.27; lL = -0.24; kL = 0.34; kR = 0.23; break;
+      case 'brace': // plant both feet, lean back, keep the off hand on the grip
+        aR = -1.12; eR = -0.08; aL = -1.03; eL = -0.68; aLz = -0.28;
+        lean = -0.27 + c * 0.02; lR = -0.26; kR = 0.32; kL = 0.19; break;
       case 'reel': aR = -1.2; eR = 0; aL = -0.9 + s * 0.2; eL = -0.7; lean = -0.2 + c * 0.03; lR = -0.2; kR = 0.2; break;
       case 'haul': aL = -1.3 + s * 0.5; aR = -1.3 - s * 0.5; eL = -0.3 - 0.3 * Math.max(0, s); eR = -0.3 - 0.3 * Math.max(0, -s); lean = 0.15 + s * 0.08; kL = kR = 0.25; break;
       case 'trophy': aL = aR = -2.95; eL = eR = -0.1; aLz = 0.22; aRz = -0.22; lean = -0.06; bob = Math.sin(p * 1.5) * 0.015; break;   // a catch held up over the head in both hands

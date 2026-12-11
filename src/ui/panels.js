@@ -33,8 +33,8 @@ const WEATHER_IC = { clear: 'sun', rain: 'rain', storm: 'storm', fog: 'fog', sno
 const condBits = (f, only = ' only') => [[METHOD_IC[f.method], f.method], f.when ? [WHEN_IC[f.when], f.when + only] : null, f.weather ? [WEATHER_IC[f.weather], f.weather + only] : null, f.hostile ? ['warn', 'attacks boats'] : null]
   .filter(Boolean).map(([ic, t], i) => [i ? ' · ' : '', icon(ic), ' ' + t]);
 const pct = (v) => Math.round(v * 100) + '%';
-const KEYS = [['W A S D', 'walk / row / steer'], ['SHIFT', 'sprint ashore'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'cast, hook, reel'], ['Q', 'cycle rod rig'], ['C', 'toss chum slick'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'], ['P', 'pots (Puffin Skiff and up)'], ['L', 'longline (Longliner and up)'], ['G', 'purse seine (Seiner and up)'], ['B', 'diving bell (Abyss Explorer)'],
-  ['J', 'journal'], ['M', 'chart of the sea'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
+const KEYS = [['W A S D', 'walk / row / steer'], ['SHIFT', 'sprint ashore'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'hold to reel · ease off on strong runs'], ['Q', 'cycle rod rig'], ['C', 'toss chum slick'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'], ['P', 'pots (Puffin Skiff and up)'], ['L', 'longline (Longliner and up)'], ['G', 'purse seine (Seiner and up)'], ['B', 'diving bell (Abyss Explorer)'],
+  ['J', 'journal'], ['M', 'chart of the sea'], ['TAB', 'fish hold'], ['A / D', 'hold against the fish’s direction'], ['SPACE', 'tap on splashdown or when the rings meet to net your catch'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
 const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('span', {}, h('kbd', {}, k), t)));
 
 // One-line summary of what a tier of an upgrade track does.
