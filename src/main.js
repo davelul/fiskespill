@@ -34,6 +34,7 @@ import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
 import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
+import { StrangeEdge } from './world/edge.js';
 import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
@@ -70,6 +71,7 @@ class Game {
     this.portBy = { coralQuay: this.ports, ironholm: this.iron };   // the ports at sea, by their place on the map
     for (const o of this.outposts) this.portBy[o.place] = o;
     this.ice = new PackIce(this);
+    this.edge = new StrangeEdge(this);
     this.rescue = new Rescue(this);
     this.world.extra = this.life.colliders;      // passing boats are solid too
     this.fishing = new Fishing(this);
@@ -722,6 +724,7 @@ class Game {
       this.iron.update(dt, this.time);
       for (const o of this.outposts) o.update(dt, this.time);
       this.ice.update(dt, this.time);
+      this.edge.update(dt);
       this.rescue.update(dt);
       this.worldmap.update(dt);
       this.observe.update(dt);
@@ -777,13 +780,15 @@ class Game {
     if (zone.id === this.zoneId) return;
     const out = zone.id > this.zoneId;
     this.zoneId = zone.id;
+    // phase D: the banner says straight away if this boat is not built for these waters
+    const rough = zone.wave * 0.9 > this.ship.stats.wave, warn = rough ? `Too rough for the ${this.ship.stats.ship.name}. Turn back.` : '';
     if (!s.zones[zone.id]) {
       s.zones[zone.id] = true;
-      this.hud.showBanner('NEW WATERS DISCOVERED', zone.name, zone.tag, 5.5);
+      this.hud.showBanner('NEW WATERS DISCOVERED', zone.name, warn || zone.tag, 5.5);
       audio.play('unlock');
       refreshContracts();
-    } else this.hud.showBanner(out ? 'ENTERING' : 'BACK IN', zone.name, '', 2.4);
-    if (out && zone.wave * 0.9 > this.ship.stats.wave) this._later(3, () => this.hud.showHint(`${ico('warn')} The swell out here is more than your ${this.ship.stats.ship.name} is built for.`, 6));
+    } else this.hud.showBanner(out ? 'ENTERING' : 'BACK IN', zone.name, warn, rough ? 4 : 2.4);
+    if (rough) { audio.play('warning', { volume: 0.5 }); this._later(4, () => this.hud.showHint(`${ico('warn')} The swell out here is more than your ${this.ship.stats.ship.name} is built for. The waves will break over her.`, 6)); }
     if (out && zone.danger >= 2 && !this.ship.stats.harpoon && !s.flags.tMonster) { s.flags.tMonster = true; this._later(7, () => this.hud.showHint('They say things with teeth live out here. A harpoon would be wise.', 6)); }
   }
 
