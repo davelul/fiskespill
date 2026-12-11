@@ -151,7 +151,8 @@ export function boatStats(s = G.s) {
     lineKg: line.kg, lineTier: s.up.line ?? 0,
     luck: lure.luck + crewLevel('scientist') * 0.06 * cb + carried(s).reduce((a, r) => a + (r.luck ?? 0), 0) + sushiBentoBonus(s).luck,
     bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1) * sushiBentoBonus(s).bite,
-    harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
+    // Leviathan's Bane (phase E): her bow cannon fires any harpoon harder, further and faster
+    harpoon: s.up.harpoon > 0 ? { power: (harp.power + (s.ship === 'bane' ? 1 : 0)) * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range * (s.ship === 'bane' ? 1.35 : 1), reload: harp.reload * (s.ship === 'bane' ? 0.7 : 1), tier: s.up.harpoon, cannon: s.ship === 'bane' } : null,
     net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
     lightRange: t('lights').glow, nightBonus: t('lights').night * carried(s).reduce((m, r) => m * (r.night ?? 1), 1),
     sonar: t('sonar').range * (1 + crewLevel('navigator') * 0.1 * cb),

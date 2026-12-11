@@ -292,7 +292,7 @@ export class Hunt {
   _startFight(c) {
     const g = this.g, ship = g.ship, hp = ship.stats.harpoon;
     // Leviathan's Bane was built for one fight
-    const gap = c.lvl - hp.power - (c.boss && G.s.ship === 'bane' ? 1.5 : 0);
+    const gap = c.lvl - hp.power - ((c.boss || c.sp.hostile) && G.s.ship === 'bane' ? 1.5 : 0);
     c.hits++;
     c.state = 'hooked';
     const d = Math.hypot(c.x - ship.x, c.z - ship.z);
