@@ -56,6 +56,7 @@ export function newState() {
     chart: '',       // the world map: which 100 m squares of sea you have seen (ui/worldmap.js)
     trophies: [],    // rare fish mounted on the wall of the Rusty Anchor (quest 31), by species id
     rescue: null,    // a boat calling for a tow (world/rescue.js): { x, z, h, zone, seed, until, to }
+    sushi: { tier: 0, mission: 0, vault: 0, stock: 0, quality: 1, chefs: {}, earned: 0, mealDay: 0, delivered: 0 },
   };
 }
 
@@ -80,6 +81,7 @@ export function loadGame() {
       stats: { ...base.stats, ...data.stats },
       settings: { ...base.settings, ...data.settings },
       open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps }, cargo: { ...data.cargo },
+      sushi: { ...base.sushi, ...(data.sushi ?? {}), chefs: { ...(data.sushi?.chefs ?? {}) } },
     };
     G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
     if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
@@ -147,8 +149,8 @@ export function boatStats(s = G.s) {
     holdCap: Math.round(ship.hold * t('hold').cap),
     rodPower: rod.power, cast: rod.cast, hookWindow: rod.window,
     lineKg: line.kg,
-    luck: lure.luck + crewLevel('scientist') * 0.06 * cb + carried(s).reduce((a, r) => a + (r.luck ?? 0), 0),
-    bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1),
+    luck: lure.luck + crewLevel('scientist') * 0.06 * cb + carried(s).reduce((a, r) => a + (r.luck ?? 0), 0) + sushiBentoBonus(s).luck,
+    bite: lure.bite * (1 + crewLevel('cook') * 0.04) * carried(s).reduce((m, r) => m * (r.bite ?? 1), 1) * sushiBentoBonus(s).bite,
     harpoon: s.up.harpoon > 0 ? { power: harp.power * (1 + crewLevel('harpooner') * 0.08 * cb), range: harp.range, reload: harp.reload, tier: s.up.harpoon } : null,
     net: s.up.net > 0 ? { cap: net.cap, rate: net.rate * (1 + crewLevel('deckhand') * 0.15 * cb), luck: net.luck, tier: s.up.net, auto: crewLevel('deckhand') > 0 } : null,
     lightRange: t('lights').glow, nightBonus: t('lights').night * carried(s).reduce((m, r) => m * (r.night ?? 1), 1),
@@ -568,6 +570,127 @@ export function mythicStatus(zone, s = G.s) {
   const caught = !!(sp && s.journal[sp.id]);
   const unlocked = caught || have >= need || !!(sp && s.seen[sp.id]);
   return { sp, have, need, total: list.length, caught, unlocked };
+}
+
+// ---------------------------------------------------------------------------
+// Player-owned business: Saltwhistle Sushi (passive income + chefs + bento)
+// ---------------------------------------------------------------------------
+export const SUSHI_TIERS = [
+  { tier: 0, name: 'Vacant Waterfront Lot', price: 0, baseDay: 0, mult: 1, cap: 0, luck: 0, bite: 1, desc: 'Prime upper-terrace plot overlooking the harbour.' },
+  { tier: 1, name: 'Nori Counter', price: 2500, baseDay: 180, mult: 1.0, cap: 6000, luck: 0.12, bite: 1.06, desc: 'Cozy cedar sushi bar with chochin lanterns & outdoor counter.' },
+  { tier: 2, name: 'Omakase Hall', price: 12000, baseDay: 680, mult: 1.45, cap: 30000, luck: 0.22, bite: 1.12, desc: 'Two-story lantern hall with cherry garden & VIP omakase seating.' },
+  { tier: 3, name: 'Grand Sushi Pavilion', price: 45000, baseDay: 2200, mult: 2.15, cap: 140000, luck: 0.35, bite: 1.2, desc: 'Three-story coastal flagship pagoda crowned with sakura neon.' },
+];
+
+export const SUSHI_CHEFS = [
+  { id: 'mina', name: 'Mina', role: 'Apprentice Itamae', minTier: 1, baseCost: 1500, perDay: 180, qualBonus: 0.04, desc: 'Keeps the rice seasoned and the nigiri rolling all day.' },
+  { id: 'taro', name: 'Taro', role: 'Sashimi Master', minTier: 1, baseCost: 4800, perDay: 460, qualBonus: 0.08, desc: 'Razor-clean cuts that double the margin on coastal fillets.' },
+  { id: 'sora', name: 'Sora', role: 'Omakase Sommelier', minTier: 2, baseCost: 14000, perDay: 1150, qualBonus: 0.16, desc: 'Pairs rare catches with sake — boosts stocked fish profits.' },
+  { id: 'hideo', name: 'Master Hideo', role: 'Five-Star Head Chef', minTier: 3, baseCost: 42000, perDay: 3200, qualBonus: 0.24, desc: 'Draws food critics from across the archipelago.' },
+];
+
+export function sushiState(s = G.s) {
+  if (!s.sushi) s.sushi = { tier: 0, mission: 0, vault: 0, stock: 0, quality: 1, chefs: {}, earned: 0, mealDay: 0, delivered: 0 };
+  if (!s.sushi.chefs) s.sushi.chefs = {};
+  return s.sushi;
+}
+export function sushiChefCost(chef, lvl) { return Math.round(chef.baseCost * Math.pow(1.75, lvl) / 50) * 50; }
+export function sushiChefCount(s = G.s) { const su = sushiState(s); return Object.values(su.chefs).filter((l) => l > 0).length; }
+export function sushiBentoBonus(s = G.s) {
+  const su = sushiState(s);
+  if (su.tier < 1 || su.mealDay !== s.day) return { luck: 0, bite: 1 };
+  const t = SUSHI_TIERS[clamp(su.tier, 0, SUSHI_TIERS.length - 1)];
+  return { luck: t.luck, bite: t.bite };
+}
+export function sushiDailyRate(s = G.s) {
+  const su = sushiState(s);
+  if (su.tier < 1) return 0;
+  const t = SUSHI_TIERS[clamp(su.tier, 0, SUSHI_TIERS.length - 1)];
+  let base = t.baseDay, qBoost = 0;
+  for (const ch of SUSHI_CHEFS) {
+    const lvl = su.chefs[ch.id] ?? 0;
+    if (lvl > 0) { base += ch.perDay * lvl; qBoost += ch.qualBonus * lvl; }
+  }
+  const hasStock = su.stock > 0.01;
+  const qual = clamp(su.quality ?? 1, 1, 5);
+  const stockMult = hasStock ? (1.65 + (qual - 1) * 0.48 + qBoost) : 1.0;
+  return Math.round(base * t.mult * stockMult);
+}
+export function tickSushi(s = G.s, hours = 0) {
+  const su = sushiState(s);
+  if (su.tier < 1 || hours <= 0) return 0;
+  const t = SUSHI_TIERS[clamp(su.tier, 0, SUSHI_TIERS.length - 1)];
+  const rate = sushiDailyRate(s);
+  const earned = rate * (hours / 24);
+  const prev = su.vault;
+  su.vault = Math.min(t.cap, su.vault + earned);
+  if (su.stock > 0) su.stock = Math.max(0, su.stock - hours * (0.45 + su.tier * 0.2));
+  return su.vault - prev;
+}
+export function collectSushi(s = G.s) {
+  const su = sushiState(s);
+  const amt = Math.floor(su.vault);
+  if (amt <= 0) return 0;
+  su.vault -= amt;
+  su.earned = (su.earned ?? 0) + amt;
+  s.money += amt;
+  s.stats.earned += amt;
+  G.dirty = true;
+  return amt;
+}
+export function buySushiTier(s = G.s) {
+  const su = sushiState(s);
+  const next = SUSHI_TIERS[su.tier + 1];
+  if (!next || s.money < next.price) return false;
+  s.money -= next.price;
+  su.tier = next.tier;
+  if (su.tier === 1 && su.mission < 1) su.mission = 1;
+  if (su.tier >= 2 && sushiChefCount(s) >= 2 && su.mission < 4) su.mission = 4;
+  G.dirty = true;
+  return true;
+}
+export function hireSushiChef(id, s = G.s) {
+  const su = sushiState(s);
+  const ch = SUSHI_CHEFS.find((c) => c.id === id);
+  if (!ch || su.tier < ch.minTier) return false;
+  const lvl = su.chefs[id] ?? 0;
+  if (lvl >= 5) return false;
+  const cost = sushiChefCost(ch, lvl);
+  if (s.money < cost) return false;
+  s.money -= cost;
+  su.chefs[id] = lvl + 1;
+  if (su.mission === 2 && sushiChefCount(s) >= 1) su.mission = 3;
+  if (su.mission === 3 && su.tier >= 2 && sushiChefCount(s) >= 2) su.mission = 4;
+  G.dirty = true;
+  return true;
+}
+export function stockSushiFish(items, s = G.s) {
+  const su = sushiState(s);
+  if (su.tier < 1 || !items.length) return { count: 0, servings: 0 };
+  const set = new Set(items);
+  let servings = 0, qSum = 0;
+  for (const it of items) {
+    const sp = FISH_BY_ID[it.id];
+    const r = sp ? sp.rarity : 0;
+    const sv = 1.6 + r * 0.85;
+    servings += sv;
+    qSum += sv * clamp(1 + r, 1, 5);
+  }
+  s.hold = s.hold.filter((h) => !set.has(h));
+  const oldS = su.stock ?? 0, newS = Math.min(80, oldS + servings);
+  su.quality = oldS + servings > 0 ? clamp((oldS * (su.quality ?? 1) + qSum) / (oldS + servings), 1, 5) : 1;
+  su.stock = newS;
+  su.delivered = (su.delivered ?? 0) + items.length;
+  if (su.mission === 1 && su.delivered >= 5) su.mission = 2;
+  G.dirty = true;
+  return { count: items.length, servings: Math.round(servings) };
+}
+export function eatSushiBento(s = G.s) {
+  const su = sushiState(s);
+  if (su.tier < 1 || su.mealDay === s.day) return false;
+  su.mealDay = s.day;
+  G.dirty = true;
+  return true;
 }
 
 export { FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES, BAIT_RIGS, RIG_BY_ID };

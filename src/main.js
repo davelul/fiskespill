@@ -35,7 +35,7 @@ import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
 import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
-import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs } from './game/state.js';
+import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
@@ -391,6 +391,8 @@ class Game {
     const s = G.s;
     this.panels.fade('<h2 style="color:#cfe6ff">Zzz…</h2>The Rusty Anchor creaks you to sleep.', 1.3, () => {
       if (!this.coop.rest(hour)) { // with a crew, sleeping moves the clock for everyone, through the host
+        const slept = hour > s.time ? hour - s.time : 24 - s.time + hour;
+        tickSushi(s, slept);
         if (hour <= s.time) this._newDay();
         s.time = hour;
         this.weather.set(this.weather.pick(ZONES[1]), true);
@@ -398,7 +400,14 @@ class Game {
       saveGame();
     }, () => this.panels.renderHarbor());
   }
-  _newDay() { G.s.day++; if (this.mode === 'sea') this.hud.toast(`${ico('dawn')} Day ${G.s.day} — new hotspots, new prices at the market`); }
+  _newDay() {
+    G.s.day++;
+    if (this.mode === 'sea') this.hud.toast(`${ico('dawn')} Day ${G.s.day} — new hotspots, new prices at the market`);
+    const su = G.s.sushi;
+    if (su && su.tier >= 1 && Math.floor(su.vault ?? 0) >= 50) {
+      this.hud.toast(`${ico('pot')} Saltwhistle Sushi register: <span class="money">${fmtMoney(Math.floor(su.vault))}</span> ready to collect!`, 5);
+    }
+  }
 
   onBoatChanged(newShip = false) {
     this.ship.rebuild();
@@ -572,7 +581,9 @@ class Game {
     // ---- time of day ----
     // (in co-op the clock runs even in port; a guest's days are counted from the host's clock)
     if (dt > 0 && (sailing || ashore || coop.active)) {
-      s.time += (dt * 24) / DAY_LENGTH;
+      const dtH = (dt * 24) / DAY_LENGTH;
+      s.time += dtH;
+      tickSushi(s, dtH);
       if (s.time >= 24) { s.time -= 24; if (!coop.active || coop.isHost) this._newDay(); }
       if (sailing) s.stats.playTime += dt;
     }

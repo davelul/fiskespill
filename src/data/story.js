@@ -154,6 +154,14 @@ export const NPCS = {
       ['Iron by the load, oil by the barrel, and opinions for free.', 'Boats coming and going again. I had forgotten how much I like shouting at sailors.'],
     ],
   },
+  kenji: {
+    name: 'Chef Kenji Sato', short: 'Chef Kenji', where: 'on the upper terrace', at: [6.8, -7.2], face: 0.25, minStage: 1,
+    outfit: { coat: 0xf7f5ef, pants: 0x1e242c, skin: 0xf0cba4, hat: 'bandana', hatCol: 0xc83a48, hair: 0x1e1e24, boots: 0x24262c },
+    chat: [
+      ['Look at this view over the basin. Cold northern fish, warm cedar, neon on the rain — Saltwhistle is begging for a sushi bar.', 'Give me a counter and fresh catch from your hold, and we will have sailors lining up down the stairs.'],
+      ['Best sashimi on the whole coast! Keep the kitchen stocked with rare catches and watch the register sing.', 'Do not forget your daily bento before you sail — a sharp angler never fishes hungry.'],
+    ],
+  },
 };
 
 // The ports out at sea: the place on the map, the flag that says you have found it, and the quest that finds it.
@@ -167,6 +175,7 @@ export const PORTS = {
 // Where someone is right now: 'town', a port id ('coral'), or null (not anywhere you can find them yet).
 export function npcAt(id, s) {
   const d = NPCS[id];
+  if (d.minStage && (s.stage ?? 0) < d.minStage) return null;
   if (!d.port) return 'town';
   if (d.moves && s.done[d.moves]) return 'town';
   if (d.appears && !s.done[d.appears] && !(s.quest?.id === d.appears && s.quest.step > 0)) return null;

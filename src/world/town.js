@@ -494,6 +494,7 @@ export class Town {
     this.rev = q?.rev ?? -1;
     for (const id in this.boards) this.boards[id].m.visible = !s.open[id];
     this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
+    this.harbor.setSushiTier?.(s.sushi?.tier ?? 0);
     this.harbor.setHull(s.hull ?? 0.08);
     this.g.landmarks?.refresh();
     for (const id in this.pickups) this.pickups[id].m.visible = !!q?.wants(id);
@@ -526,6 +527,14 @@ export class Town {
       const p = this.harbor.places[id], open = !!s.open[id];
       out.push({ x: p.x, z: p.z, r: 2.1, pri: 0.5, label: open ? (id === 'market' ? 'Sell your catch at the fish market' : `Enter ${SHOPS[id].name}`) : `Look at ${SHOPS[id].name}`,
         act: () => { if (open) g.openShop(id); else { audio.play('error', { volume: 0.5 }); g.hud.showHint(SHOPS[id].closed, 6); } } });
+    }
+    if ((s.stage ?? 0) >= 1 && this.harbor.places.sushi) {
+      const p = this.harbor.places.sushi, su = s.sushi ?? { tier: 0, vault: 0 };
+      const ready = Math.floor(su.vault ?? 0);
+      const lbl = su.tier >= 1
+        ? `Enter Saltwhistle Sushi${ready > 0 ? ` ($${ready.toLocaleString()} ready)` : ''}`
+        : 'Inspect Waterfront Lot (For Sale)';
+      out.push({ x: p.x, z: p.z, r: 2.4, pri: 0.6, label: lbl, act: () => g.openShop('sushi') });
     }
     for (const id in this.pickups) { const p = this.pickups[id]; if (p.m.visible) out.push({ x: p.x, z: p.z, r: 1.9, pri: -1, label: `Pick up the ${p.d.name}`, act: () => { if (q.pickup(id)) { g.hud.toast(`Picked up: <b>${p.d.name}</b>`, 3); this.refresh(); } } }); }
     if (q.lighting) this.harbor.lamps.forEach(({ x, y, z, quest }, i) => { if (quest && !s.lamps[i]) out.push({ x, z, r: 2.8, pri: -1, label: 'Light the lamp', act: () => { if (q.lamp(i)) { g.fx.spark?.(x, y, z); this.refresh(); } } }); });

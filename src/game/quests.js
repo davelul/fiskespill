@@ -1,7 +1,7 @@
 // The quest log: runs the story in data/story.js. One quest at a time, each a
 // short list of steps; the people in town start and finish them.
 
-import { G, saveGame, CARGO, addCargo, fitEngine } from './state.js';
+import { G, saveGame, CARGO, addCargo, fitEngine, sushiState, sushiChefCount } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, PORTS, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
 import { PLACES, BUOY_SPOTS, SURVEY_SPOTS, LANE_SPOTS } from '../world/landmarks.js';
@@ -35,6 +35,15 @@ export class Quests {
 
   // What hangs over a person's head: '!' has a quest for you, '?' is waiting for you.
   marker(npc) {
+    if (npc === 'kenji') {
+      const su = sushiState();
+      if (su.mission === 0) return { ch: '!', ready: true };
+      if (su.mission === 1) return { ch: '?', ready: (su.delivered ?? 0) >= 5 };
+      if (su.mission === 2) return { ch: '?', ready: !G.s.flags.sushiBonus1 || sushiChefCount() >= 1 };
+      if (su.mission === 3) return { ch: '?', ready: !G.s.flags.sushiBonus2 || (su.tier >= 2 && sushiChefCount() >= 2) };
+      if (su.mission >= 4 && !G.s.flags.sushiBonus3) return { ch: '?', ready: true };
+      return null;
+    }
     const st = this.step;
     if (st && st.npc === npc && (st.type === 'talk' || st.type === 'deliver' || st.type === 'pay' || st.type === 'cargo')) return { ch: '?', ready: st.type === 'deliver' ? this.have(st) >= st.n : st.type === 'pay' ? G.s.money >= st.money : st.type === 'cargo' ? (G.s.cargo[st.item] ?? 0) > 0 : true };
     const nx = this.next;
@@ -129,10 +138,69 @@ export class Quests {
         await this._advance(id);
         return;
       }
+      if (id === 'kenji') { await this._talkKenji(); return; }
       const nx = this.next;
       if (nx && nx.giver === id) { await this._offer(nx); return; }
       await D.say([[id, this._chat(id)]]);
     } finally { this.busy = false; this.rev++; }
+  }
+
+  // Independent side mission: "Taste of Saltwhistle" — buy your own Sushi Bar, stock fish, hire chefs & expand!
+  async _talkKenji() {
+    const D = this.g.dialogue, s = G.s, su = sushiState(s);
+    if (su.tier === 0) {
+      await D.say([
+        ['kenji', 'Ah! The captain who brought the fish back to Saltwhistle. Kenji Sato — sushi chef, formerly of three harbours and zero regrets.'],
+        ['kenji', 'Look at this terrace lot beside me. Overlooking the plaza, smelling of salt spray. Buy the deed for $2,500 and we open Saltwhistle Sushi together!'],
+        ['kenji', 'You keep all the profits in the register — passive coin every hour you are out at sea, plus a fresh daily bento box for your crew. Inspect the FOR SALE sign right next to me when you are ready!'],
+      ]);
+      this.g.openShop('sushi');
+      return;
+    }
+    if (su.mission === 1) {
+      await D.say([
+        ['kenji', 'Our cedar counter smells like heaven — now we just need fish! Stock at least 5 fresh fish into the kitchen inside Saltwhistle Sushi.'],
+        ['kenji', 'The rarer the fish you stock, the higher our star rating and daily passive income climb.'],
+      ]);
+      this.g.openShop('sushi');
+      return;
+    }
+    if (su.mission === 2) {
+      if (!s.flags.sushiBonus1) {
+        s.flags.sushiBonus1 = true; s.money += 450; s.stats.earned += 450; saveGame(); audio.play('quest');
+        this.g.hud.toast(`Side Mission Milestone: <b>Kitchen Stocked!</b> +<span class="money">$450</span>`, 4.5);
+      }
+      await D.say([
+        ['kenji', 'Five-star freshness! Sailors are already queueing on the stairs — I cannot slice fast enough alone!'],
+        ['kenji', 'Step inside and hire your first Sushi Chef. Mina is eager to start, and every chef you hire multiplies your daily passive income.'],
+      ]);
+      this.g.openShop('sushi');
+      return;
+    }
+    if (su.mission === 3) {
+      if (!s.flags.sushiBonus2) {
+        s.flags.sushiBonus2 = true; s.money += 1200; s.stats.earned += 1200; saveGame(); audio.play('quest');
+        this.g.hud.toast(`Side Mission Milestone: <b>First Chef Hired!</b> +<span class="money">$1,200</span>`, 4.5);
+      }
+      await D.say([
+        ['kenji', 'Now this is a real kitchen! One last dream: expand our counter into the two-story Omakase Hall and staff at least 2 chefs.'],
+        ['kenji', 'Once the cherry tree blooms on this terrace, Saltwhistle Sushi will be famous from Coral Quay to Frostfang!'],
+      ]);
+      this.g.openShop('sushi');
+      return;
+    }
+    if (!s.flags.sushiBonus3) {
+      s.flags.sushiBonus3 = true; s.money += 5000; s.stats.earned += 5000; saveGame(); audio.play('quest');
+      this.g.hud.toast(`Side Mission Complete: <b>Taste of Saltwhistle!</b> +<span class="money">$5,000</span>`, 5.5);
+      await D.say([
+        ['kenji', 'Look at her glowing over the harbour! From an empty terrace lot to the finest sushi house on the northern coast!'],
+        ['kenji', 'Keep upgrading to the Grand Sushi Pavilion and hiring Master Hideo — and remember to collect your register and grab your free daily bento!'],
+      ]);
+      this.g.openShop('sushi');
+      return;
+    }
+    await D.say([['kenji', this._chat('kenji')]]);
+    this.g.openShop('sushi');
   }
 
   // Hand over what cargo you have; the step is done when the whole amount has arrived.

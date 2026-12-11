@@ -7,6 +7,7 @@ import {
   repairCost, repair, hireOffer, hireOrTrain, dismissCrew, refreshContracts, deliverContract, journalProgress, zoneReward, mythicStatus,
   saveGame, hasSave, wipeSave, exportSave, importSave, FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES,
   CARGO, addCargo, holdFree, tradeToday,
+  SUSHI_TIERS, SUSHI_CHEFS, sushiState, sushiChefCost, sushiChefCount, sushiDailyRate, collectSushi, buySushiTier, hireSushiChef, stockSushiFish, eatSushiBento,
 } from '../game/state.js';
 import { NPCS } from '../data/story.js';
 
@@ -220,7 +221,7 @@ export class Panels {
     const scroll = keepScroll ? el.querySelector('.body')?.scrollTop ?? 0 : 0;
     el.innerHTML = '';
     // one counter at a time: you walked up to this door
-    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'] }[this.tab];
+    const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], sushi: ['pot', 'Saltwhistle Sushi'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'] }[this.tab];
     const port = ['coral', 'iron', 'frost', 'lantern'].includes(this.tab) && g.mode === 'sea';
     el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
@@ -272,6 +273,194 @@ export class Panels {
         h('span', { class: 'w' }, fmtWeight(gr.kg)),
         h('span', { class: 'v money' }, fmtMoney(gr.val)),
         this._btn('Sell', () => this._sell(gr.items), 'small')));
+    }
+  }
+
+  // ---- Saltwhistle Sushi: player-owned restaurant (passive income, chefs, bento, 3D upgrades) ----
+  _sushi(body) {
+    const s = G.s, su = sushiState(s);
+    const tierInfo = SUSHI_TIERS[clamp(su.tier, 0, SUSHI_TIERS.length - 1)];
+    const nextTier = SUSHI_TIERS[su.tier + 1] ?? null;
+    const chefCount = sushiChefCount(s);
+
+    // Side Mission Tracker ("Taste of Saltwhistle")
+    const missionSteps = [
+      'Step 1/4: Purchase the Waterfront Terrace Lot ($2,500) to open your Nori Counter.',
+      `Step 2/4: Stock 5 fresh fish into the kitchen (${Math.min(5, su.delivered ?? 0)}/5 stocked).`,
+      'Step 3/4: Hire your first Sushi Chef below (speak with Chef Kenji outside for a $450 bonus!).',
+      `Step 4/4: Upgrade to the Omakase Hall (Tier 2) & staff 2 chefs (${chefCount}/2 chefs).`,
+      'Complete! Speak with Chef Kenji outside if you have not claimed your $5,000 bonus.',
+    ];
+    const doneAll = su.mission >= 4 && !!s.flags.sushiBonus3;
+    const mPct = doneAll ? 100 : clamp((su.mission / 4) * 100, 0, 100);
+    body.append(h('div', { class: 'sec' }, doneAll ? 'SALTWHISTLE FLAGSHIP BUSINESS' : 'SIDE MISSION · TASTE OF SALTWHISTLE'));
+    body.append(h('div', { class: 'item' },
+      h('div', { class: 'ico' }, icon('star')),
+      h('div', { class: 'mid' },
+        h('div', { class: 'lv' }, doneAll ? 'MISSION COMPLETE' : `TASTE OF SALTWHISTLE · ${Math.min(4, su.mission)}/4`),
+        h('div', { class: 't' }, tierInfo.name),
+        h('div', { class: 'd' }, doneAll ? `Lifetime register earnings: ${fmtMoney(su.earned ?? 0)}. Keep upgrading to the Grand Sushi Pavilion & hiring Master Hideo!` : missionSteps[clamp(su.mission, 0, 4)]),
+        h('div', { class: 'bar', style: { marginTop: '6px', maxWidth: '280px' } },
+          h('i', { style: { width: mPct + '%', background: doneAll ? 'var(--good)' : '#f28eb6' } }),
+          h('span', {}, doneAll ? '5-Star Reputation' : `Progress ${Math.round(mPct)}%`)))));
+
+    // Unowned state (Tier 0): purchase waterfront lot deed
+    if (su.tier < 1) {
+      const t1 = SUSHI_TIERS[1];
+      const afford = s.money >= t1.price;
+      body.append(h('div', { class: 'sec' }, 'WATERFRONT PROPERTY DEED'));
+      body.append(h('div', { class: 'note' }, 'Own your very own sushi restaurant on the upper terrace overlooking Saltwhistle Plaza! It earns passive coins every hour while you sail or sleep, lets you hire & train up to 4 chefs, turns rare catches into huge profit multipliers, and serves a free daily Bento Box buff.'));
+      body.append(h('div', { class: 'item' },
+        h('div', { class: 'ico' }, icon('home')),
+        h('div', { class: 'mid' },
+          h('div', { class: 'lv' }, 'TIER 1 · FOR SALE'),
+          h('div', { class: 't' }, `Buy Lot & Build ${t1.name}`),
+          h('div', { class: 'd' }, t1.desc),
+          h('div', { class: 'next' }, icon('up'), ` Base ${fmtMoney(t1.baseDay)}/day`, h('span', { class: 'delta' }, `Register cap ${fmtMoney(t1.cap)}`), h('span', { class: 'delta' }, `Daily Bento +${pct(t1.luck)} Luck`))),
+        h('div', { class: 'right' },
+          this._btn(`Buy · ${fmtMoney(t1.price)}`, () => {
+            if (buySushiTier()) {
+              audio.play('buy'); audio.play('quest', { delay: 0.2 });
+              this.g.town.refresh(); this.g.quests.rev++;
+              this.g.hud.showBanner('GRAND OPENING', 'Saltwhistle Sushi', 'Your Nori Counter is open! Stock fresh fish & hire chefs.', 4);
+              this._refresh();
+            }
+          }, 'gold', !afford))));
+      return;
+    }
+
+    // Owned state (Tier 1–3)
+    const rate = sushiDailyRate(s);
+    const vault = Math.floor(su.vault ?? 0);
+    const fillPct = tierInfo.cap > 0 ? clamp((su.vault / tierInfo.cap) * 100, 0, 100) : 0;
+    const stockServ = Math.round(su.stock ?? 0);
+    const stars = '★'.repeat(Math.round(clamp(su.quality ?? 1, 1, 5))) + '☆'.repeat(5 - Math.round(clamp(su.quality ?? 1, 1, 5)));
+    const hasBento = su.mealDay === s.day;
+
+    body.append(h('div', { class: 'sec' }, 'CASH REGISTER & DAILY BENTO'));
+    // Cash Register Card
+    body.append(h('div', { class: 'item' },
+      h('div', { class: 'ico' }, icon('coin')),
+      h('div', { class: 'mid' },
+        h('div', { class: 'lv' }, `PASSIVE INCOME · ${fmtMoney(rate)} / DAY`),
+        h('div', { class: 't' }, `Register: `, h('span', { class: 'money' }, fmtMoney(vault)), ` / ${fmtMoney(tierInfo.cap)}`),
+        h('div', { class: 'd' }, stockServ > 0
+          ? `Kitchen stocked (${stockServ} servings · Menu ${stars}) — earning bonus omakase profits!`
+          : `Kitchen out of fresh fish — running on base rice & nori menu. Stock fish below to boost daily income up to ×3.8!`),
+        h('div', { class: 'bar', style: { marginTop: '6px', maxWidth: '280px' } },
+          h('i', { style: { width: fillPct + '%', background: fillPct >= 95 ? '#f2c94c' : 'var(--good)' } }),
+          h('span', {}, fillPct >= 99 ? 'REGISTER FULL' : `${Math.round(fillPct)}% full`))),
+      h('div', { class: 'right' },
+        this._btn(vault > 0 ? `Collect · ${fmtMoney(vault)}` : 'Register Empty', () => {
+          const got = collectSushi();
+          if (got > 0) {
+            audio.play('sell');
+            for (let i = 0; i < Math.min(5, 1 + Math.floor(Math.log10(got + 1))); i++) audio.play('coin', { delay: 0.08 + i * 0.07, pitch: 1 + i * 0.06 });
+            this.g.hud.toast(`${ico('coin')} Collected <span class="money">${fmtMoney(got)}</span> from Saltwhistle Sushi!`, 4);
+            this._refresh();
+          }
+        }, 'gold', vault <= 0))));
+
+    // Daily Chef's Bento Box Card
+    body.append(h('div', { class: 'item' },
+      h('div', { class: 'ico' }, icon('pot')),
+      h('div', { class: 'mid' },
+        h('div', { class: 'lv' }, `DAILY OWNER'S PERK · FREE`),
+        h('div', { class: 't' }, `Chef's Special Bento (${tierInfo.name})`),
+        h('div', { class: 'd' }, `Fresh nigiri packed for the sea: `, h('b', {}, `+${pct(tierInfo.luck)} Rare Fish Luck`), ` & `, h('b', {}, `+${pct(tierInfo.bite - 1)} Bite Speed`), ` for the rest of Day ${s.day}.`)),
+      h('div', { class: 'right' },
+        hasBento
+          ? h('div', { class: 'lv ok' }, 'ACTIVE TODAY')
+          : this._btn('Claim Bento', () => {
+            if (eatSushiBento()) {
+              audio.play('levelup', { volume: 0.65 });
+              this.g.hud.toast(`${ico('pot')} Chef's Bento eaten! <b>+${pct(tierInfo.luck)} Rare Luck</b> & <b>+${pct(tierInfo.bite - 1)} Bite Speed</b> today.`, 5);
+              this._refresh();
+            }
+          }, 'gold'))));
+
+    // Building Expansion Card
+    if (nextTier) {
+      const afford = s.money >= nextTier.price;
+      body.append(h('div', { class: 'sec' }, 'RESTAURANT EXPANSION'));
+      body.append(h('div', { class: 'item' },
+        h('div', { class: 'ico' }, icon('home')),
+        h('div', { class: 'mid' },
+          h('div', { class: 'lv' }, `TIER ${su.tier} → TIER ${nextTier.tier}`),
+          h('div', { class: 't' }, `Expand to ${nextTier.name}`),
+          h('div', { class: 'd' }, nextTier.desc),
+          h('div', { class: 'next' }, icon('up'), ` Multiplier ×${tierInfo.mult} → ×${nextTier.mult}`,
+            h('span', { class: 'delta' }, `Base ${fmtMoney(tierInfo.baseDay)} → ${fmtMoney(nextTier.baseDay)}/day`),
+            h('span', { class: 'delta' }, `Cap ${fmtMoney(nextTier.cap)}`),
+            h('span', { class: 'delta' }, `Bento +${pct(nextTier.luck)} Luck`))),
+        h('div', { class: 'right' },
+          this._btn(`Build · ${fmtMoney(nextTier.price)}`, () => {
+            if (buySushiTier()) {
+              audio.play('buy'); audio.play('levelup', { delay: 0.25 });
+              this.g.town.refresh(); this.g.quests.rev++;
+              this.g.hud.showBanner('RESTAURANT EXPANDED', nextTier.name, 'Step outside to see your new building lighting up the terrace!', 4.5);
+              this._refresh();
+            }
+          }, 'gold', !afford))));
+    }
+
+    // Sushi Chefs (Hire & Train Lv 1-5)
+    body.append(h('div', { class: 'sec' }, `KITCHEN STAFF · ${chefCount}/${SUSHI_CHEFS.length} CHEFS`));
+    for (const ch of SUSHI_CHEFS) {
+      const lvl = su.chefs[ch.id] ?? 0;
+      const locked = su.tier < ch.minTier;
+      const maxed = lvl >= 5;
+      const cost = sushiChefCost(ch, lvl);
+      const afford = s.money >= cost;
+      const pips = h('span', { class: 'pips' }, Array.from({ length: 5 }, (_, i) => h('i', { class: i < lvl ? 'on' : '' })));
+      const mid = h('div', { class: 'mid' },
+        h('div', { class: 'lv' }, ch.role.toUpperCase(), lvl > 0 ? pips : null),
+        h('div', { class: 't' }, lvl > 0 ? `${ch.name} (Lv ${lvl})` : `Hire ${ch.name}`),
+        h('div', { class: 'd' }, ch.desc),
+        h('div', { class: 'next' }, lvl > 0
+          ? `Contributing +${fmtMoney(ch.perDay * lvl)}/day base · +${pct(ch.qualBonus * lvl)} fish margin`
+          : `Adds +${fmtMoney(ch.perDay)}/day base · +${pct(ch.qualBonus)} fish margin`));
+      const right = h('div', { class: 'right' });
+      if (maxed) right.append(h('div', { class: 'lv ok' }, 'MASTER CHEF'));
+      else if (locked) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(cost)), h('div', { class: 'req' }, `Needs ${SUSHI_TIERS[ch.minTier].name}`));
+      else right.append(this._btn(`${lvl > 0 ? 'Train' : 'Hire'} · ${fmtMoney(cost)}`, () => {
+        if (hireSushiChef(ch.id)) {
+          audio.play('buy'); audio.play(lvl > 0 ? 'levelup' : 'quest', { delay: 0.2 });
+          this.g.quests.rev++;
+          this.g.hud.toast(`${ico('crew')} ${lvl > 0 ? `${ch.name} trained to Lv ${lvl + 1}!` : `<b>${ch.name}</b> joined Saltwhistle Sushi!`}`, 4);
+          this._refresh();
+        }
+      }, 'gold', !afford));
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('crew')), mid, right));
+    }
+
+    // Fresh Fish Kitchen Supply
+    const groups = this._groups();
+    body.append(h('div', { class: 'sec' }, `FRESH FISH SUPPLY · ${stockServ}/80 SERVINGS (${stars})`));
+    body.append(h('div', { class: 'note' }, 'Deliver fresh fish straight from your hold to keep the sushi bar stocked. Uncommon, Rare, Epic & Mythic catches raise your star rating and multiply passive income!'));
+    if (!groups.length) {
+      body.append(h('div', { class: 'note empty' }, 'No fish in your hold right now. Catch fresh fish at sea or off the pier to stock the kitchen.'));
+    } else {
+      const doStock = (items) => {
+        const res = stockSushiFish(items);
+        if (res.count > 0) {
+          audio.play('equip'); audio.play('coin', { delay: 0.12, volume: 0.45 });
+          this.g.quests.rev++;
+          this.g.hud.toast(`${ico('fish')} Stocked <b>${res.count} fish</b> (+${res.servings} sushi servings)!`, 3.5);
+          this._refresh();
+        }
+      };
+      body.append(h('div', { class: 'actions' },
+        this._btn(`Stock all fish (${s.hold.length})`, () => doStock(s.hold.slice()), 'gold')));
+      for (const gr of groups) {
+        const starVal = clamp(1 + gr.sp.rarity, 1, 5);
+        body.append(h('div', { class: 'fishrow' },
+          loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
+          h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`), h('span', { class: 'hot' }, `${'★'.repeat(starVal)} Menu`)),
+          h('span', { class: 'w' }, fmtWeight(gr.kg)),
+          h('span', { class: 'v' }, `+${Math.round(gr.items.length * (1.6 + gr.sp.rarity * 0.85))} srv`),
+          this._btn('Stock', () => doStock(gr.items), 'small')));
+      }
     }
   }
 

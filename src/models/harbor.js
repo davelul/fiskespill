@@ -13,6 +13,7 @@ import { shade, mixHex, lerp, clamp, smoothstep, noise2, makeRng, angDiff } from
 import { buildBoat, makeFlag, waveFlag } from './boat.js';
 import { buildCharacter, OUTFITS } from './character.js';
 import { SHIP_BY_ID } from '../data/ships.js';
+import { buildNorthRoadsStage2, buildNorthRoadsStage3, buildRenovatedShops, buildRenovatedHarbour, buildNorthStage3, buildGrandHotel, buildNorthStage5 } from './renovation.js';
 
 const PI = Math.PI, HP = Math.PI / 2;
 
@@ -132,12 +133,17 @@ function groundY(x, z) {
   if (sy != null) return sy;
   if (ROW.on && x >= ROW.x0 && x <= ROW.x1 && z >= ROW.z0 && z <= ROW.z1) return QY;
   if (z > Q - 0.2) {
-    if (x >= PIER.x0 && x <= PIER.x1 && z <= PIER.z1) return QY;
-    if (x >= PIER.hx0 && x <= PIER.x1 && z >= PIER.hz0 && z <= PIER.z1) return QY;
-    if (Math.abs(x - J2.x) <= J2.hw && z <= J2.z1 && z > Q) return lerp(QY, J2.y, clamp((z - Q) / 3, 0, 1));
+    const px0 = ROW.on ? 37.5 : PIER.x0;
+    const phx0 = ROW.on ? 31.8 : PIER.hx0, phz0 = ROW.on ? 56.5 : PIER.hz0;
+    if (x >= px0 && x <= PIER.x1 && z <= PIER.z1) return QY;
+    if (x >= phx0 && x <= PIER.x1 && z >= phz0 && z <= PIER.z1) return QY;
+    const j2hw = ROW.on && z >= J2.z1 - 1.9 ? 2.25 : (ROW.on ? 1.25 : J2.hw);
+    if (Math.abs(x - J2.x) <= j2hw && z <= J2.z1 + 0.25 && z > Q) return lerp(QY, ROW.on ? 1.05 : J2.y, clamp((z - Q) / 3, 0, 1));
   }
-  if (x > Q && Math.abs(z - J1.z) <= J1.hw && x <= J1.x1) return lerp(QY, J1.y, clamp((x - Q) / 3, 0, 1));
-  if (J3.on && x > Q && Math.abs(z - J3.z) <= J3.hw && x <= J3.x1) return lerp(QY, J3.y, clamp((x - Q) / 3, 0, 1));
+  const j1hw = ROW.on && x >= J1.x1 - 1.9 ? 2.25 : (ROW.on ? 1.25 : J1.hw);
+  if (x > Q && Math.abs(z - J1.z) <= j1hw && x <= J1.x1 + 0.25) return lerp(QY, ROW.on ? 1.05 : J1.y, clamp((x - Q) / 3, 0, 1));
+  const j3hw = ROW.on && x >= J3.x1 - 1.9 ? 2.25 : (ROW.on ? 1.25 : J3.hw);
+  if (J3.on && x > Q && Math.abs(z - J3.z) <= j3hw && x <= J3.x1 + 0.25) return lerp(QY, ROW.on ? 1.05 : J3.y, clamp((x - Q) / 3, 0, 1));
   if (MOLE.on && x >= MOLE.x0 && x <= MOLE.x1 - 0.7 && z >= MOLE.z0 && z <= MOLE.z1) return QY;
   const s = STAIRS;
   if (x >= s.a0 && x <= s.a1 && z <= s.lo && z >= s.hi) return Math.min(T2, QY + s.rise * Math.ceil((s.lo - z) / s.run));
@@ -384,6 +390,64 @@ function signMesh(sg) {
   const m = new THREE.Mesh(geo, toon(0xffffff, { map: tex, transparent: sg.bg == null, side: THREE.FrontSide }));
   m.position.copy(sg.p); m.rotation.y = sg.ry; m.castShadow = false; m.receiveShadow = true;
   return m;
+}
+// Glowing neon-tube shop/landmark signboard: dark enamel cabinet + bloomed neon-tube lettering.
+function neonSign(b, ctx, text, x, y, z, w, h, o = {}) {
+  const frame = o.frame ?? 0x1a222b, bg = o.bg ?? 0x0c141d;
+  b.box(x, y - h / 2 - 0.08, z - 0.09, w + 0.22, h + 0.16, 0.16, frame);
+  b.box(x, y - h / 2, z - 0.02, w + 0.04, h + 0.04, 0.06, bg);
+  const p = wp(b, x, y, z + 0.03), dir = new THREE.Vector3(0, 0, 1).transformDirection(b.m);
+  (ctx.neonSigns ??= []).push({ text, p, ry: Math.atan2(dir.x, dir.z), w, h, glow: o.glow ?? '#5ef2ff', accent: o.accent ?? null, sub: o.sub ?? null });
+}
+function neonSignMesh(sg) {
+  const W = 512, H = Math.max(88, Math.round(W * sg.h / sg.w)), cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#0b131c'; c.fillRect(0, 0, W, H);
+  // outer glowing neon tube border
+  const m = Math.max(8, H * 0.11);
+  c.save();
+  c.strokeStyle = sg.accent ?? sg.glow;
+  c.shadowColor = sg.accent ?? sg.glow;
+  c.shadowBlur = 16;
+  c.lineWidth = Math.max(4, H * 0.055);
+  c.strokeRect(m, m, W - m * 2, H - m * 2);
+  c.strokeStyle = '#ffffff';
+  c.globalAlpha = 0.65;
+  c.lineWidth = Math.max(1.5, H * 0.02);
+  c.strokeRect(m, m, W - m * 2, H - m * 2);
+  c.restore();
+  // neon lettering: colored bloom halo + bright hot white-tinted core
+  let fs = sg.sub ? H * 0.46 : H * 0.58;
+  c.font = `900 ${fs}px system-ui, 'Trebuchet MS', sans-serif`;
+  const tw = c.measureText(sg.text).width, maxW = W * 0.84;
+  if (tw > maxW) { fs *= maxW / tw; c.font = `900 ${fs}px system-ui, 'Trebuchet MS', sans-serif`; }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const cy = sg.sub ? H * 0.41 : H * 0.53;
+  c.save();
+  c.shadowColor = sg.glow; c.shadowBlur = 22;
+  c.fillStyle = sg.glow;
+  c.fillText(sg.text, W / 2, cy);
+  c.shadowBlur = 10;
+  c.fillText(sg.text, W / 2, cy);
+  c.fillStyle = '#ffffff'; c.globalAlpha = 0.72;
+  c.fillText(sg.text, W / 2, cy);
+  if (sg.sub) {
+    const sfs = Math.max(14, H * 0.2);
+    c.font = `700 ${sfs}px system-ui, sans-serif`;
+    c.globalAlpha = 0.92;
+    c.shadowColor = sg.accent ?? sg.glow; c.shadowBlur = 10;
+    c.fillStyle = sg.accent ?? sg.glow;
+    c.fillText(sg.sub, W / 2, H * 0.76);
+  }
+  c.restore();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const geo = new THREE.PlaneGeometry(sg.w, sg.h);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide, toneMapped: false });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(sg.p); mesh.rotation.y = sg.ry; mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.userData.isNeon = true;
+  return mesh;
 }
 function bench(b, x, y, z, ry = 0, col = 0x3f8f8a) {
   b.push().move(x, y, z).rotY(ry);
@@ -852,7 +916,7 @@ function boatHull(b, p = 0.75) {
   for (const z of [-3, 0, 3]) { b.box(0, -0.5, z, 2.4, 0.38, 0.4, C.dark); for (const s of [-1, 1]) b.beam([s * 2.3, -0.5, z], [s * hb((z + L / 2) / L) * 0.98, sheer(0.5) * 0.7, z], 0.07, C.woodA, 4); }
 }
 
-function shipyard(b, ctx) {
+function shipyardShed(b, ctx) {
   const w = 12, d = 10, H = 5.2, wall = 0xd9a441, trim = C.white, teal = 0x2f7f86, rh = 3.0;
   b.push().move(50, QY, 2);
   b.with(SURF.STONE, () => b.box(0, -3, 0, w + 0.3, 3.3, d + 0.3, C.stoneB, { noBottom: true }));
@@ -883,7 +947,9 @@ function shipyard(b, ctx) {
   shopSign(b, ctx, 'SHIPYARD', 0, 4.55, d / 2 + 0.14, 4.6, 0.8, { bg: teal });
   ctx.places.shipyard = wp(b, 0, 0, d / 2 + 1.2);
   b.pop();
+}
 
+function shipyardSlipway(b, ctx) {
   // slipway: stone ramp with timber rails running into the water
   const { x0, x1, z0, z1 } = SLIP, xc = (x0 + x1) / 2;
   for (let z = z0, i = 0; z < z1; z += 1, i++) {
@@ -1327,14 +1393,38 @@ function jetty(b, ctx, len, seed = 0) {
 function scatter(b, g, rng) {
   const occupied = [];
   const free = (x, z, r) => { for (const o of occupied) if ((o[0] - x) ** 2 + (o[1] - z) ** 2 < (o[2] + r) ** 2) return false; return true; };
-  const keep = [[HILL.x, HILL.z, 6.5], [LH.x, LH.z, 12], [-33, 9, 5.5], [9, -33, 5.5], [-10.5, -11.5, 8]];
+  const keep = [
+    [HILL.x, HILL.z, 6.5], [LH.x, LH.z, 12], [-33, 9, 5.5], [9, -33, 5.5],
+    [-23.5, 16.5, 5.5], [-10.5, -11.6, 8.2],
+    [-12.0, -35.0, 9.6], [-0.2, -33.0, 6.6], [-36.5, -16.5, 6.8],
+    [-35.0, -3.5, 5.8], [-21.5, 2.5, 5.8], [16.4, -21.0, 5.8],
+    [36, -19, 5.5], [-19, 36, 5.5], [-7.5, -18.5, 5.2], [-20.5, -21.0, 6.0], [-11.4, -29.8, 4.6], [-2.5, -20.0, 4.2],
+  ];
+  const NORTH_ROADS = [
+    [[-6.5, -6.5], [-14.2, -8.5], [-17.8, -14.5], [-20.5, -21.0], [-24.8, -24.8]],
+    [[-2.0, -6.2], [-2.0, -13.5], [-2.5, -19.5], [-3.0, -25.0]],
+    [[-20.5, -21.0], [-13.5, -24.5], [-6.5, -25.5], [1.5, -25.0], [9.5, -23.0], [14.0, -18.5], [14.4, -7.2]],
+    [[-20.5, -21.0], [-27.2, -15.0], [-28.5, -5.0], [-27.2, 4.5], [-20.8, 9.2], [-14.2, 9.2]],
+    [[-11.2, -25.5], [-11.6, -30.5]],
+    [[-0.2, -25.2], [-0.2, -29.8]],
+    [[-27.5, -14.2], [-33.0, -15.5]],
+  ];
+  const northRoadDist = (x, z) => {
+    let best = 99;
+    for (const p of NORTH_ROADS) for (let i = 0; i < p.length - 1; i++) {
+      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0] - ax, bz = p[i + 1][1] - az;
+      const t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0, 1);
+      best = Math.min(best, Math.hypot(x - ax - bx * t, z - az - bz * t));
+    }
+    return best;
+  };
   for (const k of keep) occupied.push(k);
   for (const [x, z] of GARDENS) occupied.push([x, z, 4.6]);
   const town = (x, z) => { const dq = Math.max(Q - x, Q - z); return dq < 31.5; };
   let trees = 0;
   for (let i = 0; i < 2600 && trees < 150; i++) {
     const x = rng.range(-58, 64), z = rng.range(-58, 64), h = terrainH(x, z);
-    if (h < 1.5 || town(x, z) || pathDist(x, z) < 2.2 || landDist(x, z) < 6.5) continue;
+    if (h < 1.5 || town(x, z) || pathDist(x, z) < 2.2 || northRoadDist(x, z) < 3.2 || landDist(x, z) < 6.5) continue;
     const s = rng.range(0.8, 1.25);
     if (!free(x, z, 1.5 * s)) continue;
     occupied.push([x, z, 1.5 * s]); trees++;
@@ -1363,6 +1453,786 @@ function scatter(b, g, rng) {
       rock(b, x, Math.max(h, -0.5) + 0.1, z, nearLH ? rng.range(0.7, 1.9) : rng.range(0.4, 1.3), rng);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Town Evolution Parts (Stages 0..5)
+// ---------------------------------------------------------------------------
+// Empty weathered stone foundation plot shown before a terrace house is built on it.
+function emptyPlot(b, x, y, z, rot, w, d, seed = 0) {
+  b.push().move(x, y, z).rotY(rot);
+  b.with(SURF.STONE, () => {
+    b.box(0, -1.2, 0, w + 0.2, 1.44, d + 0.2, seed % 2 ? C.stoneB : C.stoneA, { noBottom: true, topColor: 0x7d8072 });
+    // low crumbled perimeter footing walls
+    b.box(0, 0.24, -d / 2 + 0.18, w, 0.42, 0.36, C.stoneC, { noBottom: true });
+    b.box(-w / 2 + 0.18, 0.24, 0, 0.36, 0.34, d - 0.4, C.stoneA, { noBottom: true });
+    b.box(w / 2 - 0.18, 0.24, -0.5, 0.36, 0.26, d * 0.65, C.stoneB, { noBottom: true });
+  });
+  // stacked salvaged beams & weeds waiting for the town to rebuild
+  b.with(SURF.WOOD, () => {
+    for (let i = 0; i < 3; i++) b.box(-0.7 + i * 0.42, 0.24, 0.7, 0.32, 0.18, 2.2, i % 2 ? C.woodA : C.woodB, { noBottom: true });
+    if (seed % 2 === 0) b.box(-0.5, 0.42, 0.7, 0.32, 0.18, 2.0, C.woodC, { noBottom: true });
+  });
+  bush(b, w * 0.28, 0.22, d * 0.22, 0.62, 0x4c8a44);
+  bush(b, -w * 0.3, 0.22, -d * 0.2, 0.52, 0x5c9648);
+  b.pop();
+}
+
+// Creosote timber utility pole with cross-arm & porcelain insulators; returns twin wire attach points [L, R].
+function utilityPole(b, x, y, z, rot = 0, h = 6.2) {
+  b.push().move(x, y, z).rotY(rot);
+  b.cyl(0, 0, 0, 0.17, 0.15, 0.45, C.iron, 6, { noBottom: true });
+  b.with(SURF.WOOD, () => b.cyl(0, 0.4, 0, 0.125, 0.085, h - 0.4, 0x4b3b2c, 6, { noBottom: true }));
+  b.box(0, h - 0.42, 0, 1.32, 0.1, 0.1, 0x3f3226);
+  for (const s of [-1, 1]) {
+    b.beam([0, h - 0.92, 0], [s * 0.46, h - 0.42, 0], 0.025, C.iron, 3);
+    b.cyl(s * 0.52, h - 0.32, 0, 0.055, 0.045, 0.13, 0xdcf0f4, 6);
+  }
+  b.cyl(0, h - 0.32, 0, 0.055, 0.045, 0.13, 0xdcf0f4, 6);
+  const pL = wp(b, -0.52, h - 0.22, 0), pR = wp(b, 0.52, h - 0.22, 0);
+  b.pop();
+  return [pL, pR];
+}
+
+// Sagging dark overhead power cable between two world points.
+function powerWire(b, p0, p1, sag = 0.45, segs = 6) {
+  const at = (t) => [
+    lerp(p0.x, p1.x, t),
+    lerp(p0.y, p1.y, t) - 4 * sag * t * (1 - t),
+    lerp(p0.z, p1.z, t),
+  ];
+  for (let i = 0; i < segs; i++) b.beam(at(i / segs), at((i + 1) / segs), 0.02, 0x242830, 3);
+}
+
+// Overhead festoon light string: dark cord in `b`, glowing warm bulbs in `bg` (toggled at dusk).
+function festoonLights(b, bg, p0, p1, sag = 0.42, sp = 0.78) {
+  const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+  const n = Math.max(2, Math.round(len / sp));
+  const at = (t) => [lerp(p0[0], p1[0], t), lerp(p0[1], p1[1], t) - 4 * sag * t * (1 - t), lerp(p0[2], p1[2], t)];
+  const cols = [0xffdf88, 0xffc662, 0xfff0b2, 0xffb854];
+  for (let i = 0; i < n; i++) {
+    const a = at(i / n), c = at((i + 1) / n);
+    b.beam(a, c, 0.016, 0x2c2a28, 3);
+    if (i > 0) {
+      b.box(a[0], a[1] - 0.06, a[2], 0.05, 0.06, 0.05, C.iron);
+      bg.layer('glow').sphere(a[0], a[1] - 0.13, a[2], 0.085, cols[i % cols.length], 4, 0.1, 0.085, { rings: 2 }).layer('main');
+    }
+  }
+}
+
+// Tall galvanized steel harbour floodlight tower (Stage 4).
+function floodMast(b, bg, ctx, x, y, z, rot = 0, h = 9.0) {
+  b.push().move(x, y, z).rotY(rot);
+  b.with(SURF.STONE, () => b.box(0, 0, 0, 0.88, 0.45, 0.88, C.stoneA, { noBottom: true, topColor: C.cap }));
+  const steel = 0x5c6872, darkS = 0x333a42;
+  b.surf(SURF.METAL);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.beam([sx * 0.28, 0.42, sz * 0.28], [sx * 0.14, h, sz * 0.14], 0.042, steel, 4);
+  }
+  const bays = 6;
+  for (let i = 0; i < bays; i++) {
+    const t0 = i / bays, t1 = (i + 1) / bays;
+    const y0 = lerp(0.45, h, t0), y1 = lerp(0.45, h, t1);
+    const w0 = lerp(0.28, 0.14, t0), w1 = lerp(0.28, 0.14, t1);
+    b.beam([-w0, y0, w0], [w1, y1, w1], 0.022, darkS, 3);
+    b.beam([w0, y0, -w0], [-w1, y1, -w1], 0.022, darkS, 3);
+    b.beam([w0, y0, w0], [w1, y1, -w1], 0.022, darkS, 3);
+    b.beam([-w0, y0, -w0], [-w1, y1, w1], 0.022, darkS, 3);
+  }
+  // top crossbar + twin angled halogen floodlight hoods
+  b.box(0, h, 0, 1.35, 0.12, 0.36, darkS);
+  for (const s of [-0.44, 0.44]) {
+    b.push().move(s, h + 0.18, 0.14).rotX(0.38);
+    b.box(0, 0, -0.06, 0.46, 0.28, 0.22, darkS);
+    b.box(0, 0, 0.06, 0.42, 0.24, 0.03, 0x9aa6ae);
+    b.pop();
+  }
+  b.surf(0);
+  // glowing halogen lenses in night-toggle builder
+  bg.push().move(x, y, z).rotY(rot);
+  for (const s of [-0.44, 0.44]) {
+    bg.push().move(s, h + 0.18, 0.14).rotX(0.38);
+    bg.layer('glow').box(0, 0, 0.085, 0.4, 0.22, 0.03, 0xfff0c8).layer('main');
+    bg.pop();
+  }
+  bg.pop();
+  const lp = wp(b, 0, h - 0.4, 1.2);
+  ctx.floodLights.push({ x: +lp.x.toFixed(2), y: +lp.y.toFixed(2), z: +lp.z.toFixed(2), color: 0xffe8be, range: 17, power: 1.05 });
+  b.pop();
+}
+
+// Stage 2 shop upgrades: busier market, extra tackle displays, cozy tavern patio lantern posts.
+function shopUpgradesStage2(b, ctx) {
+  // Fish Market: extra iced crates & wooden awning display table on west side
+  b.push().move(22.5, QY, 2);
+  for (let i = 0; i < 3; i++) fishCrate(b, -7.2, i * 0.35, 5.2, i + 2, 0.68);
+  barrel(b, -7.5, 0, 4.1, 0.33, 0.85, 0x2f7fb8);
+  barrel(b, 7.2, 0, 4.4, 0.33, 0.85, 0x7a5236);
+  crate(b, 7.2, 0, 5.4, 0.65, 0xb5844c);
+  b.pop();
+  // Tackle Shop: outdoor rod & glass-buoy display stand on south flank
+  b.push().move(2, QY, 45.5).rotY(HP);
+  b.box(-4.65, 0, 2.2, 0.9, 0.85, 1.6, C.woodB, { noBottom: true });
+  for (let i = 0; i < 4; i++) b.beam([-4.65, 0.1, 1.6 + i * 0.4], [-4.45, 3.0, 1.6 + i * 0.4], 0.03, [0xe8782e, 0x2f7fb8, 0xc9a35a, 0x3f8f8a][i], 4, 0.014);
+  for (let i = 0; i < 3; i++) b.sphere(-4.65, 1.02, 1.7 + i * 0.48, 0.18, [0x4fa89a, 0xf2c230, 0xe8502e][i], 5);
+  crabPots(b, -4.8, 0, 0.1, 0.25);
+  b.pop();
+  // The Rusty Anchor: rustic wooden patio lantern posts flanking the barrel tables (clear of Stage 3 pergola corners)
+  for (const z of [16.5, 28.6]) {
+    lampPost(b, ctx, 10.6, QY, z, 2.75);
+  }
+}
+
+// Stage 3: Saltwhistle Power House on the east terrace behind the shipyard (49.2, T2, -11.8).
+function powerHouse(b, bg, ctx) {
+  const w = 6.8, d = 5.6, H = 4.4, brick = 0xa64d38, trim = 0xd8cfc0, roofC = 0x3b4854;
+  b.push().move(49.2, T2, -11.8);
+  b.with(SURF.STONE, () => b.box(0, -3.2, 0, w + 0.35, 3.5, d + 0.35, C.stoneB, { noBottom: true }));
+  b.with(SURF.BRICK, () => b.box(0, 0.3, 0, w, H - 0.3, d, brick, { noBottom: true }), 1.3);
+  // concrete pilasters & cornice
+  for (const x of [-w / 2, -w * 0.18, w * 0.18, w / 2]) b.box(x, 0.3, d / 2, 0.28, H - 0.3, 0.22, trim, { noBottom: true });
+  for (const sx of [-1, 1]) b.box(sx * w / 2, 0.3, -d / 2, 0.28, H - 0.3, 0.28, trim, { noBottom: true });
+  b.box(0, H - 0.16, 0, w + 0.22, 0.22, d + 0.22, trim);
+  // steel double turbine door + tall industrial windows
+  door(b, -2.0, 0.3, d / 2, { col: 0x34495a, trim, w: 1.2, lampSide: -1, ctx });
+  for (const x of [0.2, 2.1]) win(b, x, 2.3, d / 2, 1.15, 2.1, { trim: 0x2c343d });
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => { win(b, -1.2, 2.4, 0, 1.1, 1.9, { trim: 0x2c343d }); win(b, 1.2, 2.4, 0, 1.1, 1.9, { trim: 0x2c343d }); });
+  // metal gable roof + glazed clerestory monitor
+  b.push().move(0, H, 0).rotY(HP); gable(b, d, 2.1, w, roofC, 0.35, 4, brick, trim, SURF.BRICK, SURF.METAL); b.pop();
+  b.with(SURF.METAL, () => b.box(0, H + 1.5, 0, 4.2, 0.85, 1.6, 0x4a5560));
+  b.layer('window').quad([-1.8, H + 1.62, 0.82], [1.8, H + 1.62, 0.82], [1.8, H + 2.22, 0.82], [-1.8, H + 2.22, 0.82], 0xffffff).layer('main');
+  b.with(SURF.METAL, () => b.box(0, H + 2.35, 0, 4.5, 0.14, 1.9, roofC));
+  // riveted iron exhaust stack + steam puff
+  b.with(SURF.METAL, () => {
+    b.cyl(-2.2, H + 0.4, -1.5, 0.56, 0.46, 1.4, C.stoneA, 8);
+    b.cyl(-2.2, H + 1.8, -1.5, 0.42, 0.32, 4.0, 0x363c42, 8);
+    b.cyl(-2.2, H + 3.4, -1.5, 0.46, 0.46, 0.14, 0xd8402e, 8);
+    b.cyl(-2.2, H + 5.7, -1.5, 0.38, 0.38, 0.18, 0x22262a, 8);
+  });
+  ctx.smoke.push(wp(b, -2.2, H + 6.1, -1.5));
+  // front-east transformer pad with steel cooling fins & ceramic bushings
+  b.with(SURF.STONE, () => b.box(2.1, 0, d / 2 + 1.0, 2.2, 0.25, 1.5, C.cap, { noBottom: true }));
+  b.with(SURF.METAL, () => {
+    b.box(2.1, 0.25, d / 2 + 1.0, 1.4, 1.45, 1.0, 0x4b5c66);
+    for (let i = -2; i <= 2; i++) b.box(2.1 + i * 0.28, 0.35, d / 2 + 1.52, 0.08, 1.2, 0.12, 0x35434c);
+  });
+  const bushPts = [];
+  for (const s of [-0.42, 0.42]) {
+    b.cyl(2.1 + s, 1.7, d / 2 + 1.0, 0.09, 0.06, 0.55, 0xdcf0f4, 6);
+    bushPts.push(wp(b, 2.1 + s, 2.28, d / 2 + 1.0));
+  }
+  // yellow hazard guard rail around transformer
+  for (const sx of [-1, 1]) b.box(2.1 + sx * 1.05, 0.25, d / 2 + 1.7, 0.06, 0.9, 0.06, 0xe0a83a);
+  b.box(2.1, 1.08, d / 2 + 1.7, 2.15, 0.06, 0.06, 0xe0a83a);
+  shopSign(b, ctx, 'SALTWHISTLE POWER', 0.4, 3.85, d / 2 + 0.14, 4.8, 0.62, { bg: 0x2c3e50 });
+  // exterior industrial sconce light
+  const lampW = wp(b, -0.8, 3.3, d / 2 + 0.35);
+  b.box(-0.8, 3.4, d / 2 + 0.18, 0.08, 0.08, 0.36, C.iron);
+  b.cyl(-0.8, 3.28, d / 2 + 0.34, 0.22, 0.08, 0.14, 0x2f5f6a, 6);
+  bg.layer('glow').sphere(lampW.x, lampW.y - 0.08, lampW.z, 0.12, 0xffdf94, 5).layer('main');
+  ctx.extraLights.push({ x: +lampW.x.toFixed(2), y: +lampW.y.toFixed(2), z: +(lampW.z + 0.6).toFixed(2), color: 0xffd28c, range: 11, power: 0.95 });
+  b.pop();
+  return bushPts;
+}
+
+// Stage 3: Modernized shops — Cold Storage annex + electric fascia, Tavern pergola + festoon lights,
+// Tackle Shop canopy lamps + neon hook emblem, Harbour Office lit clock dials + signal yardarm, Shipyard floods.
+function shopUpgradesStage3(b, bg, ctx) {
+  // 1) Fish Market: insulated white/steel Cold-Storage Annex on west flank + rooftop condenser + illuminated fascia
+  b.push().move(14.65, QY, -0.2);
+  b.with(SURF.STONE, () => b.box(0, -3, 0, 2.7, 3.2, 4.6, C.stoneA, { noBottom: true }));
+  b.with(SURF.METAL, () => b.box(0, 0.2, 0, 2.5, 3.55, 4.4, 0xf2f7fa, { noBottom: true }), 0.9);
+  b.box(0, 3.22, 0, 2.58, 0.36, 4.48, 0x2f7fb8); // blue marine cold-store stripe
+  b.box(0, 3.75, 0, 2.68, 0.16, 4.58, 0x4a5560);
+  // heavy stainless insulated freezer door facing +Z
+  b.with(SURF.METAL, () => b.box(0, 0.28, 2.24, 1.25, 2.1, 0.12, 0xcad6dc), 0.7);
+  b.box(0.42, 1.15, 2.34, 0.08, 0.42, 0.08, C.iron);
+  // rooftop chiller / condenser unit with louvered grille
+  b.with(SURF.METAL, () => {
+    b.box(0, 3.91, -0.2, 1.55, 0.88, 1.5, 0xadb9c2);
+    b.box(0, 4.04, 0.56, 1.22, 0.6, 0.06, 0x3b444c);
+    b.cyl(0, 4.79, -0.2, 0.5, 0.5, 0.14, 0x5c6872, 8);
+  });
+  shopSign(b, ctx, 'ICE & COLD STORE', 0, 3.12, 2.26, 2.2, 0.42, { bg: 0x1d4f7a });
+  b.pop();
+  // Fish Market electrified front canopy bar + glowing warm-white fascia tube
+  b.box(22.5, QY + 3.42, 6.26, 12.6, 0.18, 0.16, 0x244c6e);
+  bg.layer('glow').box(22.5, QY + 3.36, 6.32, 12.2, 0.09, 0.06, 0xfff0c8).layer('main');
+  for (const x of [17.8, 22.5, 27.2]) {
+    b.cyl(x, QY + 2.52, 8.2, 0.22, 0.08, 0.14, 0x244c6e, 6);
+    bg.layer('glow').sphere(x, QY + 2.46, 8.2, 0.1, 0xffe4a0, 4).layer('main');
+  }
+  ctx.extraLights.push({ x: 14.7, y: QY + 2.6, z: 3.0, color: 0xbce6ff, range: 8, power: 0.72 });
+
+  // 2) The Rusty Anchor: Overhead Timber Pergola & Warm Patio String Lights over barrel tables
+  const px0 = 7.75, px1 = 10.55, pz0 = 17.8, pz1 = 27.2, py = QY + 2.95;
+  b.surf(SURF.WOOD);
+  for (const x of [px0, px1]) for (const z of [pz0, pz1]) b.box(x, QY, z, 0.16, 2.95, 0.16, C.dark, { noBottom: true });
+  for (const x of [px0, px1]) b.box(x, py, (pz0 + pz1) / 2, 0.16, 0.16, pz1 - pz0 + 0.4, C.dark);
+  for (let z = pz0; z <= pz1 + 0.01; z += 1.56) b.box((px0 + px1) / 2, py + 0.14, z, px1 - px0 + 0.55, 0.12, 0.12, C.woodB);
+  b.surf(0);
+  // crisscrossing warm festoon string-lights under the pergola
+  festoonLights(b, bg, [px0, py, pz0], [px1, py, pz0 + 3.1], 0.22, 0.65);
+  festoonLights(b, bg, [px1, py, pz0 + 3.1], [px0, py, pz0 + 6.2], 0.22, 0.65);
+  festoonLights(b, bg, [px0, py, pz0 + 6.2], [px1, py, pz1], 0.22, 0.65);
+  festoonLights(b, bg, [px1, py, pz0], [px0, py, pz0 + 3.1], 0.22, 0.65);
+  festoonLights(b, bg, [px0, py, pz0 + 3.1], [px1, py, pz0 + 6.2], 0.22, 0.65);
+  festoonLights(b, bg, [px1, py, pz0 + 6.2], [px0, py, pz1], 0.22, 0.65);
+  ctx.extraLights.push({ x: 9.2, y: QY + 2.7, z: 22.5, color: 0xffc06a, range: 11, power: 0.95 });
+
+  // 3) Tackle Shop: gooseneck electric canopy lamps + glowing fish-hook emblem on south gable + steel locker
+  for (const z of [43.0, 45.5, 48.0]) {
+    b.box(6.25, QY + 4.35, z, 0.55, 0.06, 0.06, C.iron);
+    b.cyl(6.52, QY + 4.2, z, 0.2, 0.07, 0.14, 0x2f6f4a, 6);
+    bg.layer('glow').sphere(6.52, QY + 4.14, z, 0.09, 0xffe6a6, 4).layer('main');
+  }
+  // glowing amber hook emblem on Tackle Shop south wall (facing camera +Z at z = 49.55)
+  b.box(2.0, QY + 3.6, 49.55, 1.35, 1.45, 0.08, 0x234c38);
+  bg.layer('glow');
+  bg.box(2.0, QY + 4.15, 49.62, 0.1, 0.72, 0.05, 0xffd268);
+  bg.box(2.18, QY + 3.74, 49.62, 0.44, 0.1, 0.05, 0xffd268);
+  bg.box(2.36, QY + 3.84, 49.62, 0.1, 0.34, 0.05, 0xffd268);
+  bg.box(2.0, QY + 4.92, 49.62, 0.22, 0.22, 0.05, 0x62e2c8);
+  bg.layer('main');
+  // modern blue-steel tackle locker beside north wall
+  b.with(SURF.METAL, () => b.box(4.4, QY, 40.9, 1.6, 1.8, 0.9, 0x3b687c, { noBottom: true }), 0.8);
+  ctx.extraLights.push({ x: 7.4, y: QY + 3.9, z: 45.5, color: 0xffd896, range: 9, power: 0.85 });
+
+  // 4) Harbour Office: backlit glowing clock dials at night + maritime signal yardarm on flagpole
+  const cy = QY + 6.85;
+  bg.layer('glow');
+  bg.push().move(33.5, cy, 5.89).rotX(HP); bg.cyl(0, 0, 0, 0.76, 0.76, 0.03, 0xfff0b8, 10); bg.pop();
+  bg.push().move(35.89, cy, 3.5).rotZ(-HP); bg.cyl(0, 0, 0, 0.76, 0.76, 0.03, 0xfff0b8, 10); bg.pop();
+  bg.push().move(31.11, cy, 3.5).rotZ(HP); bg.cyl(0, 0, 0, 0.76, 0.76, 0.03, 0xfff0b8, 10); bg.pop();
+  bg.layer('main');
+  // crisp dark clock hands slightly proud of the glowing dial so it reads sharply day & night
+  b.box(33.5, cy - 0.03, 5.93, 0.08, 0.56, 0.02, C.iron); b.box(33.7, cy - 0.03, 5.93, 0.4, 0.08, 0.02, C.iron);
+  b.box(35.93, cy - 0.03, 3.5, 0.02, 0.56, 0.08, C.iron); b.box(35.93, cy - 0.03, 3.3, 0.02, 0.08, 0.4, C.iron);
+  // maritime signal yardarm on the roof mast
+  b.box(33.5, QY + 14.35, 3.5, 2.8, 0.07, 0.07, C.white);
+  const sigC = [0xe8502e, 0xf2c230, 0x2f7fb8, 0xf4efe2];
+  for (let i = 0; i < 4; i++) {
+    const sx = 33.5 + (i < 2 ? -1.15 : 1.15), sy = QY + 13.7 - (i % 2) * 0.52;
+    b.box(sx, sy, 3.5, 0.03, 0.42, 0.42, sigC[i]);
+  }
+  ctx.extraLights.push({ x: 33.5, y: QY + 7.2, z: 6.8, color: 0xffe4a0, range: 11, power: 0.75 });
+
+  // 5) Shipyard: twin overhead industrial work floodlamps above the wide doorway
+  for (const x of [47.2, 52.8]) {
+    b.box(x, QY + 5.1, 7.25, 0.1, 0.1, 0.48, C.iron);
+    b.box(x, QY + 4.96, 7.45, 0.48, 0.24, 0.22, 0x2c343d);
+    bg.layer('glow').box(x, QY + 4.94, 7.57, 0.4, 0.18, 0.04, 0xfff0c4).layer('main');
+  }
+  ctx.extraLights.push({ x: 50.0, y: QY + 5.0, z: 8.4, color: 0xffe4aa, range: 13, power: 0.9 });
+}
+
+// Stage 3: Utility poles & overhead sagging power distribution cables across Saltwhistle.
+function powerGrid(b, bushPts) {
+  const pT_E = utilityPole(b, 45.2, T2, -5.0, 0, 5.8);
+  const pT_M = utilityPole(b, 28.0, T2, -5.0, 0, 5.8);
+  const pT_C = utilityPole(b, 10.0, T2, -5.0, PI * 0.25, 5.8);
+  const pT_W = utilityPole(b, -5.0, T2, 11.0, HP, 5.8);
+  const pT_S = utilityPole(b, -5.0, T2, 29.0, HP, 5.8);
+  const pRow = utilityPole(b, 57.6, QY, -3.4, 0, 6.4);
+  const pMkt = utilityPole(b, 29.8, QY, -1.8, 0, 6.4);
+  const pIce = utilityPole(b, 14.5, QY, -2.5, PI * 0.25, 6.2);
+  const pTav = utilityPole(b, 7.2, QY, 15.8, HP, 6.0);
+  const pTak = utilityPole(b, 7.2, QY, 40.4, HP, 6.0);
+
+  const link = (a, c, sag = 0.48) => { powerWire(b, a[0], c[0], sag); powerWire(b, a[1], c[1], sag); };
+  link(bushPts, pT_E, 0.35);
+  link(pT_E, pT_M, 0.55);
+  link(pT_M, pT_C, 0.55);
+  link(pT_C, pT_W, 0.55);
+  link(pT_W, pT_S, 0.55);
+  // lower quay feeders
+  link(pT_E, pRow, 0.5);
+  link(pT_M, pMkt, 0.35);
+  link(pMkt, pIce, 0.48);
+  link(pIce, pTav, 0.55);
+  link(pTav, pTak, 0.65);
+}
+
+// Stage 4: Reclaimed stone wharf + 2-story Saltwhistle Cannery behind Warehouse Row (63.5, QY, -7.6).
+function cannery(b, bg, ctx) {
+  const cx = 63.5, cz = -7.6, wfW = 11.2, wfD = 6.4;
+  // stone wharf reclaimed from shallow shore, flush with ROW (z0 = -4.4)
+  b.with(SURF.STONE, () => {
+    b.box(cx, -3, cz, wfW, QY + 3, wfD, C.stoneA, { noBottom: true });
+    b.box(cx, QY - 0.02, cz, wfW + 0.1, 0.06, wfD + 0.1, 0xb4ab98);
+  }, 0.8);
+  b.box(cx, QY, cz - wfD / 2 + 0.25, wfW, 0.12, 0.5, C.cap);
+  b.box(cx + wfW / 2 - 0.25, QY, cz, 0.5, 0.12, wfD, C.cap);
+  for (const x of [58.8, 63.5, 68.2]) piling(b, x, cz - wfD / 2 - 0.18, QY + 0.55, 0.19);
+  for (const z of [-9.6, -6.2]) piling(b, cx + wfW / 2 + 0.18, z, QY + 0.55, 0.19);
+
+  // 2-story brick & steel industrial cannery
+  const w = 9.2, d = 5.0, H = 5.6, brick = 0x8f4334, steel = 0x3b4854, trim = 0xdcd4c0;
+  b.push().move(cx, QY, cz);
+  b.with(SURF.STONE, () => b.box(0, -0.2, 0, w + 0.28, 0.55, d + 0.28, C.stoneB, { noBottom: true }));
+  b.with(SURF.BRICK, () => b.box(0, 0.35, 0, w, H - 0.35, d, brick, { noBottom: true }), 1.3);
+  for (const x of [-w / 2, -w / 6, w / 6, w / 2]) for (const sz of [-1, 1]) b.box(x, 0.35, sz * d / 2, 0.26, H - 0.35, 0.2, steel, { noBottom: true });
+  b.box(0, H - 0.14, 0, w + 0.2, 0.18, d + 0.2, steel);
+  // wide industrial factory windows
+  for (const x of [-3.0, 0, 3.0]) {
+    win(b, x, 3.85, d / 2, 1.8, 1.55, { trim: steel });
+    win(b, x, 1.65, d / 2, 1.5, 1.3, { trim: steel });
+  }
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => { win(b, 0, 3.85, 0, 2.2, 1.5, { trim: steel }); win(b, 0, 1.65, 0, 1.8, 1.25, { trim: steel }); });
+  // 3-bay sawtooth industrial roof with glazed skylight faces oriented toward the harbour (+X)
+  for (let i = 0; i < 3; i++) {
+    const x0 = -w / 2 + i * (w / 3), x1 = x0 + w / 3, xm = x0 + (w / 3) * 0.74, rTop = H + 1.65;
+    b.surf(SURF.METAL);
+    b.quad([x0, H, -d / 2 - 0.15], [x0, H, d / 2 + 0.15], [xm, rTop, d / 2 + 0.15], [xm, rTop, -d / 2 - 0.15], 0x5c6c78);
+    b.surf(0);
+    b.layer('window').quad([xm, rTop - 0.08, d / 2 - 0.12], [xm, rTop - 0.08, -d / 2 + 0.12], [x1, H + 0.12, -d / 2 + 0.12], [x1, H + 0.12, d / 2 - 0.12], 0xffffff).layer('main');
+    for (const sz of [-1, 1]) b.tri([x0, H, sz * d / 2], [x1, H, sz * d / 2], [xm, rTop, sz * d / 2], brick);
+  }
+  // 4-story steel-and-brick cold-storage silo tower rising on east corner of the Cannery
+  b.with(SURF.BRICK, () => b.box(3.3, 0.35, -0.4, 2.8, 10.2, 2.8, shade(brick, 0.85), { noBottom: true }), 1.3);
+  b.with(SURF.METAL, () => {
+    b.box(3.3, 10.55, -0.4, 3.0, 0.25, 3.0, steel);
+    b.cyl(3.3, 10.8, -0.4, 1.1, 0.95, 1.6, 0x62727e, 8);
+  }, 0.8);
+  win(b, 3.3, 8.6, 1.0, 1.3, 1.2, { trim: steel });
+  win(b, 3.3, 6.4, 1.0, 1.3, 1.2, { trim: steel });
+  // tall brick industrial chimney stack + smoke puff
+  b.with(SURF.BRICK, () => {
+    b.box(-3.6, 0.35, -1.6, 1.35, H + 1.4, 1.35, shade(brick, 0.88), { noBottom: true });
+    b.cyl(-3.6, H + 1.75, -1.6, 0.64, 0.44, 5.2, shade(brick, 0.92), 8);
+  }, 1.2);
+  b.cyl(-3.6, H + 6.75, -1.6, 0.54, 0.54, 0.22, trim, 8);
+  ctx.smoke.push(wp(b, -3.6, H + 7.25, -1.6));
+  // overhead enclosed steel conveyor bridge connecting Cannery to Warehouse Row (z = -4.2)
+  b.with(SURF.METAL, () => b.box(0.5, 3.35, d / 2 + 0.85, 1.8, 1.45, 1.8, 0x5c6872));
+  neonSign(b, ctx, 'SALTWHISTLE CANNERY', -0.2, 5.2, d / 2 + 0.16, 6.2, 0.72, { glow: '#ff6c48', accent: '#ffd268' });
+  // exterior work floodlamp
+  const fw = wp(b, 0, 5.2, d / 2 + 0.4);
+  bg.layer('glow').box(fw.x, fw.y, fw.z, 0.52, 0.18, 0.06, 0xfff0c4).layer('main');
+  ctx.floodLights.push({ x: +fw.x.toFixed(2), y: +fw.y.toFixed(2), z: +(fw.z + 1.4).toFixed(2), color: 0xffdfaa, range: 12, power: 0.85 });
+  b.pop();
+}
+
+// Stage 4: Grand 3-story Maritime Exchange / Seamen's Hall with clock cupola spire on West Terrace (-12, T2, 48.2).
+function seamensHall(b, bg, ctx) {
+  const w = 8.4, d = 6.6, H = 9.0, stone = 0xd8ceb8, brick = 0x9c463c, navy = 0x2b455e, trim = C.white;
+  b.push().move(-12, T2, 48.2).rotY(HP);
+  b.with(SURF.STONE, () => {
+    b.box(0, -3.2, 0, w + 0.35, 3.5, d + 0.35, C.stoneB, { noBottom: true });
+    b.box(0, 0.3, 0, w, 2.9, d, stone, { noBottom: true });
+  });
+  b.with(SURF.BRICK, () => b.box(0, 3.2, 0, w - 0.08, H - 3.2, d - 0.08, brick, { noBottom: true }), 1.3);
+  b.box(0, 3.16, 0, w + 0.2, 0.2, d + 0.2, trim);
+  b.box(0, 6.1, 0, w + 0.16, 0.16, d + 0.16, trim);
+  b.box(0, H - 0.14, 0, w + 0.26, 0.22, d + 0.26, trim);
+  // grand portico + columns
+  b.with(SURF.MASON, () => b.box(0, 0, d / 2 + 0.85, 3.4, 0.32, 1.7, C.cap, { noBottom: true }));
+  for (const s of [-1.25, 1.25]) b.cyl(s, 0.32, d / 2 + 1.45, 0.16, 0.14, 2.75, trim, 8);
+  b.push().move(0, 3.08, d / 2 + 0.85); gable(b, 3.5, 0.95, 1.75, navy, 0.15, 2, trim, trim); b.pop();
+  door(b, 0, 0.32, d / 2, { col: navy, trim, w: 1.2, lamp: false });
+  // 3 stories of front & side windows
+  for (const s of [-1, 1]) {
+    win(b, s * 2.7, 1.75, d / 2, 1.05, 1.45, { trim, shut: navy });
+    win(b, s * 2.7, 4.65, d / 2, 1.05, 1.45, { trim, shut: navy });
+    win(b, s * 2.7, 7.55, d / 2, 1.0, 1.35, { trim, shut: navy });
+  }
+  win(b, 0, 4.65, d / 2, 1.15, 1.45, { trim });
+  win(b, 0, 7.55, d / 2, 1.15, 1.35, { trim });
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => {
+    for (const x of [-1.5, 1.5]) {
+      win(b, x, 1.75, 0, 0.95, 1.35, { trim });
+      win(b, x, 4.65, 0, 0.95, 1.35, { trim, shut: navy });
+      win(b, x, 7.55, 0, 0.95, 1.25, { trim, shut: navy });
+    }
+  });
+  // slate gable roof + tall octagonal clock-bell cupola spire
+  b.push().move(0, H, 0).rotY(HP); gable(b, d, 2.75, w, 0x3b4d5e, 0.4, 5, brick, trim, SURF.BRICK, SURF.SLATE); b.pop();
+  b.cyl(0, H + 2.4, 0, 1.25, 1.25, 0.7, trim, 8);
+  b.layer('window').cyl(0, H + 3.1, 0, 1.05, 1.05, 1.2, 0xffffff, 8).layer('main');
+  for (let i = 0; i < 8; i++) { const a = i * PI / 4; b.box(Math.cos(a) * 1.08, H + 3.1, Math.sin(a) * 1.08, 0.08, 1.2, 0.08, trim); }
+  b.cyl(0, H + 4.3, 0, 1.28, 0, 1.55, navy, 8);
+  b.sphere(0, H + 5.95, 0, 0.18, C.brass, 5);
+  neonSign(b, ctx, 'MARITIME EXCHANGE', 0, 3.68, d / 2 + 0.15, 5.6, 0.72, { glow: '#ffe278', accent: '#62e0ff' });
+  // warm portico globe lamps
+  for (const s of [-1.25, 1.25]) {
+    const gp = wp(b, s, 2.7, d / 2 + 1.58);
+    bg.layer('glow').sphere(gp.x, gp.y, gp.z, 0.13, 0xffe096, 5).layer('main');
+  }
+  const lp = wp(b, 0, 2.8, d / 2 + 2.4);
+  ctx.floodLights.push({ x: +lp.x.toFixed(2), y: +lp.y.toFixed(2), z: +lp.z.toFixed(2), color: 0xffd28c, range: 11, power: 0.85 });
+  b.pop();
+}
+
+// Stage 4: Maritime Radio Mast atop Harbour Office spire with blinking red beacon.
+function radioMast(b, ctx) {
+  const x = 33.5, z = 3.5, y0 = QY + 15.6;
+  b.surf(SURF.METAL);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam([x + sx * 0.34, y0, z + sz * 0.34], [x + sx * 0.08, y0 + 5.2, z + sz * 0.08], 0.032, 0xc8d2da, 4);
+  for (let i = 1; i <= 5; i++) {
+    const yy = y0 + i * 0.88, r = lerp(0.34, 0.08, i / 5.2);
+    b.box(x, yy, z, r * 2.1, 0.04, r * 2.1, 0xd8402e);
+  }
+  b.box(x, y0 + 4.1, z, 2.1, 0.045, 0.045, 0xdfe6ec);
+  b.box(x, y0 + 4.65, z, 0.045, 0.045, 1.5, 0xdfe6ec);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam([x + sx * 0.14, y0 + 3.6, z + sz * 0.14], [x + sx * 2.2, QY + 12.6, z + sz * 2.2], 0.014, C.iron, 3);
+  b.surf(0);
+  ctx.radioTop = new THREE.Vector3(x, y0 + 5.35, z);
+}
+
+// Stage 3: Glowing neon signs mounted on all core shops & Power House.
+function neonUpgradesStage3(b, ctx) {
+  // Fish Market electric-cyan neon mounted cleanly over the original wooden sign board
+  b.push().move(22.5, QY, 2);
+  neonSign(b, ctx, 'FISH MARKET', 0, 4.66, 4.36, 5.85, 1.4, { glow: '#5ef2ff', accent: '#ffe078', sub: 'FRESH COASTAL CATCH' });
+  b.pop();
+  // The Rusty Anchor warm amber-coral neon above the pergola
+  b.push().move(2, QY, 22.5).rotY(HP);
+  neonSign(b, ctx, 'THE RUSTY ANCHOR', 2.2, 4.2, 4.55, 4.6, 0.85, { glow: '#ff9e44', accent: '#ff5e5e', sub: 'TAVERN & INN' });
+  b.pop();
+  // Tackle Shop emerald-mint neon
+  b.push().move(2, QY, 45.5).rotY(HP);
+  neonSign(b, ctx, 'TACKLE SHOP', 0, 3.92, 4.26, 5.4, 0.86, { glow: '#58ff9a', accent: '#62e2ff' });
+  b.pop();
+  // Shipyard industrial golden-yellow neon
+  b.push().move(50, QY, 2);
+  neonSign(b, ctx, 'SHIPYARD', 0, 4.7, 5.22, 4.8, 0.86, { glow: '#ffe258', accent: '#58d4ff' });
+  b.pop();
+  // Harbour Office warm ivory-gold backlit architectural neon
+  b.push().move(33.5, QY, 3.5);
+  neonSign(b, ctx, 'HARBOUR OFFICE', 0, 4.05, 2.48, 4.3, 0.72, { glow: '#fff0b2', accent: '#78c8ff' });
+  b.pop();
+  // Saltwhistle Power electric-blue neon
+  b.push().move(49.2, T2, -11.8);
+  neonSign(b, ctx, 'SALTWHISTLE POWER', 0.4, 4.05, 3.0, 5.0, 0.72, { glow: '#6ad8ff', accent: '#ffe268' });
+  b.pop();
+}
+
+// Stage 3: North Ridge Promenade — Bandstand Park, 2 tall hillside villas & hilltop street lamps.
+function northRidgeStage3(b, bg, ctx) {
+  // 1) Octagonal Bandstand Gazebo & Park at (-3.5, T2, -12.0) between Chapel & Sushi Bar
+  b.push().move(-3.5, T2, -12.0);
+  b.with(SURF.MASON, () => {
+    b.cyl(0, -0.2, 0, 2.65, 2.65, 0.52, C.cap, 8, { noBottom: true, topColor: 0xd6ccb6 });
+    b.cyl(0, 0.32, 0, 2.35, 2.35, 0.2, C.stoneC, 8, { noBottom: true });
+  });
+  for (let i = 0; i < 8; i++) {
+    const a = i * PI / 4, px = Math.cos(a) * 2.08, pz = Math.sin(a) * 2.08;
+    b.box(px, 0.52, pz, 0.14, 2.55, 0.14, C.white, { noBottom: true });
+    if (i !== 2) { // open entrance toward +Z
+      const a2 = (i + 1) * PI / 4;
+      b.beam([px, 1.35, pz], [Math.cos(a2) * 2.08, 1.35, Math.sin(a2) * 2.08], 0.05, C.white, 3);
+    }
+  }
+  b.with(SURF.SLATE, () => b.cyl(0, 3.05, 0, 2.6, 0, 1.65, 0x2f536e, 8), 1.2);
+  b.sphere(0, 4.78, 0, 0.16, C.brass, 5);
+  const gp = wp(b, 0, 2.9, 0);
+  bg.layer('glow').sphere(gp.x, gp.y, gp.z, 0.18, 0xffe094, 5).layer('main');
+  ctx.extraLights.push({ x: +gp.x.toFixed(2), y: +gp.y.toFixed(2), z: +gp.z.toFixed(2), color: 0xffd284, range: 11, power: 0.85 });
+  planter(b, -2.6, 0, 2.6, 1); planter(b, 2.6, 0, 2.6, 4);
+  b.pop();
+
+  // 2) Two tall 3-story Nordic Villas rising on the Northern Ridge
+  townhouse(b, ctx, { x: -22, y: terrainH(-22, -9.5) + 0.85, z: -9.5, rot: HP, w: 6.2, d: 5.4, floors: 3, fh: 2.55, wall: 0xd9b984, roof: 0x3b4d5e, door: 0x2f6f4a, shut: 0x2f6f4a, boxes: true, seed: 19, gable: 'side', rh: 2.5 });
+  townhouse(b, ctx, { x: 17, y: terrainH(17, -21) + 0.85, z: -21, w: 6.2, d: 5.4, floors: 3, fh: 2.55, wall: 0x629ec0, roof: 0x8c3a30, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 23, gable: 'front', rh: 2.7 });
+
+  // 3) Warm hilltop street lamps lining the northern hill path toward the Windmill
+  for (const [lx, lz] of [[-13.5, -7.8], [-18.2, -14.5], [-23.5, -22.2], [-8.5, -18.5], [1.5, -18.2]]) {
+    lampPost(b, ctx, lx, terrainH(lx, lz), lz, 3.0);
+  }
+}
+
+// Stage 3: Main Pier Upgrade — overhead galvanized light gantries, shore power cabinets, pier-head weighing kiosk.
+function pierUpgrade3(b, bg, ctx) {
+  const { x0, x1, hx0, hz0 } = PIER, xc = (x0 + x1) / 2;
+  // 4 tall steel overhead light gantries spanning the Main Pier (3.5m high clearance)
+  b.surf(SURF.METAL);
+  for (const z of [22, 34, 46, 56]) {
+    for (const x of [x0 + 0.18, x1 - 0.18]) b.box(x, QY, z, 0.14, 3.65, 0.14, 0x4b5864, { noBottom: true });
+    b.box(xc, QY + 3.6, z, x1 - x0 - 0.1, 0.16, 0.16, 0x35404a);
+    for (const dx of [-1.05, 1.05]) {
+      b.cyl(xc + dx, QY + 3.42, z, 0.22, 0.08, 0.16, 0x243442, 6);
+      bg.layer('glow').sphere(xc + dx, QY + 3.36, z, 0.1, 0xffe8a8, 4).layer('main');
+    }
+    ctx.extraLights.push({ x: +xc.toFixed(2), y: +(QY + 3.3).toFixed(2), z, color: 0xffd896, range: 11, power: 0.78 });
+  }
+  // electric shore-power pedestals along the east berth
+  for (const z of [47, 53, 59]) {
+    b.box(x1 - 0.36, QY, z, 0.32, 0.92, 0.28, 0x34506b, { noBottom: true });
+    bg.layer('glow').box(x1 - 0.36, QY + 0.72, z, 0.18, 0.12, 0.3, 0x6effa8).layer('main');
+  }
+  b.surf(0);
+  // Pier Head Covered Weighing & Ice Kiosk on the widened west head (clear of Tobias at 36.2, 65.3)
+  b.push().move(hx0 + 1.5, QY, hz0 + 4.4);
+  for (const sx of [-1.1, 1.1]) for (const sz of [-0.95, 0.95]) b.box(sx, 0, sz, 0.12, 2.55, 0.12, C.white, { noBottom: true });
+  b.with(SURF.PLANK_H, () => b.box(0, 0, -0.45, 2.1, 0.88, 0.82, 0x2f5f8a, { noBottom: true }));
+  b.box(0, 0.88, -0.45, 2.24, 0.08, 0.94, C.white);
+  b.box(0, 0.96, -0.45, 1.85, 0.14, 0.68, C.ice);
+  b.push().move(0, 2.55, 0); gable(b, 2.5, 0.75, 2.2, 0x2f6f8f, 0.2, 2, C.white, C.white); b.pop();
+  bg.layer('glow').sphere(hx0 + 1.5, QY + 2.42, hz0 + 4.4, 0.11, 0xffe4a0, 4).layer('main');
+  b.pop();
+}
+
+// Stage 4: Towering 5-Story Grand Saltwhistle Hotel on the Northern Ridge (-11, 7.6, -24.0)!
+function grandHotel(b, bg, ctx) {
+  const x = -11, y0 = 7.6, z = -24.0;
+  const w = 12.2, d = 7.6, fl = 5, fh = 2.65, H = 0.6 + fl * fh;
+  const stone = 0xd8ceb8, cream = 0xf3ead4, terra = 0xc96b4b, copper = 0x3b7a72, navy = 0x243b4f, trim = C.white;
+  b.push().move(x, y0, z);
+  // deep stepped stone foundation terrace gripping the hill slope securely
+  b.with(SURF.STONE, () => {
+    b.box(0, -5.8, 0, w + 1.4, 6.4, d + 1.8, C.stoneB, { noBottom: true, topColor: C.cap });
+    b.box(0, 0.6, 0, w + 0.3, 2.75, d + 0.3, stone, { noBottom: true });
+  });
+  // upper 4 hotel stories (cream plaster + terracotta corner quoins + trim bands)
+  b.with(SURF.PLASTER, () => b.box(0, 3.35, 0, w, H - 3.35, d, cream, { noBottom: true }));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 3.35, sz * d / 2, 0.55, H - 3.35, 0.55, terra, { noBottom: true });
+  for (let f = 1; f < fl; f++) b.box(0, 0.6 + f * fh, 0, w + 0.24, 0.18, d + 0.24, trim);
+  b.box(0, H - 0.14, 0, w + 0.34, 0.26, d + 0.34, trim);
+  // grand arched hotel entrance portico + red awning
+  b.with(SURF.MASON, () => b.box(0, 0.2, d / 2 + 1.0, 4.2, 0.45, 2.0, C.cap, { noBottom: true }));
+  for (const s of [-1.65, 1.65]) b.cyl(s, 0.65, d / 2 + 1.75, 0.18, 0.15, 2.75, trim, 8);
+  awning(b, -1.9, 1.9, 3.45, d / 2 + 0.1, 2.85, d / 2 + 2.05, 0xb53c34, cream, 0.64);
+  door(b, 0, 0.65, d / 2 + 0.1, { col: 0x7a2f2a, trim, w: 1.5, lamp: false });
+  // 5 floors × 5 columns of lit hotel windows + wrought-iron Juliet balconies
+  for (let f = 0; f < fl; f++) {
+    const wy = 0.6 + f * fh + fh * 0.55;
+    for (let i = 0; i < 5; i++) {
+      if (f === 0 && i === 2) continue;
+      const wx = (i - 2) * 2.25;
+      win(b, wx, wy, d / 2 + 0.1, 1.08, 1.48, { trim, shut: f > 0 ? navy : null, seed: f * 7 + i });
+      if (f >= 1 && (i === 1 || i === 2 || i === 3)) {
+        b.box(wx, wy - 0.84, d / 2 + 0.42, 1.45, 0.08, 0.55, C.iron);
+        b.box(wx, wy - 0.35, d / 2 + 0.66, 1.45, 0.06, 0.06, C.iron);
+        for (const bx of [-0.66, -0.22, 0.22, 0.66]) b.box(wx + bx, wy - 0.8, d / 2 + 0.66, 0.04, 0.46, 0.04, C.iron);
+      }
+    }
+  }
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => {
+    for (let f = 1; f < fl; f++) for (const sx of [-1.8, 1.8]) win(b, sx, 0.6 + f * fh + fh * 0.55, 0, 1.0, 1.38, { trim, shut: navy });
+  });
+  // copper-patina mansard roof + dormer windows + central penthouse pavilion
+  b.with(SURF.METAL, () => b.box(0, H, 0, w + 0.15, 2.35, d + 0.15, copper, { top: 0.78 }), 0.9);
+  b.box(0, H + 2.35, 0, w * 0.78, 0.22, d * 0.78, trim);
+  for (const dx of [-3.4, 0, 3.4]) dormer(b, dx, H + 0.15, d / 2 - 0.25, copper, cream, trim, SURF.PLASTER);
+  // towering rooftop neon marquee: GRAND HOTEL
+  for (const sx of [-3.2, 3.2]) b.box(sx, H + 2.45, 1.4, 0.16, 2.1, 0.16, C.iron);
+  neonSign(b, ctx, 'GRAND HOTEL', 0, H + 3.65, 1.65, 7.6, 1.35, { glow: '#ffd66b', accent: '#ff7d6b', sub: 'SALTWHISTLE BAY' });
+  // courtyard lantern globes + night point lights
+  for (const s of [-2.4, 2.4]) {
+    const lp = wp(b, s, 3.1, d / 2 + 2.1);
+    bg.layer('glow').sphere(lp.x, lp.y, lp.z, 0.16, 0xffe49e, 5).layer('main');
+  }
+  const hl = wp(b, 0, 4.5, d / 2 + 3.0);
+  ctx.floodLights.push({ x: +hl.x.toFixed(2), y: +hl.y.toFixed(2), z: +hl.z.toFixed(2), color: 0xffd68e, range: 18, power: 1.0 });
+  b.pop();
+}
+
+// Stage 4: Main Pier & Jetty Upgrade — Pier 1 Neon Gatehouse, Heavy Davit Hoist, J1/J2 shelters & runway guide beacons.
+function pierUpgrade4(b, bg, ctx) {
+  const { x0, x1, z1, hx0, hz0 } = PIER;
+  // 1) Illuminated Pier 1 Control Gatehouse on widened pier head (34.8, QY, 58.6)
+  b.push().move(hx0 + 1.5, QY, hz0 + 1.5);
+  b.with(SURF.METAL, () => b.box(0, 0, 0, 2.3, 2.7, 2.1, 0x26445e, { noBottom: true }), 0.8);
+  b.layer('window');
+  b.quad([-0.9, 1.15, 1.07], [0.9, 1.15, 1.07], [0.9, 2.3, 1.07], [-0.9, 2.3, 1.07], 0xffffff);
+  b.quad([1.17, 1.15, -0.8], [1.17, 1.15, 0.8], [1.17, 2.3, 0.8], [1.17, 2.3, -0.8], 0xffffff);
+  b.layer('main');
+  b.box(0, 2.7, 0, 2.7, 0.22, 2.5, C.white);
+  neonSign(b, ctx, 'PIER 1', 0, 3.35, 1.05, 2.2, 0.56, { glow: '#6effa8', accent: '#62e0ff' });
+  b.pop();
+
+  // 2) Heavy-Duty Trophy Catch Davit Hoist Crane at pier head west corner (hx0 + 0.9, QY, z1 - 2.6)
+  b.push().move(hx0 + 0.9, QY, z1 - 2.6).rotY(-0.55);
+  b.with(SURF.METAL, () => {
+    b.cyl(0, 0, 0, 0.34, 0.26, 0.45, C.iron, 8);
+    b.cyl(0, 0.45, 0, 0.16, 0.14, 3.6, 0xe0a83a, 8);
+    b.beam([0, 3.9, 0], [0, 4.9, 2.2], 0.12, 0xe0a83a, 5);
+    b.beam([0, 2.4, 0], [0, 4.5, 1.4], 0.06, 0x34506b, 4);
+  });
+  b.beam([0, 4.85, 2.15], [0, 2.55, 2.15], 0.025, C.iron, 3);
+  b.cyl(0, 2.35, 2.15, 0.22, 0.22, 0.14, C.brass, 8);
+  b.pop();
+
+  // 3) Covered timber passenger/angler canopies over J1 and J2 (full 2.6m overhead clearance)
+  const canopy = (x, y, z, ry) => {
+    b.push().move(x, y, z).rotY(ry);
+    for (const sx of [-0.98, 0.98]) for (const sz of [-1.45, 1.45]) b.box(sx, 0, sz, 0.09, 2.55, 0.09, C.white, { noBottom: true });
+    b.push().move(0, 2.55, 0); gable(b, 2.2, 0.65, 3.2, 0x2f5f8a, 0.18, 2, C.white, C.white); b.pop();
+    const gp = wp(b, 0, 2.45, 0);
+    bg.layer('glow').sphere(gp.x, gp.y, gp.z, 0.1, 0xffe4a0, 4).layer('main');
+    b.pop();
+  };
+  canopy(19.5, J1.y, J1.z, HP);
+  canopy(J2.x, J2.y, 19.5, 0);
+
+  // 4) Synchronized Runway Approach Beacons lining the Main Pier pilings at night
+  bg.layer('glow');
+  for (let z = 19; z <= 63; z += 4) {
+    bg.sphere(x1 + 0.3, QY + 0.88, z, 0.11, z % 8 === 3 ? 0x62ff9e : 0xffdf7a, 4);
+    bg.sphere(x0 - 0.12, QY + 0.78, z, 0.09, 0x62d8ff, 4);
+  }
+  bg.layer('main');
+}
+
+// Stage 5: Saltwhistle Coastal Observatory on the western summit (-36, 8.6, -18.0) + Hilltop Manor (-24, 8.2, -36.0).
+function observatory(b, bg, ctx) {
+  const x = -36, y0 = 8.6, z = -18.0;
+  b.push().move(x, y0, z).rotY(0.75);
+  // stepped stone podium gripping the hill crest
+  b.with(SURF.STONE, () => b.cyl(0, -5.0, 0, 5.2, 4.8, 5.5, C.stoneA, 12, { noBottom: true, topColor: C.cap }));
+  // cylindrical white dressed-stone rotunda
+  b.with(SURF.PLASTER, () => b.cyl(0, 0.5, 0, 3.7, 3.55, 6.2, 0xf4efe2, 12, { noBottom: true }));
+  b.cyl(0, 3.5, 0, 3.82, 3.82, 0.22, 0xd8ceb8, 12);
+  b.cyl(0, 6.7, 0, 3.92, 3.92, 0.28, 0x3b4d5e, 12);
+  // arched windows around the upper gallery
+  for (let i = 0; i < 6; i++) {
+    const a = i * PI / 3;
+    b.push().rotY(a).move(0, 0, 3.6);
+    win(b, 0, 4.9, 0, 0.9, 1.4, { trim: 0x3b4d5e });
+    b.pop();
+  }
+  door(b, 0, 0.5, 3.62, { col: 0x26445e, trim: C.white, w: 1.2, porch: 0x3b7a72, ctx });
+  // gleaming copper-bronze hemispherical observatory dome + glowing slit + brass telescope barrel
+  b.with(SURF.METAL, () => b.sphere(0, 6.9, 0, 3.55, 0x45857c, 12, 3.4, 3.55, { rings: 6, botColor: 0x2e5e58 }));
+  b.box(0, 8.2, 2.35, 0.9, 2.4, 1.5, 0x1e2b34);
+  const sp = wp(b, 0, 8.5, 3.15);
+  bg.layer('glow').sphere(sp.x, sp.y, sp.z, 0.36, 0x9eeeff, 6).layer('main');
+  b.beam([0, 8.4, 2.2], [0, 10.6, 5.1], 0.24, C.brass, 8, 0.18);
+  neonSign(b, ctx, 'OBSERVATORY', 0, 3.95, 3.85, 4.2, 0.68, { glow: '#8cf0ff', accent: '#ffe078' });
+  const ol = wp(b, 0, 8.8, 3.6);
+  ctx.extraLights.push({ x: +ol.x.toFixed(2), y: +ol.y.toFixed(2), z: +ol.z.toFixed(2), color: 0x9ceeff, range: 16, power: 0.95 });
+  b.pop();
+
+  // Grand 4-story Hilltop Manor on the open NE ridge (-4, -36.0), framing the Grand Hotel cleanly
+  townhouse(b, ctx, { x: -4, y: terrainH(-4, -36) + 0.65, z: -36.0, rot: -0.22, w: 8.6, d: 6.4, floors: 4, fh: 2.55, wall: 0xb5483a, roof: 0x3b4d5e, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 31, gable: 'side', rh: 2.9 });
+}
+
+// Stage 5: Grand Harbour Welcome Arch (with glowing gold neon) + Breakwater Mole Lookout Gazebo.
+function harborArch(b, bg, ctx) {
+  const x0 = PIER.x0 + 0.24, x1 = PIER.x1 - 0.24, xc = (x0 + x1) / 2, z = 14.8, top = QY + 3.6;
+  const navy = 0x26445e, gold = 0xe8b84a;
+  for (const x of [x0, x1]) {
+    b.with(SURF.MASON, () => b.box(x, QY, z, 0.44, 0.65, 0.44, C.cap, { noBottom: true }));
+    b.with(SURF.WOOD, () => b.box(x, QY + 0.65, z, 0.26, 3.15, 0.26, C.white, { noBottom: true }));
+    b.box(x, top + 0.15, z, 0.38, 0.14, 0.38, gold);
+  }
+  b.box(xc, top, z, x1 - x0 + 0.4, 0.22, 0.28, navy);
+  b.box(xc, top + 0.22, z, x1 - x0 + 0.1, 0.85, 0.18, navy);
+  b.box(xc, top + 1.07, z, x1 - x0 + 0.5, 0.14, 0.26, gold);
+  neonSign(b, ctx, 'SALTWHISTLE HARBOUR', xc, top + 0.65, z + 0.12, 3.85, 0.72, { glow: '#ffdf6b', accent: '#62e2ff' });
+  for (let i = 0; i < 7; i++) {
+    const bx = lerp(x0 + 0.25, x1 - 0.25, i / 6);
+    bg.layer('glow').sphere(bx, top - 0.06, z + 0.12, 0.085, i % 2 ? 0xffdf88 : 0xffb854, 4).layer('main');
+  }
+  // glowing festive lantern columns on the Stage 3 pier gantries
+  bg.layer('glow');
+  for (const gz of [22, 34, 46, 56]) {
+    for (const dx of [-1.7, 0, 1.7]) bg.sphere(xc + dx, QY + 3.76, gz, 0.1, dx === 0 ? 0xffdf6b : 0xff7ea8, 4);
+  }
+  bg.layer('main');
+}
+
+// ---------------------------------------------------------------------------
+// Player-owned Business: Saltwhistle Sushi (Upper Terrace at 9.5, T2, -12.0)
+// 4 live-swappable visual tiers: 0 = Vacant Lot For Sale, 1 = Nori Counter,
+// 2 = 2-Story Omakase Hall, 3 = 3-Story Grand Sushi Pavilion!
+// ---------------------------------------------------------------------------
+const SUSHI_AT = { x: 9.5, y: T2, z: -12.0 };
+function chochinLantern(b, bg, x, y, z, col = 0xff4c58) {
+  b.cyl(x, y + 0.26, z, 0.04, 0.04, 0.16, C.iron, 5);
+  b.cyl(x, y + 0.21, z, 0.12, 0.12, 0.05, 0x1a1e24, 6);
+  b.cyl(x, y - 0.24, z, 0.1, 0.1, 0.05, 0x1a1e24, 6);
+  b.sphere(x, y, z, 0.17, shade(col, 0.85), 6, 0.23, 0.17, { rings: 3 });
+  bg.layer('glow').sphere(x, y, z, 0.185, col, 6, 0.235, 0.185, { rings: 3 }).layer('main');
+}
+function pagodaRoof(b, w, d, h, y, col = 0x26323e, trim = 0xc83a48) {
+  const hw = w / 2 + 0.55, hd = d / 2 + 0.55;
+  b.with(SURF.SLATE, () => {
+    b.box(0, y, 0, hw * 2, 0.18, hd * 2, col);
+    b.box(0, y + 0.18, 0, hw * 1.85, h, hd * 1.85, col, { top: 0.42 });
+  }, 1.2);
+  b.box(0, y - 0.04, hd - 0.06, hw * 2.04, 0.12, 0.12, trim);
+  b.box(0, y + 0.18 + h, 0, hw * 0.82, 0.14, hd * 0.82, 0xe8b84a);
+}
+function buildSushiLot(b, ctx) {
+  b.push().move(SUSHI_AT.x, SUSHI_AT.y, SUSHI_AT.z);
+  b.with(SURF.STONE, () => b.box(0, -1.2, 0, 7.2, 1.42, 6.2, C.stoneA, { noBottom: true, topColor: 0x9b9484 }));
+  for (const sx of [-3.3, -1.1, 1.1, 3.3]) b.box(sx, 0.22, 2.9, 0.1, 0.85, 0.1, C.woodB);
+  b.box(0, 0.92, 2.9, 6.7, 0.08, 0.08, C.woodA);
+  // wooden "FOR SALE" real-estate post sign facing the plaza
+  b.box(0, 0.22, 2.55, 0.14, 2.1, 0.14, C.dark);
+  shopSign(b, ctx, 'FOR SALE · WATERFRONT LOT', 0, 2.05, 2.66, 3.6, 0.72, { bg: 0x7a2f2a, ink: 0xffe6a8 });
+  b.pop();
+}
+function buildSushiTier(tier, b, bg, ctx) {
+  const w = tier === 3 ? 7.6 : tier === 2 ? 7.2 : 6.6;
+  const d = tier === 3 ? 6.2 : tier === 2 ? 5.8 : 5.2;
+  const cedar = 0xb57c4c, plaster = 0xf4ece0, darkW = 0x2b2420, crimson = 0xc83846, slate = 0x25323e;
+  const H1 = 3.25, H2 = 2.95, H3 = 2.85;
+  b.push().move(SUSHI_AT.x, SUSHI_AT.y, SUSHI_AT.z);
+  b.with(SURF.STONE, () => b.box(0, -3.0, 0, w + 0.5, 3.3, d + 0.5, C.stoneB, { noBottom: true, topColor: C.cap }));
+  // Ground floor: warm cedar + shoji screen windows + crimson noren doorway
+  b.with(SURF.PLANK_H, () => b.box(0, 0.3, 0, w, H1 - 0.3, d, cedar, { noBottom: true }), 1.3);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * w / 2, 0.3, sz * d / 2, 0.26, H1 - 0.3, 0.26, darkW, { noBottom: true });
+  // wide shoji windows on front & sides
+  for (const sx of [-2.05, 2.05]) {
+    win(b, sx, 1.85, d / 2, 1.55, 1.55, { trim: darkW });
+  }
+  door(b, 0, 0.3, d / 2, { col: darkW, trim: cedar, w: 1.25, lamp: false });
+  // crimson noren split-curtains over the entrance
+  for (let i = -1; i <= 1; i++) b.box(i * 0.48, 2.05, d / 2 + 0.22, 0.42, 0.68, 0.04, crimson);
+  for (const sg of [-1, 1]) side(b, sg, w / 2, () => { win(b, 0, 1.85, 0, 1.8, 1.45, { trim: darkW }); });
+  // outdoor cedar sushi bar counter + 4 stools on the terrace front
+  b.with(SURF.WOOD, () => {
+    b.box(-2.0, 0.25, d / 2 + 0.85, 2.2, 0.95, 0.55, cedar, { noBottom: true });
+    b.box(-2.0, 1.2, d / 2 + 0.85, 2.35, 0.08, 0.68, 0xe8d0a8);
+  });
+  for (let i = 0; i < 3; i++) b.cyl(-2.75 + i * 0.75, 0.25, d / 2 + 1.42, 0.18, 0.2, 0.58, darkW, 6, { topColor: crimson });
+  // bamboo & cherry-blossom planters flanking the doorway
+  planter(b, 2.55, 0.25, d / 2 + 0.9, 2, darkW);
+  if (tier >= 2) roundTree(b, 3.85, 0.25, d / 2 + 0.75, 0.72, 2); // blooming sakura tree!
+
+  // Tier 1 roof + glowing sakura neon + red chochin paper lanterns
+  if (tier === 1) {
+    pagodaRoof(b, w, d, 1.65, H1, slate, crimson);
+    neonSign(b, ctx, 'SALTWHISTLE SUSHI', 0, H1 + 1.45, d / 2 + 0.18, 4.8, 0.82, { glow: '#ff6e9c', accent: '#ffe078', sub: 'NORI COUNTER' });
+  } else {
+    // Ground-floor flared eaves + 2nd floor Omakase Hall with crimson balcony
+    pagodaRoof(b, w + 0.4, d + 0.4, 0.55, H1 - 0.15, slate, crimson);
+    b.with(SURF.PLASTER, () => b.box(0, H1 + 0.35, 0, w - 0.4, H2, d - 0.4, plaster, { noBottom: true }));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (w - 0.4) / 2, H1 + 0.35, sz * (d - 0.4) / 2, 0.24, H2, 0.24, darkW, { noBottom: true });
+    // crimson balcony railing across front of floor 2
+    b.box(0, H1 + 0.4, d / 2 + 0.28, w + 0.1, 0.12, 0.8, darkW);
+    b.box(0, H1 + 1.15, d / 2 + 0.62, w + 0.1, 0.08, 0.08, crimson);
+    for (let rx = -w / 2; rx <= w / 2 + 0.01; rx += 1.2) b.box(rx, H1 + 0.48, d / 2 + 0.62, 0.08, 0.7, 0.08, crimson);
+    for (const wx of [-2.1, 0, 2.1]) win(b, wx, H1 + 1.85, (d - 0.4) / 2, 1.25, 1.45, { trim: darkW });
+    for (const sg of [-1, 1]) side(b, sg, (w - 0.4) / 2, () => { win(b, 0, H1 + 1.85, 0, 1.8, 1.35, { trim: darkW }); });
+
+    const y2Top = H1 + 0.35 + H2;
+    if (tier === 2) {
+      pagodaRoof(b, w - 0.2, d - 0.2, 1.8, y2Top, slate, crimson);
+      neonSign(b, ctx, 'SALTWHISTLE SUSHI', 0, y2Top + 1.55, d / 2 + 0.05, 5.4, 0.96, { glow: '#ff6e9c', accent: '#ffe078', sub: 'OMAKASE HALL' });
+    } else {
+      // Tier 3: 3-Story Grand Sushi Pavilion with sweeping 3rd pagoda tier & golden finial spire!
+      pagodaRoof(b, w, d, 0.55, y2Top - 0.1, slate, crimson);
+      b.with(SURF.PLANK_H, () => b.box(0, y2Top + 0.4, 0, w - 1.4, H3, d - 1.2, 0x3a2a24, { noBottom: true }), 1.2);
+      for (const wx of [-1.6, 0, 1.6]) win(b, wx, y2Top + 1.8, (d - 1.2) / 2, 1.15, 1.4, { trim: 0xe8b84a });
+      for (const sg of [-1, 1]) side(b, sg, (w - 1.4) / 2, () => { win(b, 0, y2Top + 1.8, 0, 1.6, 1.35, { trim: 0xe8b84a }); });
+      const y3Top = y2Top + 0.4 + H3;
+      pagodaRoof(b, w - 1.1, d - 0.9, 2.05, y3Top, slate, 0xe8b84a);
+      b.cyl(0, y3Top + 2.2, 0, 0.14, 0.06, 1.6, C.brass, 6);
+      b.sphere(0, y3Top + 3.85, 0, 0.22, C.brass, 6);
+      neonSign(b, ctx, 'SALTWHISTLE SUSHI', 0, y3Top + 1.75, (d - 0.9) / 2 + 0.35, 6.2, 1.15, { glow: '#ff5e98', accent: '#ffe272', sub: '★★★★★ GRAND PAVILION' });
+    }
+  }
+  // swaying red chochin paper lanterns under front eaves (glowing warmly at dusk!)
+  for (const lx of [-2.4, -0.95, 0.95, 2.4]) {
+    const lp = wp(b, lx, 2.75, d / 2 + 0.48);
+    b.pop();
+    chochinLantern(b, bg, lp.x, lp.y, lp.z, Math.abs(lx) > 1.5 ? 0xff4f5e : 0xffaa52);
+    b.push().move(SUSHI_AT.x, SUSHI_AT.y, SUSHI_AT.z);
+  }
+  b.pop();
 }
 
 // The loading quay, the warehouse and the crane (town stage 3). World coordinates.
@@ -1504,16 +2374,11 @@ export function buildHarbor() {
   buildTerrain(g);
   buildPaving(g);
   quayWalls(b, ctx);
-  mainPier(b, ctx);
-  b.push().move(J1.x0, 0, J1.z).rotY(HP); jetty(b, ctx, J1.x1 - J1.x0, 0); b.pop();
-  b.push().move(J2.x, 0, J2.z0); jetty(b, ctx, J2.z1 - J2.z0, 1); b.pop();
+  shipyardSlipway(b, ctx);
 
-  // --- landmarks ---
-  fishMarket(b, ctx); ctx.places.market = new THREE.Vector3(22.5, QY, 10.6);
-  harbourOffice(b, ctx); ctx.places.office = new THREE.Vector3(32.6, QY, 7.6);
-  shipyard(b, ctx);
-  tackleShop(b, ctx);
-  tavern(b, ctx);
+  // --- permanent landmarks ---
+  ctx.places.market = new THREE.Vector3(22.5, QY, 10.6);
+  ctx.places.office = new THREE.Vector3(32.6, QY, 7.6);
   lighthouse(b, ctx);
   chapel(b, ctx);
   windmill(b, ctx);
@@ -1522,43 +2387,36 @@ export function buildHarbor() {
   const WALLS = [0xb5443a, 0xe0a83a, 0xf2ede0, 0x5f9ec4, 0xe08a6a, 0x7fae6e, 0xd9a441, 0x8a6a9a, 0x3f8f8a, 0xf0d9a8];
   const ROOFS = [0x4a5560, 0xc4573a, 0x8c3a30, 0x5f7a6a, 0x7a5236, 0x3f6485];
   const DOORS = [0x3a5a7c, 0x2f6f4a, 0x8c3a30, 0xf2c230, 0x7a5236, 0x34506b];
-  // quay row
+  // quay row (core old village)
   townhouse(b, ctx, { x: 40, y: QY, z: 2.25, w: 5.2, d: 7.5, floors: 3, fh: 2.5, wall: 0xb5443a, roof: 0x4a5560, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 3, sign: 0x34506b, rh: 2.9 });
   townhouse(b, ctx, { x: 2.25, y: QY, z: 32, rot: HP, w: 5.0, d: 7.5, floors: 3, fh: 2.5, wall: 0xe0a83a, roof: 0x8c3a30, door: 0x2f6f4a, shut: 0x2f6f4a, boxes: true, seed: 0, rh: 2.8 });
   townhouse(b, ctx, { x: 2.25, y: QY, z: 37.75, rot: HP, w: 5.5, d: 7.5, floors: 2, fh: 2.8, wall: 0x5f9ec4, roof: 0x4a5560, door: 0xf4efe2, shut: 0xf4efe2, boxes: true, seed: 1, gable: 'side', rh: 3.0, sign: 0x8c3a30 });
-  // terrace rows
+  // terrace rows: first 2 plots on each terrace stand at Stage 0; plots 2-3 rise at Stage 2, plot 4 rises at Stage 3
   const xs = [18.4, 24.1, 29.8, 35.5, 41.2];
-  xs.forEach((c, i) => {
-    const w = [5.0, 5.4, 4.8, 5.4, 5.0][i];
-    townhouse(b, ctx, { x: c, y: T2, z: -12, w, d: 7.4, floors: i % 2 ? 2 : 3, fh: 2.5, wall: WALLS[(i * 3 + 1) % 10], roof: ROOFS[(i * 2 + 1) % 6], door: DOORS[i % 6], shut: i % 3 === 1 ? null : (i % 2 ? 0xf4efe2 : 0x34506b), boxes: i % 2 === 0, seed: i + 4, gable: i === 3 ? 'side' : 'front', rh: i === 3 ? 2.6 : 2.7, smoke: i === 1 });
-    townhouse(b, ctx, { x: -12, y: T2, z: c, rot: HP, w, d: 7.4, floors: i % 2 ? 3 : 2, fh: 2.5, wall: WALLS[(i * 3 + 5) % 10], roof: ROOFS[(i * 2 + 2) % 6], door: DOORS[(i + 3) % 6], shut: i % 3 === 0 ? null : (i % 2 ? 0x2f6f4a : 0xf4efe2), boxes: i % 2 === 1, seed: i + 11, gable: i === 1 ? 'side' : 'front', rh: i === 1 ? 2.6 : 2.7 });
-  });
-  // hill cottages
+  const ws = [5.0, 5.4, 4.8, 5.4, 5.0];
+  const buildTerracePair = (tb, tctx, i) => {
+    const c = xs[i], w = ws[i];
+    const flA = i === 4 ? 4 : (i % 2 ? 2 : 3);
+    const flB = i === 4 ? 4 : (i % 2 ? 3 : 2);
+    townhouse(tb, tctx, { x: c, y: T2, z: -12, w, d: 7.4, floors: flA, fh: 2.55, wall: WALLS[(i * 3 + 1) % 10], roof: ROOFS[(i * 2 + 1) % 6], door: DOORS[i % 6], shut: i % 3 === 1 ? null : (i % 2 ? 0xf4efe2 : 0x34506b), boxes: i % 2 === 0, seed: i + 4, gable: i === 3 ? 'side' : 'front', rh: i === 3 ? 2.6 : 2.7, smoke: i === 1 });
+    townhouse(tb, tctx, { x: -12, y: T2, z: c, rot: HP, w, d: 7.4, floors: flB, fh: 2.55, wall: WALLS[(i * 3 + 5) % 10], roof: ROOFS[(i * 2 + 2) % 6], door: DOORS[(i + 3) % 6], shut: i % 3 === 0 ? null : (i % 2 ? 0x2f6f4a : 0xf4efe2), boxes: i % 2 === 1, seed: i + 11, gable: i === 1 ? 'side' : 'front', rh: i === 1 ? 2.6 : 2.7 });
+  };
+  for (let i = 0; i < 2; i++) buildTerracePair(b, ctx, i);
+  // hill cottages (old village core)
   townhouse(b, ctx, { x: -33, y: terrainH(-33, 9) + 0.9, z: 9, rot: HP, w: 5.6, d: 4.6, floors: 1, fh: 2.6, wall: 0xf2ede0, roof: 0xc4573a, door: 0x3a5a7c, shut: 0x3a5a7c, boxes: true, seed: 2, gable: 'side', rh: 2.2, dormers: false, smoke: false });
   townhouse(b, ctx, { x: 9, y: terrainH(9, -33) + 0.9, z: -33, w: 5.6, d: 4.6, floors: 1, fh: 2.6, wall: 0xe08a6a, roof: 0x4a5560, door: 0xf4efe2, shut: 0xf4efe2, boxes: true, seed: 5, gable: 'side', rh: 2.2, dormers: false });
 
   // --- plaza ---
-  fountain(b, ctx, 7, 7);
-  stall(b, 11.2, 0.2, 0, C.red, C.white, 0);
-  stall(b, 0.2, 11.2, HP, 0x2f7fb8, C.white, 1);
-  stall(b, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
   roundTree(b, -1.2, QY, -1.2, 1.15, 2);
   b.with(SURF.MASON, () => b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 }));
   bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a); bench(b, 34.2, QY, 12.15, PI, 0x34506b);
   planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
-  roundTree(b, 11.2, T2, -10.8, 0.85, 2);
+  roundTree(b, 3.6, T2, -10.2, 0.82, 2);
   // street lamps
   // the ten along the edge of the basin are the quay lamps of "Lamps Before Dark"
   for (const [x, z] of [[13.2, 13.2], [20, 12.9], [31, 12.9], [36.5, 12.9], [42.8, 12.9], [12.9, 20], [12.9, 28], [12.9, 33], [12.9, 44], [12.9, 54]]) lampPost(b, ctx, x, QY, z, 3.3, true);
   for (const [x, z] of [[-2.8, 13], [13, -2.8]]) lampPost(b, ctx, x, QY, z);
   for (const c of [12, 22, 32.5, 43]) { lampPost(b, ctx, c, T2, -5, 3.0); lampPost(b, ctx, -5, T2, c, 3.0); }
-  // bunting (tied to the iron posts cleanly below each lantern base collar)
-  bunting(b, [13.2, QY + 3.16, 13.2], [20, QY + 3.16, 12.9]); bunting(b, [13.2, QY + 3.16, 13.2], [12.9, QY + 3.16, 20]);
-  bunting(b, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.52); bunting(b, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.52);
-  bunting(b, [12.9, QY + 3.16, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b, [12.9, QY + 3.16, 28], [6.4, QY + 5.6, 26.5], 0.5);
-  bunting(b, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
-  bunting(b, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);
-  bunting(b, [12, T2 + 2.86, -5], [22, T2 + 2.86, -5], 0.6); bunting(b, [-5, T2 + 2.86, 12], [-5, T2 + 2.86, 22], 0.6);
   // --- working waterfront clutter ---
   nettingRack(b, 9.5, QY, 52.6, HP, 5.5);
   dryingRack(b, 2.5, terrainH(2.5, 54.5), 54.5, 0, 5.5);
@@ -1574,10 +2432,6 @@ export function buildHarbor() {
   // rocks in the water (also colliders)
   const seaRocks = [[-34, 66, 2.2], [-27, 71, 1.5], [-6, 70, 1.7], [66, -22, 2.0], [70, -12, 1.4], [-58, -22, 2.2], [-52, -38, 1.6], [-24, -58, 2.0], [22, -44, 1.8], [-44, 30, 1.7], [-9.5, 68.5, 1.2]];
   for (const [x, z, s] of seaRocks) { rock(b, x, 0.1, z, s, rng); rock(b, x + s * 0.9, -0.1, z + s * 0.5, s * 0.6, rng); rock(b, x - s * 0.6, -0.1, z + s * 0.8, s * 0.5, rng); }
-  // log steps on the path up to the windmill
-  { const pth = PATHS[0];
-    for (let i = 1; i < pth.length - 1; i++) { const ax = pth[i][0], az = pth[i][1], dx = pth[i + 1][0] - ax, dz = pth[i + 1][1] - az, len = Math.hypot(dx, dz);
-      for (let t = 0.6; t < len; t += 1.1) { const x = ax + dx * t / len, z = az + dz * t / len; b.push().move(x, terrainH(x, z) - 0.05, z).rotY(Math.atan2(dx, dz)); b.with(SURF.WOOD, () => b.box(0, 0, 0, 1.9, 0.2, 0.3, t % 2.2 < 1.1 ? C.woodB : C.woodA, { noBottom: true })); b.pop(); } } }
   // cottage gardens with picket fences, clothes lines
   const garden = (x, z, w, d) => {
     const y = terrainH(x, z);
@@ -1606,37 +2460,221 @@ export function buildHarbor() {
   const ground = g.build({ castShadow: false });
   const town = b.build();
   group.add(ground, town);
-  // town stage 3: its own part of the town (the walk grid sees it only while it stands)
-  const b3 = new Builder(), ctx3 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] };
+
+  // Helper to emit night-lit lantern panes into a stage's glow builder for newly added lampPosts.
+  const emitLampGlows = (bg, lampList) => {
+    bg.layer('glow');
+    for (const p of lampList) {
+      bg.box(p.x, p.y - 0.135, p.z, 0.264, 0.2, 0.264, 0xffd98a);
+      bg.box(p.x, p.y + 0.065, p.z, 0.264, 0.15, 0.264, 0xffbf5e);
+    }
+    bg.layer('main');
+  };
+
+  // Shared primitive bundle passed cleanly into src/models/renovation.js
+  const H = { C, Q, QY, T2, PIER, J1, J2, J3, terrainH, stoneWall, win, door, gable, dormer, chimney, awning, lampPost, bollard, piling, crate, barrel, planter, bench, fishCrate, fishShape, anchorIcon, neonSign, festoonLights, townhouse, roundTree, wp, side, shade, mixHex, clamp, lerp };
+
+  // --- Stage 0–2 Rustic Waterfront Core (COMPLETELY REPLACED at Stage 3+ by brand-new flagship buildings & modern marina!) ---
+  const bOld = new Builder(), bOldG = new Builder();
+  const ctxOld = { ...ctx, signs: [], lamps: [], smoke: ctx.smoke, doorLamps: [], gullSpots: [], seats: ctx.seats, places: ctx.places, flagAt: [] };
+  mainPier(bOld, ctxOld);
+  bOld.push().move(J1.x0, 0, J1.z).rotY(HP); jetty(bOld, ctxOld, J1.x1 - J1.x0, 0); bOld.pop();
+  bOld.push().move(J2.x, 0, J2.z0); jetty(bOld, ctxOld, J2.z1 - J2.z0, 1); bOld.pop();
+  fishMarket(bOld, ctxOld);
+  harbourOffice(bOld, ctxOld);
+  shipyardShed(bOld, ctxOld);
+  tackleShop(bOld, ctxOld);
+  tavern(bOld, ctxOld);
+  fountain(bOld, ctxOld, 7, 7);
+  const oldCore = bOld.build(); oldCore.visible = true; town.add(oldCore);
+  if (typeof document !== 'undefined') for (const sg of ctxOld.signs) oldCore.add(signMesh(sg));
+  emitLampGlows(bOldG, ctxOld.lamps);
+  const oldCoreGlow = bOldG.build({ castShadow: false }); oldCoreGlow.visible = false; group.add(oldCoreGlow);
+  const oldCoreLights = [
+    ...ctxOld.lamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 0.95 })),
+    ...ctxOld.doorLamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffd294, range: 5, power: 0.68 })),
+  ];
+
+  // --- Stage 0–1 empty/ruined terrace foundations + old rustic windmill log steps (hidden once stone roads & houses rise at Stage 2+) ---
+  const bP2 = new Builder();
+  for (const i of [2, 3]) {
+    emptyPlot(bP2, xs[i], T2, -12, 0, ws[i], 7.4, i);
+    emptyPlot(bP2, -12, T2, xs[i], HP, ws[i], 7.4, i + 5);
+  }
+  { const pth = PATHS[0];
+    for (let i = 1; i < pth.length - 1; i++) { const ax = pth[i][0], az = pth[i][1], dx = pth[i + 1][0] - ax, dz = pth[i + 1][1] - az, len = Math.hypot(dx, dz);
+      for (let t = 0.6; t < len; t += 1.1) { const x = ax + dx * t / len, z = az + dz * t / len; bP2.push().move(x, terrainH(x, z) - 0.05, z).rotY(Math.atan2(dx, dz)); bP2.with(SURF.WOOD, () => bP2.box(0, 0, 0, 1.9, 0.2, 0.3, t % 2.2 < 1.1 ? C.woodB : C.woodA, { noBottom: true })); bP2.pop(); } } }
+  const stage0Plots2 = bP2.build(); stage0Plots2.visible = false; town.add(stage0Plots2);
+
+  const bP3 = new Builder();
+  emptyPlot(bP3, xs[4], T2, -12, 0, ws[4], 7.4, 4);
+  emptyPlot(bP3, -12, T2, xs[4], HP, ws[4], 7.4, 9);
+  const stage0Plots3 = bP3.build(); stage0Plots3.visible = false; town.add(stage0Plots3);
+
+  // --- Stage 1: Plaza & quay market stalls open up when the town wakes ---
+  const b1 = new Builder();
+  stall(b1, 11.2, 0.2, 0, C.red, C.white, 0);
+  stall(b1, 0.2, 11.2, HP, 0x2f7fb8, C.white, 1);
+  stall(b1, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
+  // lively market crates & baskets appear on the quay
+  fishCrate(b1, 15.6, QY, 12.6, 0, 0.72); fishCrate(b1, 16.4, QY, 12.6, 2, 0.72);
+  barrel(b1, 25.0, QY, 12.7, 0.34, 0.88, 0x7a5a3a);
+  const stage1 = b1.build(); stage1.visible = false; town.add(stage1);
+  let stage1On = false;
+
+  // --- Stage 2: Growing fishing town — 4 new terrace houses, west hillside cottage, stone-brick Chapel Avenue & Windmill Roundabout ---
+  const b2b = new Builder(), b2g = new Builder(), ctx2 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [], gullSpots: [] };
+  for (const i of [2, 3]) buildTerracePair(b2b, ctx2, i);
+  townhouse(b2b, ctx2, { x: -23.5, y: terrainH(-23.5, 16.5) + 0.55, z: 16.5, rot: HP, w: 5.4, d: 4.5, floors: 1, fh: 2.6, wall: 0x7fae6e, roof: 0x8c3a30, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 8, gable: 'side', rh: 2.2, dormers: false });
+  buildNorthRoadsStage2(b2b, ctx2, H);
+  const stage2j = b2b.build(); stage2j.visible = false; town.add(stage2j);
+  emitLampGlows(b2g, ctx2.lamps);
+  const stage2Glow = b2g.build({ castShadow: false }); stage2Glow.visible = false; group.add(stage2Glow);
+
+  // Stage 2 ONLY rustic shop accents & rustic J3 (replaced at Stage 3+ by brand-new flagship shops & marina T-head jetties!)
+  const b2Old = new Builder(), ctx2Old = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [], gullSpots: [] };
+  shopUpgradesStage2(b2Old, ctx2Old);
+  b2Old.push().move(J3.x0, 0, J3.z).rotY(HP); jetty(b2Old, ctx2Old, J3.x1 - J3.x0, 2); b2Old.pop();
+  const stage2OldOnly = b2Old.build(); stage2OldOnly.visible = false; town.add(stage2OldOnly);
+
+  const j3Colliders = []; for (let x = 15.5; x <= J3.x1 - 0.5; x += 3) j3Colliders.push({ x, z: J3.z, r: 1.7 });
+  const stage2Lights = [
+    ...ctx2.lamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 0.92 })),
+    ...ctx2.doorLamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffd294, range: 5, power: 0.65 })),
+  ];
+
+  const neonMats = [];
+  const addNeons = (parent, list) => {
+    if (typeof document === 'undefined' || !list?.length) return;
+    for (const sg of list) { const m = neonSignMesh(sg); parent.add(m); neonMats.push(m.material); }
+  };
+
+  // --- Stage 3: TOTAL WATERFRONT & NORTH RIDGE RENOVATION ---
+  // Brand-new flagship shops, completely redesigned granite-and-teak Marina Pier & T-head jetties,
+  // full Northern Ridge stone-brick boulevard loop, Bandstand Square, 3 Nordic Boulevard Villas, Power House & Warehouse Row!
+  const b3 = new Builder(), b3g = new Builder(), ctx3 = { ...ctx, signs: [], neonSigns: [], lamps: [], smoke: [], doorLamps: [], extraLights: [] };
   warehouseRow(b3, ctx3);
+  buildTerracePair(b3, ctx3, 4);
+  const powerBush = powerHouse(b3, b3g, ctx3);
+  powerGrid(b3, powerBush);
+  b3.push().move(49.2, T2, -11.8);
+  neonSign(b3, ctx3, 'SALTWHISTLE POWER', 0.4, 4.05, 3.0, 5.0, 0.72, { glow: '#6ad8ff', accent: '#ffe268' });
+  b3.pop();
+  buildRenovatedShops(b3, b3g, ctx3, H);
+  buildRenovatedHarbour(b3, b3g, ctx3, H);
+  buildNorthRoadsStage3(b3, ctx3, H);
+  buildNorthStage3(b3, b3g, ctx3, H);
   const stage3 = b3.build(); stage3.visible = false; town.add(stage3);
   if (typeof document !== 'undefined') for (const sg of ctx3.signs) stage3.add(signMesh(sg));
+  addNeons(stage3, ctx3.neonSigns);
+  emitLampGlows(b3g, ctx3.lamps);
+  const stage3Glow = b3g.build({ castShadow: false }); stage3Glow.visible = false; group.add(stage3Glow);
   const rowColliders = [{ x: 61, z: -1, r: 5.2 }, { x: 67, z: -1, r: 5.2 }, { x: 61.5, z: 7.5, r: 6.2 }, { x: 67.5, z: 7, r: 6.2 }, { x: 66, z: 11.5, r: 3.4 }, { x: 69.5, z: 11.5, r: 3.4 }];
-  // town stage 4: the dry dock gantry over the slip
-  const ctx4 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] }, b4 = new Builder();
-  dryDock(b4, ctx4); mole(b4, ctx4, makeRng(4404));
+  const rowLights = [
+    ...ctx3.lamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1 })),
+    ...ctx3.doorLamps.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffd294, range: 5, power: 0.65 })),
+    ...ctx3.extraLights,
+  ];
+
+  // --- Stage 4: Modern industrial metropolis — Dry Dock, Breakwater, Cannery+Silo, 3-story Maritime Exchange, 5-story Grand Hotel (facing Grand Boulevard!), Radio Mast & Floodlights ---
+  const ctx4 = { ...ctx, signs: [], neonSigns: [], lamps: [], smoke: [], doorLamps: [], floodLights: [], radioTop: null };
+  const b4 = new Builder(), b4g = new Builder();
+  dryDock(b4, ctx4);
+  mole(b4, ctx4, makeRng(4404));
+  cannery(b4, b4g, ctx4);
+  seamensHall(b4, b4g, ctx4);
+  buildGrandHotel(b4, b4g, ctx4, H);
+  radioMast(b4, ctx4);
+  // 2 additional 3-story hillside townhouses completing the upper amphitheater
+  townhouse(b4, ctx4, { x: 36, y: terrainH(36, -19) + 0.75, z: -19, w: 5.8, d: 5.0, floors: 3, fh: 2.55, wall: 0x3f8f8a, roof: 0x4a5560, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 27, gable: 'side', rh: 2.5 });
+  townhouse(b4, ctx4, { x: -19, y: terrainH(-19, 36) + 0.75, z: 36, rot: HP, w: 5.8, d: 5.0, floors: 3, fh: 2.55, wall: 0xd9a441, roof: 0x8c3a30, door: 0x34506b, shut: 0xf4efe2, boxes: true, seed: 29, gable: 'side', rh: 2.5 });
+  // 4 tall steel harbour floodlight masts illuminating the dry dock, loading quay, pier head & breakwater
+  floodMast(b4, b4g, ctx4, 56.6, QY, 12.2, -0.5, 9.2);
+  floodMast(b4, b4g, ctx4, 70.1, QY, 11.8, -0.9, 9.2);
+  floodMast(b4, b4g, ctx4, 32.5, QY, 57.2, 0.7, 9.0);
+  floodMast(b4, b4g, ctx4, 67.4, QY, 32.0, -HP, 9.2);
   const stage4 = b4.build(); stage4.visible = false; town.add(stage4);
   if (typeof document !== 'undefined') for (const sg of ctx4.signs) stage4.add(signMesh(sg));
-  // town stage 5, after the Howl (quest 50): bunting from lamp to lamp round the basin and over the plaza,
-  // and a bronze fisher on a plinth on the plaza, holding up a fish as big as she is
-  const b5 = new Builder(), ctx5 = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [] };
-  {
-    const along = (pts) => { for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], c = pts[i + 1]; if (Math.hypot(a.x - c.x, a.z - c.z) < 14) bunting(b5, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.5); } };
-    along(ctx.lamps.filter((p) => Math.abs(p.z - Q) < 3.5 && p.x > Q - 2 && p.x < 46).sort((a, c) => a.x - c.x));
-    along(ctx.lamps.filter((p) => Math.abs(p.x - Q) < 3.5 && p.z > Q - 2 && p.z < 60).sort((a, c) => a.z - c.z));
-    // over the plaza: from the fountain's top to the lamps round it
-    for (const p of ctx.lamps) if (Math.hypot(p.x - 7, p.z - 7) < 12) bunting(b5, [7, QY + 3.3, 7], [p.x, p.y - 0.36, p.z], 0.7);
-    statue(b5, STATUE.x, STATUE.z);
-  }
-  const stage5 = b5.build(); stage5.visible = false; town.add(stage5);
-  const statueCollider = { x: STATUE.x, z: STATUE.z, r: 1.1 };
-  let festOn = false;
-  const dryColliders = [{ x: DRY.x0, z: DRY.z, r: 1.2 }, { x: DRY.x1, z: DRY.z, r: 1.2 }, { x: 44.0, z: 11.4, r: 1.0 }, { x: 56.6, z: 6.8, r: 1.3 }];
+  addNeons(stage4, ctx4.neonSigns);
+  emitLampGlows(b4g, ctx4.lamps);
+  const stage4Glow = b4g.build({ castShadow: false }); stage4Glow.visible = false; group.add(stage4Glow);
+  // blinking red aviation beacon atop the Harbour Authority radio mast
+  const radioLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), new THREE.MeshBasicMaterial({ color: 0xff2c2c, toneMapped: false }));
+  if (ctx4.radioTop) radioLamp.position.copy(ctx4.radioTop);
+  radioLamp.visible = false; group.add(radioLamp);
+  const dryColliders = [
+    { x: DRY.x0, z: DRY.z, r: 1.2 }, { x: DRY.x1, z: DRY.z, r: 1.2 }, { x: 44.0, z: 11.4, r: 1.0 }, { x: 56.6, z: 6.8, r: 1.3 },
+    { x: 60.5, z: -7.8, r: 4.8 }, { x: 66.5, z: -7.8, r: 4.8 }, // reclaimed Cannery wharf
+    { x: 66.2, z: 18, r: 2.8 }, { x: 66.2, z: 26, r: 2.8 }, { x: 66.2, z: 34, r: 2.8 }, { x: 66.2, z: 42, r: 2.8 }, // breakwater mole
+  ];
   const dryLights = [DRY.x0, DRY.x1].map((x) => ({ x, y: +(DRY.top + 0.5).toFixed(2), z: DRY.z + 0.7, color: 0xffd9a0, range: 12, power: 0.9 }));
   for (const p of ctx4.lamps) dryLights.push({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1 });
+  for (const fl of ctx4.floodLights) dryLights.push(fl);
   { const m = ctx4.moleLight; dryLights.push({ x: +m.x.toFixed(2), y: +m.y.toFixed(2), z: +m.z.toFixed(2), color: 0x6cff9a, range: 10, power: 1.2 }); }
   let dryOn = false;
-  const rowLights = ctx3.lamps.map((p, i) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), color: 0xffcb88, range: 9, power: 1, st: 3 }));
+
+  // --- Stage 5: Capital of the Coast — Observatory, 4-story Hilltop Manor (both facing stone-brick boulevards!), bronze statue & festival lights ---
+  const b5 = new Builder(), b5g = new Builder(), ctx5 = { ...ctx, signs: [], neonSigns: [], lamps: [], smoke: [], doorLamps: [], extraLights: [] };
+  {
+    const along = (pts) => {
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], c = pts[i + 1];
+        if (Math.hypot(a.x - c.x, a.z - c.z) < 14) {
+          bunting(b5, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.5);
+          festoonLights(b5, b5g, [a.x, a.y - 0.22, a.z], [c.x, c.y - 0.22, c.z], 0.42, 0.95);
+        }
+      }
+    };
+    along(ctx.lamps.filter((p) => Math.abs(p.z - Q) < 3.5 && p.x > Q - 2 && p.x < 46).sort((a, c) => a.x - c.x));
+    along(ctx.lamps.filter((p) => Math.abs(p.x - Q) < 3.5 && p.z > Q - 2 && p.z < 60).sort((a, c) => a.z - c.z));
+    for (const p of ctx.lamps) if (Math.hypot(p.x - 7, p.z - 7) < 12) {
+      bunting(b5, [7, QY + 4.3, 7], [p.x, p.y - 0.36, p.z], 0.7);
+      festoonLights(b5, b5g, [7, QY + 4.45, 7], [p.x, p.y - 0.22, p.z], 0.58, 0.9);
+    }
+    const mLamps = ctx4.lamps.slice().sort((a, c) => a.z - c.z);
+    for (let i = 0; i + 1 < mLamps.length; i++) festoonLights(b5, b5g, [mLamps[i].x, mLamps[i].y - 0.22, mLamps[i].z], [mLamps[i + 1].x, mLamps[i + 1].y - 0.22, mLamps[i + 1].z], 0.5, 1.0);
+    // Festival lanterns along the redesigned pier arches
+    b5g.layer('glow');
+    for (const gz of [22, 33, 44, 54]) {
+      for (const dx of [-1.7, 0, 1.7]) b5g.sphere(39.95 + dx, QY + 3.92, gz, 0.11, dx === 0 ? 0xffdf6b : 0xff7ea8, 4);
+    }
+    b5g.layer('main');
+    statue(b5, STATUE.x, STATUE.z);
+    buildNorthStage5(b5, b5g, ctx5, H);
+  }
+  const stage5 = b5.build(); stage5.visible = false; town.add(stage5);
+  if (typeof document !== 'undefined') for (const sg of ctx5.signs) stage5.add(signMesh(sg));
+  addNeons(stage5, ctx5.neonSigns);
+  const stage5Glow = b5g.build({ castShadow: false }); stage5Glow.visible = false; group.add(stage5Glow);
+  const statueCollider = { x: STATUE.x, z: STATUE.z, r: 1.1 };
+  const stage5Lights = [
+    { x: 40.2, y: QY + 4.2, z: 15.2, color: 0xffd98a, range: 12, power: 0.95 },
+    { x: 7.0, y: QY + 4.8, z: 7.0, color: 0xffcf78, range: 18, power: 0.8 },
+    ...ctx5.extraLights,
+  ];
+  let festOn = false;
+
+  // --- Player-Owned Business: Saltwhistle Sushi (4 live-swappable 3D tiers on the upper terrace at 9.5, T2, -12.0) ---
+  const sushiMeshes = [], sushiGlows = [null];
+  {
+    const bs0 = new Builder(), ctxS0 = { ...ctx, signs: [], neonSigns: [] };
+    buildSushiLot(bs0, ctxS0);
+    const m0 = bs0.build(); m0.visible = false; town.add(m0);
+    if (typeof document !== 'undefined') for (const sg of ctxS0.signs) m0.add(signMesh(sg));
+    sushiMeshes.push(m0);
+    for (let t = 1; t <= 3; t++) {
+      const bsb = new Builder(), bsg = new Builder(), ctxS = { ...ctx, signs: [], neonSigns: [], lamps: [], smoke: [], doorLamps: [] };
+      buildSushiTier(t, bsb, bsg, ctxS);
+      const mt = bsb.build(); mt.visible = false; town.add(mt);
+      addNeons(mt, ctxS.neonSigns);
+      const mg = bsg.build({ castShadow: false }); mg.visible = false; group.add(mg);
+      sushiMeshes.push(mt);
+      sushiGlows.push(mg);
+    }
+  }
+  const sushiLight = { x: 9.5, y: T2 + 3.4, z: -7.8, color: 0xff92a8, range: 13, power: 0.95 };
+  ctx.places.sushi = new THREE.Vector3(9.5, T2, -7.4);
+  let sushiTier = 0, curStage = 0;
   let townRev = 0;
   let tris = 0;
   group.traverse((o) => { if (o.geometry) tris += o.geometry.attributes.position.count / 3; });
@@ -1656,7 +2694,10 @@ export function buildHarbor() {
     hullMesh = hb.mesh(); town.add(hullMesh);   // part of the town, so the walk grid steps round her
   }
   setHull(0.75);
-  const flags = ctx.flagAt.map((f) => { const m = makeFlag(f.w, f.h, f.c1, f.c2); m.position.copy(f.p); group.add(m); return m; });
+  const flags = [
+    ...ctx.flagAt.map((f) => { const m = makeFlag(f.w, f.h, f.c1, f.c2); m.position.copy(f.p); group.add(m); return m; }),
+    ...ctxOld.flagAt.map((f) => { const m = makeFlag(f.w, f.h, f.c1, f.c2); m.position.copy(f.p); oldCore.add(m); return m; }),
+  ];
 
   // windmill sails
   const sb = new Builder();
@@ -1710,10 +2751,18 @@ export function buildHarbor() {
   const beamL1 = { x: ctx.beamAt.x, y: 5.5, z: ctx.beamAt.z, color: 0xfff0b2, range: 26, power: 0, steady: true };
   const beamL2 = { x: ctx.beamAt.x, y: 5.5, z: ctx.beamAt.z, color: 0xfff0b2, range: 26, power: 0, steady: true };
 
-  // smoke
+  // smoke (base village chimneys + Stage 3 Power House stack + Stage 4 Cannery stack)
   const smokeMat = toon(0xf1ede6), smokeGeo = new THREE.IcosahedronGeometry(0.5, 0);
   const puffs = [];
-  ctx.smoke.slice(0, 3).forEach((p, ci) => { for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smokeGeo, smokeMat); m.castShadow = false; group.add(m); puffs.push({ m, p, off: i / 4 + ci * 0.13, sx: 0.6 + ((i * 7 + ci * 3) % 5) * 0.1 }); } });
+  const addSmoke = (p, ci, st = 0, scale = 1) => {
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(smokeGeo, smokeMat); m.castShadow = false; group.add(m);
+      puffs.push({ m, p, off: i / 4 + ci * 0.13, sx: (0.6 + ((i * 7 + ci * 3) % 5) * 0.1) * scale, st });
+    }
+  };
+  ctx.smoke.slice(0, 3).forEach((p, ci) => addSmoke(p, ci, ci === 0 ? 0 : 1, 1));
+  ctx3.smoke.forEach((p, ci) => addSmoke(p, ci + 3, 3, 1.35));
+  ctx4.smoke.forEach((p, ci) => addSmoke(p, ci + 6, 4, 1.45));
 
   // gulls
   const gb = new Builder(); gb.jit = 0.01;
@@ -1741,31 +2790,71 @@ export function buildHarbor() {
     new THREE.MeshBasicMaterial({ color: 0xff5a4a, toneMapped: false }),
     new THREE.MeshBasicMaterial({ color: 0x52ff98, toneMapped: false }),
   ];
-  const buoys = [[30.5, 44], [21, 50.5], [31, 58], [60, 30], [24, 66]].map(([x, z], i) => {
+  const buoys = [[30.5, 44], [21, 50.5], [31, 58], [56.5, 39], [24, 66]].map(([x, z], i) => {
     const m = new THREE.Mesh(buoyGeo, MAT.main); m.position.set(x, 0, z); m.castShadow = true; group.add(m);
     const bc = new THREE.Mesh(beaconGeo, beaconMats[i % 2]); bc.position.set(0, 0.73, 0); bc.visible = false; m.add(bc);
     return { m, bc, x, z, ph: i * 1.9 };
   });
 
-  // moored boats
+  // moored boats (grow progressively from 2 dinghies at Stage 0 to a full working fleet by Stage 4)
   const S = SHIP_BY_ID;
+  const r2 = (v) => +v.toFixed(2);
   const moorDefs = [
-    { ship: S.cutter, up: { engine: 3, lights: 1, net: 1, hold: 2 }, x: 21.8, z: J1.z + 3.0, h: HP, tie: [[20, 1.2, J1.z + 1.15], [25, 1.2, J1.z + 1.15]] },
-    { ship: S.skiff, up: { engine: 1, hold: 1 }, x: 23.6, z: J1.z - 2.45, h: -HP, tie: [[25.5, 1.2, J1.z - 1.15], [21.5, 1.2, J1.z - 1.15]] },
-    { ship: S.dinghy, up: { engine: 0 }, x: J2.x + 2.2, z: 22.3, h: 0, tie: [[J2.x + 1.15, 1.2, 23.8], [J2.x + 1.15, 1.2, 20.8]] },
-    { ship: S.cutter, up: { engine: 4, lights: 2, hold: 3, armor: 1 }, x: PIER.x0 - 2.1, z: 46, h: PI, tie: [[PIER.x0 - 0.05, 2.2, 43], [PIER.x0 - 0.05, 2.2, 51]] },
-    { ship: S.dinghy, up: { engine: 1 }, x: Q + 1.5, z: 47.5, h: 0.06, tie: [[Q - 0.25, 2.0, 49.5], [Q - 0.25, 2.0, 44]] },
+    { st: 0, ship: S.dinghy, up: { engine: 0 }, x: J2.x + 2.2, z: 22.3, h: 0, tie: [[J2.x + 1.15, 1.2, 23.8], [J2.x + 1.15, 1.2, 20.8]] },
+    { st: 0, ship: S.dinghy, up: { engine: 1 }, x: Q + 1.5, z: 47.5, h: 0.06, tie: [[Q - 0.25, 2.0, 49.5], [Q - 0.25, 2.0, 44]] },
+    { st: 1, ship: S.skiff, up: { engine: 1, hold: 1 }, x: 23.6, z: J1.z - 2.45, h: -HP, tie: [[25.5, 1.2, J1.z - 1.15], [21.5, 1.2, J1.z - 1.15]] },
+    { st: 2, ship: S.cutter, up: { engine: 3, lights: 1, net: 1, hold: 2 }, x: 21.8, z: J1.z + 3.0, h: HP, tie: [[20, 1.2, J1.z + 1.15], [25, 1.2, J1.z + 1.15]] },
+    { st: 2, ship: S.skiff, up: { engine: 2, hold: 1 }, x: 22.4, z: J3.z - 2.35, h: -HP, tie: [[24.5, 1.2, J3.z - 1.15], [20.2, 1.2, J3.z - 1.15]] },
+    { st: 3, ship: S.cutter, up: { engine: 4, lights: 2, hold: 3, armor: 1 }, x: PIER.x0 - 2.1, z: 46, h: PI, tie: [[PIER.x0 - 0.05, 2.2, 43], [PIER.x0 - 0.05, 2.2, 51]] },
+    { st: 3, ship: S.trawler, up: { engine: 3, lights: 2, net: 2, hold: 3 }, x: ROW.x1 + 2.5, z: 5.2, h: 0, tie: [[ROW.x1 - 0.2, 1.8, 8.8], [ROW.x1 - 0.2, 1.8, 1.6]] },
+    { st: 4, ship: S.longliner, up: { engine: 4, lights: 2, net: 2, hold: 3, armor: 1 }, x: MOLE.x0 - 3.1, z: 29.5, h: 0, tie: [[MOLE.x0 + 0.3, 1.8, 34.5], [MOLE.x0 + 0.3, 1.8, 24.5]] },
   ];
   const moored = moorDefs.map((d, i) => {
     const bt = buildBoat(d.ship, d.up);
     bt.group.position.set(d.x, 0, d.z); bt.group.rotation.order = 'YXZ'; bt.group.rotation.y = d.h;
     group.add(bt.group);
-    return { ...d, group: bt.group, parts: bt.parts, L: d.ship.L, sh: Math.sin(d.h), ch: Math.cos(d.h), ph: i * 2.3, free: d.ship.free };
+    const sh = Math.sin(d.h), ch = Math.cos(d.h);
+    const cols = [];
+    const nCol = d.ship.L > 7 ? 2 : 1;
+    for (let k = 0; k < nCol; k++) {
+      const o = nCol > 1 ? (k ? -1 : 1) * d.ship.L * 0.22 : 0;
+      cols.push({ x: d.x + sh * o, z: d.z + ch * o, r: nCol > 1 ? d.ship.L * 0.3 : d.ship.L * 0.42 });
+    }
+    const hull = { x: d.x, z: d.z, heading: d.h, L: r2(d.ship.L * 0.96), B: r2(d.ship.B * 0.92), speed: 0, on: 1 };
+    return { ...d, group: bt.group, parts: bt.parts, L: d.ship.L, sh, ch, ph: i * 2.3, free: d.ship.free, colliders: cols, hull };
   });
   const ropePos = new Float32Array(moored.length * 12);
   const ropeGeo = new THREE.BufferGeometry();
   ropeGeo.setAttribute('position', new THREE.BufferAttribute(ropePos, 3));
   const ropes = new THREE.LineSegments(ropeGeo, MAT.rope); ropes.frustumCulled = false; group.add(ropes);
+
+  // live harbour approach boat traffic (scales from 0 boats at Stage 0 up to 5 busy vessels at Stage 5)
+  const navGeo = new THREE.SphereGeometry(0.11, 5, 4);
+  const navRed = new THREE.MeshBasicMaterial({ color: 0xff4838, toneMapped: false });
+  const navGrn = new THREE.MeshBasicMaterial({ color: 0x4cff8a, toneMapped: false });
+  const navWrm = new THREE.MeshBasicMaterial({ color: 0xffe49e, toneMapped: false });
+  const trafficDefs = [
+    { st: 1, ship: S.skiff, up: { engine: 1, lights: 1 }, cx: 68, cz: 96, rx: 22, rz: 16, speed: 3.6, dir: 1, ph: 0.4 },
+    { st: 2, ship: S.cutter, up: { engine: 2, lights: 1, net: 1 }, cx: 58, cz: 108, rx: 34, rz: 18, speed: 4.4, dir: -1, ph: 2.1 },
+    { st: 3, ship: S.trawler, up: { engine: 3, lights: 2, net: 2 }, cx: 104, cz: 64, rx: 20, rz: 34, speed: 4.8, dir: 1, ph: 4.0 },
+    { st: 4, ship: S.longliner, up: { engine: 4, lights: 2, net: 2, armor: 1 }, cx: 98, cz: 118, rx: 36, rz: 22, speed: 5.4, dir: -1, ph: 1.2 },
+    { st: 5, ship: S.cutter, up: { engine: 3, lights: 2, hold: 2 }, cx: 36, cz: 98, rx: 24, rz: 14, speed: 4.6, dir: 1, ph: 5.1 },
+  ];
+  const traffic = trafficDefs.map((d) => {
+    const bt = buildBoat(d.ship, d.up);
+    bt.group.rotation.order = 'YXZ';
+    bt.group.visible = false;
+    const nav = new THREE.Group();
+    const port = new THREE.Mesh(navGeo, navRed); port.position.set(-d.ship.B * 0.44, d.ship.free + 0.55, d.ship.L * 0.22);
+    const stbd = new THREE.Mesh(navGeo, navGrn); stbd.position.set(d.ship.B * 0.44, d.ship.free + 0.55, d.ship.L * 0.22);
+    const stern = new THREE.Mesh(navGeo, navWrm); stern.position.set(0, d.ship.free + 1.1, -d.ship.L * 0.36);
+    nav.add(port, stbd, stern); nav.visible = false;
+    bt.group.add(nav);
+    group.add(bt.group);
+    const omega = d.dir * d.speed / Math.max(12, Math.hypot(d.rx, d.rz) * 0.72);
+    const hull = { x: d.cx + d.rx, z: d.cz, heading: 0, L: r2(d.ship.L * 0.96), B: r2(d.ship.B * 0.92), speed: 0, on: 0 };
+    return { ...d, group: bt.group, parts: bt.parts, nav, omega, hull, active: false };
+  });
 
   // floating landing stage at the berth; setDockBeam() sizes it to the docked hull (hidden for wide ships)
   const stage = new THREE.Group();
@@ -1794,7 +2883,7 @@ export function buildHarbor() {
   }
   setDockBeam(10);
 
-  // townsfolk
+  // townsfolk (grows from 4 quiet souls at Stage 0 to ~40 bustling residents by Stage 5)
   const people = [];
   const person = (outfit, o) => {
     const ch = buildCharacter(outfit, o.s ?? 1);
@@ -1807,36 +2896,60 @@ export function buildHarbor() {
   };
   const O = OUTFITS;
   const mk = (base, over) => ({ ...base, ...over });
-  // walkers
+  // Stage 0 & 1 walkers and market folk
   person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, st: 1, speed: 1.25, path: [[17, 11.6, 1.5], [30, 11.2, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
   person(O.merchant, { x: 0, z: 0, speed: 1.05, path: [[11.2, 17, 2], [11.4, 29, 0], [11.0, 42, 3], [11.2, 51, 2], [11.5, 42, 0], [11.1, 29, 0]] });
   person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, st: 1, speed: 1.15, path: [[11, 9.5, 2], [10.6, 4.5, 0], [4, 2.8, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 2.8, 0], [10.6, 4.5, 0]] });
   person(mk(O.deckhand, { hatCol: 0x2f7fb8, coat: 0x34506b }), { x: 0, z: 0, speed: 1.3, path: [[11.5, 36.3, 1.5], [17.2, 35.95, 0], [19.2, 35.9, 0], [21.4, 36.15, 0], [26.2, 36.05, 4], [21.4, 36.15, 0], [19.2, 35.9, 0], [17.2, 35.95, 0], [11.5, 36.3, 0], [11.2, 46, 2.5]] });
   person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, st: 1, speed: 1.2, path: [[42.6, 10.6, 2], [36, 9.5, 0], [26, 12.0, 0], [26.02, 17.5, 0], [26.02, 24.8, 4], [26.02, 17.5, 0], [26, 12.0, 0], [36, 9.5, 0]] });
-  // market folk
   person(O.cook, { x: 18.2, z: 6.3, face: 0, pose: 'idle', st: 1 });
   person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0x5a4030 }), { x: 22.3, z: 9.3, face: PI, st: 1 });
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0, st: 1 });
-  // (the mayor, the shipwright, the old angler on the pier head and the other people with
-  //  something to say are placed by the town itself: see world/town.js)
-  // a working harbour (town stage 2): Meg's hands at the slip, more folk on the quay and the pier
+  // Stage 2: growing fishing town — Meg's slip hands, J3 angler, terrace & pier residents
   person(mk(O.engineer, { coat: 0xd9822b, hat: 'bandana', hatCol: 0x34506b }), { x: 45.2, z: 13.5, face: HP, pose: 'haul', st: 2 });
   person(mk(O.deckhand, { coat: 0x8c3a30 }), { x: 44.9, z: 18.5, face: HP, pose: 'haul', st: 2 });
   person(mk(O.merchant, { coat: 0x5f9ec4, hatCol: 0xf2c230 }), { x: 0, z: 0, st: 2, speed: 1.1, path: [[39, 14, 1], [39.4, 40, 2], [41.5, 62.5, 4], [39.4, 40, 0], [39, 14, 2]] });
-  person(mk(O.cook, { coat: 0xf08ab0 }), { x: 0, z: 0, st: 2, speed: 1.0, path: [[16.5, 16.5, 3], [24, 12.2, 1], [33, 11.8, 2], [24, 12.2, 0]] });
+  person(mk(O.cook, { coat: 0xf08ab0 }), { x: 0, z: 0, st: 2, speed: 1.0, path: [[16.5, 11.4, 2], [24, 11.8, 1.5], [33, 11.4, 2], [24, 11.8, 0]] });
   person(mk(O.angler, { coat: 0xb56bd9, hatCol: 0xf4efe2 }), { x: 26.1, z: 26.3, face: 0, pose: 'fish', st: 2 });
-  // a trading town (stage 3): hands on the loading quay, and someone always walking timber to the yard
+  person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xd9c79a }), { x: 26.2, y: J3.y, z: J3.z, face: HP, pose: 'fish', st: 2 });
+  person(mk(O.navigator, { coat: 0xc4573a, hat: 'bucket', hatCol: 0xf4efe2 }), { x: 0, z: 0, st: 2, speed: 1.05, path: [[-6.5, 14, 2], [-6.5, 28, 1.5], [-6.5, 37, 2.5], [-6.5, 22, 0]] });
+  person(mk(O.merchant, { coat: 0x4fa85a, hat: 'none', hair: 0x3e2a1e }), { x: 0.4, z: 12.6, face: HP, pose: 'idle', st: 2 });
+  // Stage 3: electrified trading port — loading quay crew, Power House engineer, modernized shops & tavern patrons
   person(mk(O.deckhand, { coat: 0x2f6f8f, hatCol: 0xf2c230 }), { x: 67.6, y: QY, z: 6.4, face: 0.8, pose: 'haul', st: 3 });
   person(mk(O.engineer, { coat: 0x7a3a3a }), { x: 62.2, y: QY, z: 3.6, face: PI * 0.1, pose: 'idle', st: 3 });
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x34506b }), { x: 0, z: 0, st: 3, speed: 1.0, path: [[58.2, 10.5, 2], [62, 9.6, 1], [66.4, 8.2, 3], [62, 9.6, 0], [57.6, 11.2, 0], [56.3, 4.5, 2]] });
-  // the capital of the coast (stage 5): folk out on the plaza and the quays for the feast, waving
+  person(mk(O.engineer, { coat: 0x2c3e50, hat: 'cap', hatCol: 0xe0a83a }), { x: 47.4, y: T2, z: -7.5, face: 0.4, pose: 'idle', st: 3 });
+  person(mk(O.cook, { coat: 0x3f8f8a, hat: 'none', hair: 0x4a3525 }), { x: 14.8, y: QY, z: 3.1, face: 0.2, pose: 'idle', st: 3 });
+  person(mk(O.harpooner, { coat: 0x8c3a30 }), { x: 8.6, y: QY, z: 22.8, face: -0.9, pose: 'idle', alt: 'cheer', st: 3 });
+  person(mk(O.merchant, { coat: 0x7fae6e, hatCol: 0x2f5f6a }), { x: 0, z: 0, st: 3, speed: 1.15, path: [[14, -6.4, 1.5], [29, -6.4, 1], [44, -6.4, 2.5], [29, -6.4, 0]] });
+  // Stage 4: modern industrial harbour — dry dock crew, breakwater strollers, mole angler, Maritime Exchange patrons
+  person(mk(O.engineer, { coat: 0xe0a83a, hat: 'cap', hatCol: 0x2c3e50 }), { x: 45.8, y: QY, z: 8.8, face: HP, pose: 'haul', st: 4 });
+  person(mk(O.deckhand, { coat: 0x34506b, hatCol: 0xe8502e }), { x: 0, z: 0, st: 4, speed: 1.1, path: [[65.4, 15, 1.5], [65.4, 26, 2], [65.4, 38, 3], [65.4, 26, 0]] });
+  person(mk(O.angler, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }), { x: 64.5, y: QY, z: 34.5, face: -HP, pose: 'fish', st: 4 });
+  person(mk(O.merchant, { coat: 0x5c3a5e, hat: 'captain', hatCol: 0x22323f }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[-6.5, 44, 2.5], [-6.5, 32, 1], [-6.5, 18, 2], [-6.5, 32, 0]] });
+  person(mk(O.deckhand, { coat: 0xb5443a, hat: 'bandana', hatCol: 0xf4efe2 }), { x: 65.2, y: QY, z: 20.5, face: -HP, pose: 'haul', st: 4 });
+  person(mk(O.cook, { coat: 0xe08a6a, hat: 'none', hair: 0x6a4428 }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[5.6, 5.2, 2], [11.2, 6.4, 1.5], [11.6, 13.8, 2], [6.4, 11.4, 1.5]] });
+  // Stage 5: capital of the coast — festival crowd cheering across the plaza, quays, pier, breakwater & north ridge
   person(mk(O.cook, { coat: 0xd94a6a, hat: 'none', hair: 0x8a5a30 }), { x: 10.4, z: 3.6, face: -0.6, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.deckhand, { coat: 0x3a8f5a }), { x: 3.4, z: 10.2, face: PI * 0.8, pose: 'cheer', st: 5 });
   person(mk(O.merchant, { coat: 0x6a4a9a, hatCol: 0xf2c230 }), { x: 27.2, z: 12.4, face: PI, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.angler, { coat: 0xe8a030 }), { x: 33.4, z: 12.6, face: PI, pose: 'cheer', st: 5 });
   person(mk(O.player, { coat: 0x2f7fb8, hatCol: 0xf2c230 }), { x: 12.4, z: 22.4, face: HP, pose: 'cheer', s: 0.72, st: 5 });
   person(mk(O.engineer, { coat: 0xb5443a, hat: 'bandana', hatCol: 0xf4efe2 }), { x: 12.2, z: 27.6, face: HP, pose: 'idle', alt: 'cheer', st: 5 });
-  // a kid waving at boats, tavern regular, bench sitter
+  person(mk(O.navigator, { coat: 0x2f8f5a, hat: 'bucket', hatCol: 0xf2c230 }), { x: 65.4, y: QY, z: 40.5, face: -0.6, pose: 'idle', alt: 'cheer', st: 5 });
+  person(mk(O.player, { coat: 0xf08ab0, hatCol: 0xf4efe2 }), { x: 39.2, z: 16.5, face: 0.2, pose: 'cheer', s: 0.72, st: 5 });
+  // Northern ridge & bandstand strollers (Stages 3-5)
+  person(mk(O.merchant, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, st: 3, speed: 1.0, path: [[-6.5, -6.5, 2], [-14.2, -8.5, 1.5], [-20.5, -21.0, 2], [-13.5, -24.5, 1.5], [-3.0, -25.0, 2], [-2.0, -13.5, 1.5], [-2.0, -6.2, 2]] });
+  person(mk(O.cook, { coat: 0xd9822b, hat: 'none', hair: 0x4a3020 }), { x: -7.5, y: terrainH(-7.5, -18.5) + 0.68, z: -18.5, face: 0.3, pose: 'idle', alt: 'cheer', st: 3 });
+  person(mk(O.navigator, { coat: 0x7a2f3a, hat: 'captain', hatCol: 0x22323f }), { x: -11.4, y: terrainH(-11.4, -29.8) + 0.14, z: -29.8, face: 0.2, pose: 'idle', st: 4 });
+  person(mk(O.merchant, { coat: 0xf2c230, hatCol: 0x2f5f8a }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[14.4, -7.2, 1.5], [14.0, -18.5, 1.5], [6.0, -24.0, 2], [-6.5, -25.5, 2], [6.0, -24.0, 1], [14.0, -18.5, 1]] });
+  // Sushi Bar outdoor diners (shown once player owns Saltwhistle Sushi!)
+  const sushiDiners = [
+    { ch: person(mk(O.merchant, { coat: 0xe8506e, hat: 'none', hair: 0x222228 }), { x: 7.5, y: T2, z: -7.9, face: PI, pose: 'idle', st: 99 }), minT: 1 },
+    { ch: person(mk(O.deckhand, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }), { x: 11.4, y: T2, z: -7.8, face: -2.6, pose: 'idle', alt: 'cheer', st: 99 }), minT: 2 },
+    { ch: person(mk(O.cook, { coat: 0xf2c230, hat: 'none', hair: 0x5a3a24 }), { x: 9.8, y: T2, z: -6.8, face: PI, pose: 'cheer', st: 99 }), minT: 3 },
+  ];
+  // Stage 0 regulars: kid on pier head, tavern regular (st 1), bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
   person(mk(O.navigator, { coat: 0x8a5a86, hat: 'bucket', hatCol: 0xf4efe2, beard: 0 }), { x: 5.6, z: 12.55, y: QY - 0.02, face: PI, pose: 'sit' });
@@ -1874,6 +2987,15 @@ export function buildHarbor() {
 
     const dusk = night > 0.2;
     for (let i = 0; i < flames.length; i++) flames[i].visible = flameOn[i] && dusk;
+    oldCoreGlow.visible = !ROW.on && dusk;
+    stage2Glow.visible = J3.on && dusk;
+    stage3Glow.visible = ROW.on && dusk;
+    stage4Glow.visible = dryOn && dusk;
+    stage5Glow.visible = festOn && dusk;
+    for (let i = 1; i <= 3; i++) if (sushiGlows[i]) sushiGlows[i].visible = sushiTier === i && dusk;
+    radioLamp.visible = dryOn && dusk && Math.sin(t * 3.6) > -0.15;
+    const neonGain = lerp(0.88, 1.55, clamp((night - 0.1) / 0.55, 0, 1));
+    for (let i = 0; i < neonMats.length; i++) neonMats[i].color.setScalar(neonGain);
     const wx = Math.sin(windDir), wz = Math.cos(windDir);
 
     for (const p of people) {
@@ -1896,7 +3018,13 @@ export function buildHarbor() {
     }
 
     for (let i = 0; i < moored.length; i++) {
-      const m = moored[i], half = m.L * 0.4, hbw = m.ship.B * 0.42;
+      const m = moored[i];
+      if (!m.group.visible) {
+        const o0 = i * 12;
+        for (let j = 0; j < 12; j++) ropePos[o0 + j] = 0;
+        continue;
+      }
+      const half = m.L * 0.4, hbw = m.ship.B * 0.42;
       let h0, hb, hs, hp, hst;
       if (sea) {
         h0 = sea.height(m.x, m.z);
@@ -1918,6 +3046,33 @@ export function buildHarbor() {
     }
     ropeGeo.attributes.position.needsUpdate = true;
 
+    // animate live harbour approach traffic boats on outer shipping lanes
+    for (let i = 0; i < traffic.length; i++) {
+      const tb = traffic[i];
+      if (!tb.active) continue;
+      const a = tb.ph + t * tb.omega;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = tb.cx + ca * tb.rx, z = tb.cz + sa * tb.rz;
+      const vx = -sa * tb.rx * tb.omega, vz = ca * tb.rz * tb.omega;
+      const h = Math.atan2(vx, vz), sh = Math.sin(h), ch = Math.cos(h);
+      const half = tb.ship.L * 0.38, hbw = tb.ship.B * 0.4;
+      let h0 = 0, hb = 0, hs = 0, hp = 0, hst = 0;
+      if (sea) {
+        h0 = sea.height(x, z);
+        hb = sea.height(x + sh * half, z + ch * half);
+        hs = sea.height(x - sh * half, z - ch * half);
+        hp = sea.height(x + ch * hbw, z - sh * hbw);
+        hst = sea.height(x - ch * hbw, z + sh * hbw);
+      }
+      tb.group.position.set(x, (h0 * 2 + hb + hs + hp + hst) / 6, z);
+      tb.group.rotation.y = h;
+      tb.group.rotation.x = clamp(-Math.atan2(hb - hs, half * 2), -0.18, 0.18);
+      tb.group.rotation.z = clamp(Math.atan2(hp - hst, hbw * 2), -0.18, 0.18);
+      tb.nav.visible = dusk;
+      if (tb.parts.flag) waveFlag(tb.parts.flag, t + tb.ph, windDir - h, wind + 0.35);
+      tb.hull.x = x; tb.hull.z = z; tb.hull.heading = h; tb.hull.speed = tb.speed;
+    }
+
     for (const bu of buoys) { bu.m.position.y = (sea ? sea.height(bu.x, bu.z) : 0) + Math.sin(t * 1.7 + bu.ph) * 0.03; bu.m.rotation.x = Math.sin(t * 1.1 + bu.ph) * 0.14; bu.m.rotation.z = Math.cos(t * 0.9 + bu.ph) * 0.14; bu.bc.visible = dusk && Math.sin(t * 2.1 + bu.ph) > 0.25; }
 
     if (stage.visible) pontoon.position.y = (sea ? sea.height(DOCK.x - 3, DOCK.z) : 0) * 0.8;
@@ -1927,6 +3082,7 @@ export function buildHarbor() {
     sails.rotation.z -= dt * (0.25 + wind * 1.1);
 
     for (const s of puffs) {
+      if (!s.m.visible) continue;
       const a = (t * 0.2 + s.off) % 1;
       const sc = s.sx * (0.35 + a * 1.25) * (a > 0.72 ? (1 - a) / 0.28 : 1) * Math.min(1, a * 8);
       s.m.position.set(s.p.x + wx * a * a * (2 + wind * 7) + Math.sin(a * 9 + s.off * 20) * 0.15, s.p.y + a * 3.6, s.p.z + wz * a * a * (2 + wind * 7));
@@ -1959,13 +3115,14 @@ export function buildHarbor() {
   colliders.push({ x: 36.4, z: 61.5, r: 4.6 }, { x: 35.4, z: 64.4, r: 2.6 }, { x: 35.4, z: 58.6, r: 2.6 });
   for (let x = 15.5; x <= 27.5; x += 3) colliders.push({ x, z: J1.z, r: 1.7 });
   for (let z = 15.5; z <= 26.5; z += 2.75) colliders.push({ x: J2.x, z, r: 1.7 });
-  for (const m of moored) { const n = m.L > 7 ? 2 : 1; for (let k = 0; k < n; k++) { const o = n > 1 ? (k ? -1 : 1) * m.L * 0.22 : 0; colliders.push({ x: m.x + m.sh * o, z: m.z + m.ch * o, r: n > 1 ? m.L * 0.3 : m.L * 0.42 }); } }
   for (const [x, z, s] of seaRocks) colliders.push({ x, z, r: s * 1.5 + 0.6 });
   for (const bu of buoys) colliders.push({ x: bu.x, z: bu.z, r: 0.6 });
 
+  // Moored + traffic hulls handed to the water shader (`on: 0` hulls are ignored until their stage unlocks).
+  const hulls = [...moored.map((m) => m.hull), ...traffic.map((tb) => tb.hull)];
+
   // Lantern lights: every lamp post and door lamp, plus the few things that
   // really glow. The renderer picks the nearest ones to the view each frame.
-  const r2 = (v) => +v.toFixed(2);
   const WARM = [0xffc27a, 0xffcb88, 0xffd294, 0xffd9a0];
   const lampLights = ctx.lamps.map((p, i) => ({ x: r2(p.x), y: r2(p.y), z: r2(p.z), color: WARM[(i * 7) % 4], range: 9 + ((i * 5) % 3), power: 1, quest: !!p.quest }));
   const otherLights = [];
@@ -1988,15 +3145,19 @@ export function buildHarbor() {
   const flameGeo = fl.build({ castShadow: false }).children[0].geometry;
   const flames = ctx.lamps.map((p) => { const m = new THREE.Mesh(flameGeo, MAT.glow); m.position.set(p.x, p.y, p.z); m.castShadow = false; group.add(m); return m; });
   const flameOn = flames.map(() => true);
-  // town stage 2: pennants strung down the long pier from lamp to lamp (tied below the lantern collars)
+
+  // town stage 2 bunting: quays, terrace & long pier pennants (unlocked once the town revives)
   const pierLamps = ctx.lamps.filter((p) => p.x > 37 && p.x < 43.5 && p.z > 15).sort((a, b) => a.z - b.z);
   const b2 = new Builder();
   for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.45); }
+  bunting(b2, [13.2, QY + 3.16, 13.2], [20, QY + 3.16, 12.9]); bunting(b2, [13.2, QY + 3.16, 13.2], [12.9, QY + 3.16, 20]);
+  bunting(b2, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.52); bunting(b2, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.52);
+  bunting(b2, [12.9, QY + 3.16, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b2, [12.9, QY + 3.16, 28], [6.4, QY + 5.6, 26.5], 0.5);
+  bunting(b2, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b2, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
+  bunting(b2, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);
+  bunting(b2, [12, T2 + 2.86, -5], [22, T2 + 2.86, -5], 0.6); bunting(b2, [-5, T2 + 2.86, 12], [-5, T2 + 2.86, 22], 0.6);
   const stage2 = b2.build({ castShadow: false }); group.add(stage2);
-  const ctxJ = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [], gullSpots: [] }, bj = new Builder();
-  bj.push().move(J3.x0, 0, J3.z).rotY(HP); jetty(bj, ctxJ, J3.x1 - J3.x0, 2); bj.pop();
-  const stage2j = bj.build(); stage2j.visible = false; town.add(stage2j);
-  const j3Colliders = []; for (let x = 15.5; x <= J3.x1 - 0.5; x += 3) j3Colliders.push({ x, z: J3.z, r: 1.7 });
+
   // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
   const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });
   const quays = [
@@ -2012,37 +3173,86 @@ export function buildHarbor() {
   // the parts of later town stages, handed to the sea only while they stand
   const rowQuay = box(ROW.x0, ROW.x1, ROW.z0, ROW.z1), j3Quay = box(J3.x0, J3.x1, J3.z - J3.hw, J3.z + J3.hw), moleQuay = box(MOLE.x0, MOLE.x1, MOLE.z0, MOLE.z1);
   const setQuay = (q, on) => { const i = quays.indexOf(q); if (on && i < 0) quays.push(q); else if (!on && i >= 0) quays.splice(i, 1); };
+  const setCols = (list, on) => { for (const c of list) { const i = colliders.indexOf(c); if (on && i < 0) colliders.push(c); else if (!on && i >= 0) colliders.splice(i, 1); } };
 
   const lights = [];
+  function syncSushi() {
+    for (let i = 0; i < sushiMeshes.length; i++) {
+      const show = i === 0 ? (curStage >= 1 && sushiTier === 0) : (sushiTier === i);
+      if (sushiMeshes[i].visible !== show) { sushiMeshes[i].visible = show; townRev++; }
+      if (i > 0 && sushiGlows[i] && !show) sushiGlows[i].visible = false;
+    }
+    for (const d of sushiDiners) d.ch.group.visible = sushiTier >= d.minT;
+    const hasL = lights.includes(sushiLight);
+    if (sushiTier >= 1 && !hasL) lights.push(sushiLight);
+    else if (sushiTier < 1 && hasL) lights.splice(lights.indexOf(sushiLight), 1);
+  }
+  function setSushiTier(tier = 0) {
+    const t = clamp(Math.floor(tier), 0, 3);
+    if (t === sushiTier) { syncSushi(); return; }
+    sushiTier = t;
+    syncSushi();
+  }
+
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
   function setStage(n = 9, lit = null) {
+    curStage = n;
     lights.length = 0;
+    if (stage1On !== n >= 1) { stage1On = stage1.visible = n >= 1; townRev++; }
     stage2.visible = n >= 2;
+    stage0Plots2.visible = n < 2;
+    stage0Plots3.visible = n < 3;
+    const showOld = n < 3;
+    if (oldCore.visible !== showOld) { oldCore.visible = showOld; townRev++; }
+    const showS2Old = n === 2;
+    if (stage2OldOnly.visible !== showS2Old) { stage2OldOnly.visible = showS2Old; townRev++; }
     if (J3.on !== n >= 2) {
       J3.on = stage2j.visible = n >= 2; townRev++; setQuay(j3Quay, J3.on);
-      for (const c of j3Colliders) { const i = colliders.indexOf(c); if (J3.on && i < 0) colliders.push(c); else if (!J3.on && i >= 0) colliders.splice(i, 1); }
+      setCols(j3Colliders, J3.on);
     }
     if (ROW.on !== n >= 3) {
       ROW.on = stage3.visible = n >= 3; townRev++; setQuay(rowQuay, ROW.on);
-      for (const c of rowColliders) { const i = colliders.indexOf(c); if (ROW.on && i < 0) colliders.push(c); else if (!ROW.on && i >= 0) colliders.splice(i, 1); }
+      setCols(rowColliders, ROW.on);
     }
     if (dryOn !== n >= 4) {
       dryOn = MOLE.on = stage4.visible = n >= 4; townRev++; setQuay(moleQuay, dryOn);
-      for (const c of dryColliders) { const i = colliders.indexOf(c); if (dryOn && i < 0) colliders.push(c); else if (!dryOn && i >= 0) colliders.splice(i, 1); }
+      setCols(dryColliders, dryOn);
     }
-    if (festOn !== n >= 5) { festOn = stage5.visible = n >= 5; townRev++; const i = colliders.indexOf(statueCollider); if (festOn && i < 0) colliders.push(statueCollider); else if (!festOn && i >= 0) colliders.splice(i, 1); }
+    if (festOn !== n >= 5) {
+      festOn = stage5.visible = n >= 5; townRev++;
+      setCols([statueCollider], festOn);
+    }
+    if (!showOld) oldCoreGlow.visible = false;
+    if (!J3.on) stage2Glow.visible = false;
+    if (!ROW.on) stage3Glow.visible = false;
+    if (!dryOn) { stage4Glow.visible = false; radioLamp.visible = false; }
+    if (!festOn) stage5Glow.visible = false;
+
+    if (showOld) for (const l of oldCoreLights) lights.push(l);
+    if (J3.on) for (const l of stage2Lights) lights.push(l);
     if (ROW.on) for (const l of rowLights) lights.push(l);
     if (dryOn) for (const l of dryLights) lights.push(l);
+    if (festOn) for (const l of stage5Lights) lights.push(l);
     lampLights.forEach((l, i) => { const on = lit ? !!lit(i, l) : true; flameOn[i] = on; flames[i].visible = on; if (on) lights.push(l); });
     for (const l of otherLights) if ((l.st ?? 0) <= n) lights.push(l);
-    for (const p of people) p.ch.group.visible = p.st <= n;
-    puffs.forEach((s, i) => { s.m.visible = n >= 1 || i < 4; });
+
+    for (const m of moored) {
+      const on = m.st <= n;
+      m.group.visible = on;
+      m.hull.on = on ? 1 : 0;
+      setCols(m.colliders, on);
+    }
+    for (const tb of traffic) {
+      tb.active = tb.st <= n;
+      tb.group.visible = tb.active;
+      tb.hull.on = tb.active ? 1 : 0;
+      if (!tb.active) tb.hull.speed = 0;
+    }
+    for (const p of people) if (p.st < 90) p.ch.group.visible = p.st <= n;
+    for (const s of puffs) s.m.visible = s.st <= n;
+    syncSushi();
   }
   setStage();
-
-  // Moored hulls (waterline size) so the sea can draw froth and a contact shadow around them.
-  const hulls = moored.map((m) => ({ x: m.x, z: m.z, heading: m.h, L: r2(m.ship.L * 0.96), B: r2(m.ship.B * 0.92), speed: 0 }));
-
 
   const pl = ctx.places;
   const P2 = (v) => ({ x: +v.x.toFixed(2), z: +v.z.toFixed(2) });
@@ -2054,13 +3264,14 @@ export function buildHarbor() {
     isles: ISLES.map((c) => ({ ...c })),
     dock: { ...DOCK },
     lights,           // [{ x, y, z, color, range, power }] lamp posts, door lamps and a few glows
-    hulls,            // [{ x, z, heading, L, B, speed: 0 }] moored boats
+    hulls,            // [{ x, z, heading, L, B, speed }] moored & traffic boats
     quays,            // [{ x, z, hx, hz }] quay edges, piers, jetties, slipway (world XZ boxes)
-    places: { market: P2(pl.market), shipyard: P2(pl.shipyard), tackle: P2(pl.tackle), tavern: P2(pl.tavern), office: P2(pl.office), lighthouse: P2(pl.lighthouse) },
+    places: { market: P2(pl.market), shipyard: P2(pl.shipyard), tackle: P2(pl.tackle), tavern: P2(pl.tavern), office: P2(pl.office), lighthouse: P2(pl.lighthouse), sushi: P2(pl.sushi) },
     groundY,          // (x, z) -> walkable height of quay / piers / terrain
     town,             // the merged static town mesh (the walk grid is cut from it)
     lamps: lampLights, // street lamps, in the order setStage()'s lit() sees them
     setStage,         // (stage, lit?) how far the town has recovered, and which street lamps burn
+    setSushiTier,     // (tier 0..3) visual upgrade level of the player's own Saltwhistle Sushi restaurant
     setHull,          // (p) how much of the hull on the slip is planked, 0..1
     townRev: () => townRev, // bumped when a stage adds or takes away buildings (the walk grid is cut again)
     setDockBeam,      // optional: size the floating landing stage at the berth to the docked ship's beam
