@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { G, addCatch, rollSpecies, rollWeight } from './state.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { HARBOUR_R } from '../data/zones.js';
-import { potFloat } from './pots.js';
+import { potFloat, ropeLine } from './pots.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { rand } from '../util.js';
@@ -31,6 +31,7 @@ export class Seine {
     game.scene.add(this.group);
     this.buoy = potFloat(0x2a8f5a, 0xf2c14e, 1.3); this.buoy.visible = false; this.group.add(this.buoy);
     this.floats = [];
+    this.rope = ropeLine(this.group, 128, 0xf2c14e);
     this.run = null; // { pts, len, t }
   }
 
@@ -78,7 +79,7 @@ export class Seine {
 
   update(dt) {
     const g = this.g, ship = g.ship, sea = g.sea, R = this.run;
-    if (!R) { this.buoy.visible = false; this.floats.forEach((m) => { m.visible = false; }); return; }
+    if (!R) { this.rope.visible = false; this.buoy.visible = false; this.floats.forEach((m) => { m.visible = false; }); return; }
     if (g.mode !== 'sea') { this.run = null; return; }
     R.t += dt;
     const st = this._stern(), last = R.pts[R.pts.length - 1], d = Math.hypot(st.x - last.x, st.z - last.z);
@@ -90,8 +91,9 @@ export class Seine {
     const t = performance.now() / 1000;
     const place = (m, p, i) => { m.visible = true; m.position.set(p.x, (sea.height ? sea.height(p.x, p.z) : 0) + 0.05, p.z); m.rotation.set(Math.sin(t + i) * 0.1, i, 0); };
     place(this.buoy, home, 0);
+    this.rope.set(R.pts, sea, this._stern());
     const mids = R.pts.slice(1);
-    while (this.floats.length < mids.length) { const m = potFloat(0xf2c14e, 0xf2c14e, 0.4); this.group.add(m); this.floats.push(m); }
+    while (this.floats.length < mids.length) { const m = potFloat(0xf2c14e, 0xf2c14e, 0.6); this.group.add(m); this.floats.push(m); }
     this.floats.forEach((m, i) => { if (i < mids.length) place(m, mids[i], i + 1); else m.visible = false; });
   }
 

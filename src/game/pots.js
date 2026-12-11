@@ -35,6 +35,18 @@ export function potFloat(col = 0xf26a2e, flag = 0xffd24a, k = 1) {
   return b.build({ castShadow: false });
 }
 
+// A floating rope drawn through points on the water (longline and seine headlines).
+export function ropeLine(scene, max = 128, col = 0xf2e6c4) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 3), 3)); g.setDrawRange(0, 0);
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: col })); l.frustumCulled = false; scene.add(l);
+  l.set = (pts, sea, extra) => {
+    const a = g.attributes.position.array, all = extra ? [...pts, extra] : pts, n = Math.min(max, all.length);
+    for (let i = 0; i < n; i++) { const p = all[i]; a[i * 3] = p.x; a[i * 3 + 1] = (sea.height ? sea.height(p.x, p.z) : 0) + 0.15; a[i * 3 + 2] = p.z; }
+    g.attributes.position.needsUpdate = true; g.setDrawRange(0, n); l.visible = n > 1;
+  };
+  return l;
+}
+
 export class Pots {
   constructor(game) {
     this.g = game;

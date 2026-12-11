@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { G, addCatch, rollSpecies, rollWeight } from './state.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { HARBOUR_R } from '../data/zones.js';
-import { potFloat } from './pots.js';
+import { potFloat, ropeLine } from './pots.js';
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
 import { clamp, rand } from '../util.js';
@@ -26,6 +26,7 @@ export class Longline {
     this.ends = [potFloat(0xd8342a, 0xf4efe2, 1.2), potFloat(0xd8342a, 0xf4efe2, 1.2)];
     this.ends.forEach((m) => { m.visible = false; this.group.add(m); });
     this.floats = [];
+    this.rope = ropeLine(this.group, 128, 0xf2e6c4);
     this.shooting = false;
     this.near = null;
     this.haulT = -1;
@@ -88,7 +89,7 @@ export class Longline {
   update(dt) {
     const g = this.g, ship = g.ship, L = this.line, sea = g.sea;
     this.near = null;
-    if (!L) { this.ends.forEach((m) => { m.visible = false; }); this.floats.forEach((m) => { m.visible = false; }); this.shooting = false; return; }
+    if (!L) { this.rope.visible = false; this.ends.forEach((m) => { m.visible = false; }); this.floats.forEach((m) => { m.visible = false; }); this.shooting = false; return; }
     if (this.shooting) {
       const last = L.pts[L.pts.length - 1], st = this._stern();
       if (Math.hypot(st.x - last.x, st.z - last.z) > FLOAT_GAP) { L.pts.push(st); if (Math.random() < 0.7) g.fx.splash(st.x, 0.2, st.z, 4, 1.2); }
@@ -116,8 +117,9 @@ export class Longline {
     const place = (m, p, i) => { m.visible = true; m.position.set(p.x, (sea.height ? sea.height(p.x, p.z) : 0) + 0.05, p.z); m.rotation.set(Math.sin(t * 1.2 + i) * 0.1, i, Math.cos(t + i) * 0.1); };
     place(this.ends[0], pts[0], 0);
     if (this.line.done && pts.length > 1) place(this.ends[1], pts[pts.length - 1], 1); else this.ends[1].visible = false;
+    this.rope.set(pts, sea, this.shooting ? this._stern() : null);
     const mids = pts.slice(1, this.line.done ? -1 : undefined);
-    while (this.floats.length < mids.length) { const m = potFloat(0xf28a2e, 0xf28a2e, 0.45); this.group.add(m); this.floats.push(m); }
+    while (this.floats.length < mids.length) { const m = potFloat(0xf28a2e, 0xf28a2e, 0.6); this.group.add(m); this.floats.push(m); }
     this.floats.forEach((m, i) => { if (i < mids.length) place(m, mids[i], i + 2); else m.visible = false; });
   }
 
