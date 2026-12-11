@@ -11,7 +11,7 @@ import { clamp, rand, smoothstep, TAU } from '../util.js';
 
 export const EDGE_R = 18500;
 
-function glowDisc() {
+export function glowDisc() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
