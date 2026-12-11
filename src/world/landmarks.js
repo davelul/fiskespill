@@ -10,7 +10,7 @@ import { PROPS } from '../models/props.js';
 import { settle, baskingSeal } from '../models/critters.js';
 import { ZONES } from '../data/zones.js';
 import { G } from '../game/state.js';
-import { makeRng, TAU, atBearing } from '../util.js';
+import { makeRng, TAU, atBearing, shade } from '../util.js';
 
 // The new world (phase D, 11 Dec 2026): every fixed place stands where Petter's map puts it, by compass
 // bearing and distance from Saltwhistle (north is straight up the screen).
@@ -137,6 +137,47 @@ function tornNet(rnd) {
   return m;
 }
 
+// The Merrow: Haskell's timber barge, driven aground by the Howl (quests 8 and 9). part 'whole' is the barge
+// stranded on North Bar, heeled over on the sand; part 'bow' is the bow that broke away on the rocks by Gannet Bar.
+function merrow(part, rnd) {
+  const b = new Builder(), hull = 0x2f4a3a, bottom = 0x7a2b24, stripe = 0xe8e0cc, deck = 0x9a7a52, dark = 0x3a2a1e;
+  const L = part === 'whole' ? 13 : 4.5, W = 4.2, H = 1.9;
+  b.push();
+  if (part === 'whole') b.move(0, 0.9, 0).rotZ(0.32).rotX(-0.07);          // heeled over, bow up on the sand
+  else b.move(0, 0.7, 0).rotZ(-0.5).rotX(0.35);                             // the bow, jammed nose-up in the rocks
+  // the sides: painted planks, rust-red below the waterline, a white stripe, a hole stove in on one side
+  b.with(SURF.HULL, () => {
+    for (const sd of [-1, 1]) {
+      for (let k = 0; k < 6; k++) {
+        const z0 = -L / 2 + (k * L) / 6, z1 = z0 + L / 6;
+        if (part === 'whole' && sd === 1 && k === 2) continue;                // the hole
+        b.box(sd * W / 2, -H / 2, (z0 + z1) / 2, 0.14, H * 0.45, L / 6, bottom);
+        b.box(sd * W / 2, -H / 2 + H * 0.45, (z0 + z1) / 2, 0.14, H * 0.55, L / 6, k % 2 ? hull : shade(hull, 0.9));
+      }
+      b.box(sd * W / 2, H / 2 - 0.35, 0, 0.16, 0.14, L, stripe);
+    }
+    b.box(0, -H / 2, 0, W, 0.14, L, bottom);
+  }, 0.8);
+  // the raked bow, and (on the whole barge) a square stern
+  b.push().move(0, -H / 2, L / 2);
+  b.with(SURF.HULL, () => { b.quad([-W / 2, 0, 0], [W / 2, 0, 0], [W / 2 * 0.7, H, 1.6], [-W / 2 * 0.7, H, 1.6], bottom); for (const sd of [-1, 1]) b.quad([sd * W / 2, 0, 0], [sd * W / 2, H, 0], [sd * W / 2 * 0.7, H, 1.6], [sd * W / 2, 0, 0], hull); }, 0.8);
+  b.pop();
+  if (part === 'whole') b.with(SURF.HULL, () => b.box(0, -H / 2, -L / 2, W, H, 0.14, hull), 0.8);
+  else for (let i = 0; i < 6; i++) b.with(SURF.WOOD, () => b.beam([(-W / 2) + i * 0.8, -H / 2, -L / 2], [(-W / 2) + i * 0.8 + (rnd() - 0.5) * 0.5, -H / 2 + 0.6 + rnd() * 1.2, -L / 2 - 0.5 - rnd() * 0.6], 0.07, dark, 4));   // torn-off ribs
+  // the deck, with a few boards gone
+  b.with(SURF.PLANK_H, () => { for (let k = 0; k < 7; k++) if (rnd() > 0.15) b.box(-W / 2 + 0.3 + (k * (W - 0.6)) / 6.5, H / 2 - 0.1, 0, (W - 0.6) / 7, 0.08, L - 0.2, shade(deck, 0.9 + rnd() * 0.12)); }, 0.6);
+  if (part === 'whole') {
+    // the little wheelhouse aft, its door hanging; the stump of the mast; what is left of her deck load
+    b.with(SURF.PLANK_V, () => b.box(0, H / 2, -L / 2 + 1.6, 2.2, 1.9, 2, 0xd9cfb8), 0.6);
+    b.box(0, H / 2 + 1.9, -L / 2 + 1.6, 2.5, 0.14, 2.3, 0x5a3a2a);
+    for (const sd of [-1, 1]) b.box(sd * 1.11, H / 2 + 1, -L / 2 + 1.6, 0.04, 0.6, 1, 0x23303a);
+    b.with(SURF.WOOD, () => { b.beam([0, H / 2, 1], [0.2, H / 2 + 3.4, 0.9], 0.14, dark, 6, 0.1); b.beam([0.2, H / 2 + 3.4, 0.9], [1.8, H / 2 + 2.6, 2.6], 0.08, dark, 5, 0.06); });
+    for (let i = 0; i < 3; i++) b.push().move(-1 + i * 0.9, H / 2 + 0.3, 3).rotX(Math.PI / 2).with(SURF.WOOD, () => b.cyl(0, -2.6, 0, 0.3, 0.28, 5.2, 0x7a5a36, 7)).pop();
+  }
+  b.pop();
+  return b.build();
+}
+
 // The outer light on Marrow Rock: a white stone tower with a red band and an iron lantern, dark until quest 29.
 const DARK_GLASS = new THREE.MeshBasicMaterial({ color: 0x23303a });
 const LIT_GLASS = new THREE.MeshBasicMaterial({ color: 0xffe2a0, toneMapped: false });
@@ -240,8 +281,14 @@ export class Landmarks {
         // the Merrow, the timber barge the Howl drove aground (quests 8 and 9): her broken hull on North Bar,
         // and her deck load of oak logs on both bars until you take them home
         if (pl.wreck) {
-          if (id === 'northBar') { const w = PROPS.wreck(rnd, zone2); w.group.scale.setScalar(0.75); w.group.position.set(-4.5, 0, -2.5); def.group.add(w.group); def.r = Math.max(def.r, 7); }
-          else { const bs = new Builder(); bs.with(SURF.PLANK_H, () => { for (let i = 0; i < 5; i++) bs.box(-3 + i * 0.5, 0.2, 2.2, 0.42, 0.12, 2.6 - i * 0.3, i % 2 ? 0x6a5238 : 0x4a3a28); }); def.group.add(bs.build()); }
+          if (id === 'northBar') { const w = merrow('whole', rnd); w.position.set(-3.5, 0, -1); w.rotation.y = 0.9; def.group.add(w); def.r = Math.max(def.r, 8); def.isleR = Math.max(def.isleR ?? 0, 10); }
+          else {
+            // she lost her bow on the rocks off the bar, and the deck load washed up on the sand
+            for (const [dx, dz] of [[-6, -3], [-8.5, 0.5], [-5, 2.5]]) { const rk = PROPS.rock(rnd, zone2); rk.group.position.set(dx, 0, dz); def.group.add(rk.group); }
+            const bow = merrow('bow', rnd); bow.position.set(-6.5, 0, -0.5); bow.rotation.y = 2.2; def.group.add(bow);
+            const bs = new Builder(); bs.with(SURF.PLANK_H, () => { for (let i = 0; i < 6; i++) bs.box(-2.5 + i * 0.7, 0.25, 2.4 - (i % 3) * 0.6, 0.4, 0.1, 1.6 + (i % 2), i % 2 ? 0x2f4a3a : 0x6a5238); });
+            def.group.add(bs.build()); def.r = Math.max(def.r, 9); def.isleR = Math.max(def.isleR ?? 0, 11);
+          }
           const lb = new Builder();
           for (let i = 0; i < 6; i++) lb.push().move(-1.2 + (i % 3) * 0.55, 0.42 + Math.floor(i / 3) * 0.46, 0.6 + (i % 2) * 0.2).rotZ(Math.PI / 2).with(SURF.WOOD, () => lb.cyl(0, -1.6, 0, 0.24, 0.22, 3.2, i % 2 ? 0x8a6a42 : 0x7a5a36, 7)).pop();
           const logs = lb.build(); logs.userData.noWalkBlock = true; def.group.add(logs);
