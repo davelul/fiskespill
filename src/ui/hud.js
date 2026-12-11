@@ -874,6 +874,9 @@ export class Hud {
       c.fillStyle = '#ffcf5c'; c.fill(); c.strokeStyle = 'rgba(6,13,24,0.9)'; c.lineWidth = 1.2; c.stroke();
       c.restore();
       c.font = '800 10px Nunito, sans-serif'; c.fillStyle = '#ffcf5c'; c.fillText('HOME', C + Math.cos(a) * (R - 28), C + Math.sin(a) * (R - 28) - 9);
+      // how far home is (Petter, 11 Dec): metres near the island, kilometres further out
+      c.font = '800 11px Nunito, sans-serif'; c.fillStyle = '#ffe2a6';
+      c.fillText(hd < 1000 ? `${Math.round(hd / 10) * 10} m` : `${(hd / 1000).toFixed(1)} km`, C - Math.cos(a) * R * 0.42, C - Math.sin(a) * R * 0.42);   // opposite the arrow
     }
     c.textAlign = 'start';
   }

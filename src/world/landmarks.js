@@ -20,8 +20,8 @@ const REEF = near(CORAL, 180, 700);
 
 export const PLACES = {
   bottleIsle: { ...atBearing(130, 1150), name: 'Bottle Isle', kind: 'islet' },
-  northBar: { ...atBearing(0, 1250), name: 'North Bar', kind: 'sandbar' },
-  gannetBar: { ...atBearing(45, 1600), name: 'Gannet Bar', kind: 'sandbar' },
+  northBar: { ...atBearing(0, 625), name: 'North Bar', kind: 'sandbar', wreck: 'logsNorth' },   // halved 11 Dec (Petter): too far for the dinghy
+  gannetBar: { ...atBearing(45, 800), name: 'Gannet Bar', kind: 'sandbar', wreck: 'logsGannet' },
   teeth: { ...atBearing(285, 1250), name: 'the Teeth', kind: 'rocks' },
   // chapter 3, out in Coral Gardens (built by world/ports.js)
   coralQuay: { ...atBearing(140, 3400), name: 'Coral Quay', kind: 'port' },
@@ -237,6 +237,16 @@ export class Landmarks {
           const list = [0, 1, 2].map((i) => { const sl = baskingSeal(rnd); sl.group.position.set((i - 1) * 1.6, 0.3, (i % 2) * 1.2 - 0.6); sl.group.rotation.y = rnd() * TAU; return sl; });
           settle(def, list); def.fauna = 'seal';
         }
+        // the Merrow, the timber barge the Howl drove aground (quests 8 and 9): her broken hull on North Bar,
+        // and her deck load of oak logs on both bars until you take them home
+        if (pl.wreck) {
+          if (id === 'northBar') { const w = PROPS.wreck(rnd, zone2); w.group.scale.setScalar(0.75); w.group.position.set(-4.5, 0, -2.5); def.group.add(w.group); def.r = Math.max(def.r, 7); }
+          else { const bs = new Builder(); bs.with(SURF.PLANK_H, () => { for (let i = 0; i < 5; i++) bs.box(-3 + i * 0.5, 0.2, 2.2, 0.42, 0.12, 2.6 - i * 0.3, i % 2 ? 0x6a5238 : 0x4a3a28); }); def.group.add(bs.build()); }
+          const lb = new Builder();
+          for (let i = 0; i < 6; i++) lb.push().move(-1.2 + (i % 3) * 0.55, 0.42 + Math.floor(i / 3) * 0.46, 0.6 + (i % 2) * 0.2).rotZ(Math.PI / 2).with(SURF.WOOD, () => lb.cyl(0, -1.6, 0, 0.24, 0.22, 3.2, i % 2 ? 0x8a6a42 : 0x7a5a36, 7)).pop();
+          const logs = lb.build(); logs.userData.noWalkBlock = true; def.group.add(logs);
+          (this.logs ??= {})[pl.wreck] = logs;
+        }
         pl.prop = put(def, pl.x, pl.z, { place: id });
         pl.r = def.isleR ?? def.r;
       } else if (pl.kind === 'tower') {
@@ -325,6 +335,7 @@ export class Landmarks {
     if (this.tower) { this.tower.glass.material = lit ? LIT_GLASS : DARK_GLASS; this.towerProp.light = lit ? { y: 10.6, color: 0xffd98a, range: 34 } : null; }
     const ice = !!G.s.flags?.iceLantern;
     if (this.iceLamp) { this.iceLamp.glass.material = ice ? LIT_GLASS : DARK_GLASS; this.iceLampProp.light = ice ? { y: 5.9, color: 0xffd98a, range: 26 } : null; }
+    for (const f in this.logs ?? {}) this.logs[f].visible = !G.s.flags?.[f];
     const dug = !!G.s.done?.q11 || !!G.s.flags?.chest;
     if (this.digMark) this.digMark.visible = !dug;
     if (this.chest) this.chest.visible = dug;

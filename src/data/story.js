@@ -374,15 +374,16 @@ export const QUESTS = [
     offer: [
       ['meg', 'You lit the quay. Good. Now I can see how little I have got.'],
       ['meg', 'That hull on my slip has been ribs and wishes since the Howl. The storm took every stick of seasoned timber in town.'],
-      ['meg', 'But it did not take it far. Half the old timber yard washed up on North Bar, straight out from the lighthouse. Big logs, sound as a bell once they dry.'],
-      ['meg', 'Bring your boat up slow alongside the bar and load what you can. That will do for the planking.'],
+      ['meg', 'Except one load. The Merrow, Haskell\'s timber barge, was coming in with a full deck of oak the night the Howl hit. She never made the harbour.'],
+      ['meg', 'Amos saw her lights go out just north of the lighthouse, and this morning there is a mast sticking up out of North Bar. If she grounded, her load is still lashed to her deck.'],
+      ['meg', 'Row up slow alongside the bar and bring back what you can. That will do for the planking.'],
     ],
     steps: [
-      { type: 'spot', place: 'northBar', label: 'Load the logs', flag: 'logsNorth', text: 'Load the old timber yard logs on North Bar', then: { card: 'You run the bow onto the sand and roll the logs aboard one by one. The boat sits low all the way home.' } },
+      { type: 'spot', place: 'northBar', label: 'Load the logs', flag: 'logsNorth', text: 'Load the Merrow\'s logs from the wreck on North Bar', then: { card: 'The Merrow lies on her side in the sand with her back broken. You cut her deck lashings and roll the oak aboard one log at a time. The boat sits low all the way home.' } },
       {
         type: 'talk', npc: 'meg', text: 'Bring the logs to Meg at the shipyard',
         lines: [
-          ['meg', 'Look at the grain on that. Oak, from the old yard. I would know it anywhere.'],
+          ['meg', 'Look at the grain on that. Haskell\'s oak. Poor old Merrow. At least her last load builds a boat.'],
           ['meg', 'Leave them with me. I will have them sawn and steamed by the time you are back with your next catch.'],
         ],
         then: { card: 'The shipyard rings with sawing and hammering into the evening.', hours: 2 },
@@ -397,12 +398,12 @@ export const QUESTS = [
   {
     id: 'q9', ch: 2, title: 'Puffin\'s Wings', giver: 'meg',
     offer: [
-      ['meg', 'More logs for the topsides and the thwarts. The rest of the yard went north-east, onto Gannet Bar. And then the bit nobody likes: fittings.'],
+      ['meg', 'More logs for the topsides and the thwarts. When the Merrow struck, half her deck load broke loose, and the tide took it north-east onto Gannet Bar. The gannets have been sitting on it ever since. And then the bit nobody likes: fittings.'],
       ['meg', 'Bronze for the rudder, a proper tiller, rope, paint. Three hundred coins, and not a copper of it goes in my pocket.'],
       ['meg', 'Do that, and she is yours. A Puffin Skiff, built right here in Saltwhistle. First new boat off this slip in a year.'],
     ],
     steps: [
-      { type: 'spot', place: 'gannetBar', label: 'Load the logs', flag: 'logsGannet', text: 'Load the last logs on Gannet Bar, far out to the north-east', then: { card: 'Gannets scold you from every side while you lash the last of the old yard across the thwarts.' } },
+      { type: 'spot', place: 'gannetBar', label: 'Load the logs', flag: 'logsGannet', text: 'Load the rest of the Merrow\'s logs on Gannet Bar, out to the north-east', then: { card: 'Gannets scold you from every side while you lash the last of the Merrow\'s oak across the thwarts.' } },
       {
         type: 'pay', npc: 'meg', money: 300, text: 'Bring Meg 300 coins for the fittings',
         short: [['meg', 'The timber is here. The bronze is not. Three hundred coins, and the chandler in the next bay will not take fish.']],
