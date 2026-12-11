@@ -535,7 +535,7 @@ export class Coop {
     }
     for (const [key, gm] of this.mons) if (gm.owner === p.id && !seen.has(key)) { this._dropMon(gm); this.mons.delete(key); }
   }
-  _dropMon(gm) { disposeObject(gm.model); disposeObject(gm.shadow); }
+  _dropMon(gm) { disposeObject(gm.model); gm.shadow.removeFromParent(); }
 
   // --------------------------------------------------------------------- tick
   update(dt) {

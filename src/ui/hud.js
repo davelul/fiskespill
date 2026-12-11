@@ -1,7 +1,7 @@
 // In-game HUD: stats, clock, minimap, toolbar, hints, catch cards and the
 // minigame overlays. Pure DOM + small 2D canvases on top of the WebGL view.
 
-import { G, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice } from '../game/state.js';
+import { G, boatStats, holdUsed, holdValue, basketUsed, BASKET_CAP, sizeClass, salePrice, activeRig, unlockedRigs, streakMult, FISH_BY_ID } from '../game/state.js';
 import { RARITY, ZONES, zoneInfo } from '../data/zones.js';
 import { WEATHER_INFO } from '../world/weather.js';
 import { fishThumb, loadFishThumb } from './thumbs.js';
@@ -55,17 +55,19 @@ export class Hud {
     this.el = h('div', { id: 'hud' });
     ui.append(this.el);
     this.money = h('span', { id: 'money' }, '$0');
+    this.streakEl = h('span', { id: 'streak', class: 'hidden' });
     this.holdBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.hullBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.seaBar = h('div', { class: 'bar' }, h('i'), h('span'));
     this.seaState = h('div', { class: 'stat', title: 'Wave height against what your hull can take' }, icon('wave'), this.seaBar);
     this.questT = h('div', { class: 't' }); this.questX = h('div', { class: 'x' });
     this.quest = h('div', { id: 'quest', class: 'frame' }, this.questT, this.questX);
+    this.bounties = h('div', { id: 'bounties', class: 'frame hidden' });
     this.el.append(h('div', { id: 'hud-left' }, h('div', { id: 'hud-tl', class: 'frame' },
-      h('div', { class: 'stat cash', title: 'Money' }, icon('coin'), this.money),
+      h('div', { class: 'stat cash', title: 'Money' }, icon('coin'), this.money, this.streakEl),
       h('div', { class: 'stat', title: 'Fish hold' }, icon('crate'), this.holdBar),
       h('div', { class: 'stat', title: 'Hull' }, icon('anchor'), this.hullBar),
-      this.seaState), this.quest));
+      this.seaState), this.quest, this.bounties));
     this.clock = h('span', { class: 'time' }); this.wx = h('span', { class: 'wx' }); this.windArrow = h('span', { id: 'wind-arrow' }, icon('arrow')); this.dayEl = h('span', { class: 'day' });
     [this.mapCanvas, this.mapCtx] = hiCanvas(MAP, MAP, 3);
     this.zoneName = h('div', { id: 'zone-name', class: 'frame' });
@@ -74,7 +76,16 @@ export class Hud {
       h('div', { id: 'minimap', class: 'frame' }, this.mapCanvas), this.zoneName));
     this.tools = {};
     const tool = (id, key, ic, label) => (this.tools[id] = h('div', { class: 'tool frame' }, h('kbd', {}, key), icon(ic), h('span', { class: 'lbl' }, label), h('div', { class: 'fillbar hidden' }, h('i'))));
-    this.el.append(h('div', { id: 'toolbar' }, tool('rod', 'SPACE', 'rod', 'Rod'), tool('harpoon', '2', 'harpoon', 'Harpoon'), tool('net', 'N', 'net', 'Net'), tool('walk', 'F', 'walk', 'Walk'), tool('journal', 'J', 'book', 'Journal'), tool('chart', 'M', 'map', 'Chart'), tool('hold', 'TAB', 'crate', 'Hold')));
+    this.el.append(h('div', { id: 'toolbar' },
+      tool('rod', 'SPACE', 'rod', 'Rod'),
+      tool('rig', 'Q', 'lure', 'Standard'),
+      tool('chum', 'C', 'pot', 'Chum'),
+      tool('harpoon', '2', 'harpoon', 'Harpoon'),
+      tool('net', 'N', 'net', 'Net'),
+      tool('walk', 'F', 'walk', 'Walk'),
+      tool('journal', 'J', 'book', 'Journal'),
+      tool('chart', 'M', 'map', 'Chart'),
+      tool('hold', 'TAB', 'crate', 'Hold')));
     this.prompt = h('div', { id: 'prompt', class: 'frame hidden' });
     this.hint = h('div', { id: 'hint' });
     this.banner = h('div', { id: 'banner' });
@@ -92,7 +103,7 @@ export class Hud {
     this.el.append(this.thrEl, this.crewPops);
 
     // reel minigame
-    [this.mgCanvas, this.mgCtx] = hiCanvas(120, 300, 3);
+    [this.mgCanvas, this.mgCtx] = hiCanvas(126, 314, 3);
     this.mgName = h('div'); this.mgQte = h('div', { class: 'qte' }); this.mgInfo = h('div', { style: { color: 'var(--dim)' } });
     this.mg = h('div', { id: 'mg', class: 'frame hidden' }, this.mgCanvas, h('div', { class: 'side' }, this.mgName, this.mgQte, this.mgInfo));
     // horizontal minigames (harpoon fight, net haul, cast power)
@@ -171,6 +182,8 @@ export class Hud {
     if (c.isNew) tags.push(h('span', { class: 'tag new' }, 'NEW SPECIES'));
     else if (c.record) tags.push(h('span', { class: 'tag rec' }, 'NEW RECORD'));
     if (sc === 2) tags.push(h('span', { class: 'tag big' }, 'TROPHY SIZE')); else if (sc === 1) tags.push(h('span', { class: 'tag big' }, 'LARGE'));
+    if (c.perfect) tags.push(h('span', { class: 'tag perf' }, 'PERFECT CAST'));
+    if ((c.streak ?? 0) >= 2) tags.push(h('span', { class: 'tag streak' }, `STREAK ×${Math.min(6, c.streak)} +${Math.round((streakMult(c.streak) - 1) * 100)}%`));
     if (sp.hostile) tags.push(h('span', { class: 'tag bad' }, 'MONSTER'));
     if (!c.ok) tags.push(h('span', { class: 'tag bad' }, 'HOLD FULL — RELEASED'));
     if (c.dropped?.length) tags.push(h('span', { class: 'tag' }, `threw back ${c.dropped.length} cheaper fish`));
@@ -265,11 +278,39 @@ export class Hud {
         this.questX.innerHTML = '';
         this.questX.append(ob.text, ob.of ? h('b', { class: ob.n >= ob.of ? 'ok' : '' }, ` ${ob.n}/${ob.of}`) : '');
       }
+      // streak badge
+      const stk = s.streak ?? 0;
+      const stkKey = stk >= 2 ? `×${Math.min(6, stk)}` : '';
+      if (stkKey !== this._stkKey) {
+        this._stkKey = stkKey;
+        this.streakEl.classList.toggle('hidden', !stkKey);
+        if (stkKey) this.streakEl.textContent = `STREAK ${stkKey}`;
+      }
+      // parallel fishing bounties (visible once Harbour Office is open)
+      const showB = !!(s.open?.office && s.contracts?.length);
+      this.bounties.classList.toggle('hidden', !showB);
+      if (showB) {
+        const bk2 = s.contracts.map((c) => `${c.id}:${c.have}/${c.need}:${s.hold.filter((it) => it.id === c.id).length}`).join('|');
+        if (bk2 !== this._bkey) {
+          this._bkey = bk2;
+          this.bounties.innerHTML = '';
+          this.bounties.append(h('div', { class: 't' }, icon('scroll'), ' BOUNTIES'));
+          for (const c of s.contracts) {
+            const sp = FISH_BY_ID[c.id]; if (!sp) continue;
+            const inH = s.hold.filter((it) => it.id === c.id).length;
+            const done = c.have + inH >= c.need;
+            this.bounties.append(h('div', { class: 'brow' + (done ? ' ready' : '') },
+              h('span', { class: 'bn ' + rarClass(sp.rarity) }, sp.name),
+              h('span', { class: 'bc' }, `${Math.min(c.need, c.have + inH)}/${c.need}`),
+              h('span', { class: 'bm' }, fmtMoney(c.reward))));
+          }
+        }
+      }
       if (ashore !== this._ashore) {
         this._ashore = ashore;
         this.seaState.classList.toggle('hidden', ashore);
         this.hullBar.parentNode.classList.toggle('hidden', ashore || !s.boat);
-        for (const id of ['harpoon', 'net', 'walk']) this.tools[id].classList.toggle('hidden', ashore);
+        for (const id of ['harpoon', 'net', 'walk', 'chum']) this.tools[id].classList.toggle('hidden', ashore);
       }
       this.clock.textContent = hourText(s.time);
       this.dayEl.textContent = 'Day ' + s.day;
@@ -294,6 +335,23 @@ export class Hud {
       T.net.classList.toggle('on', g.nets.out); T.net.classList.toggle('na', !st.net);
       T.walk.classList.toggle('on', ship.pl.mode !== 'helm');
       T.rod.classList.toggle('na', !s.rod);
+      // active rig pill (shown once 2+ rigs are unlocked)
+      const rig = activeRig(), rigsOn = unlockedRigs().length > 1 && s.rod;
+      T.rig.classList.toggle('hidden', !rigsOn);
+      if (rigsOn) {
+        T.rig.classList.toggle('on', rig.id !== 'standard');
+        if (this._rigLbl !== rig.short) { this._rigLbl = rig.short; T.rig.querySelector('.lbl').textContent = rig.short; T.rig.querySelector('.ic').style.color = rig.col; }
+      }
+      // chum toss pill (shown at sea once Feather Jig / lure tier 3 unlocked)
+      const chumOn = !ashore && (s.up?.lure ?? 0) >= 3;
+      T.chum.classList.toggle('hidden', !chumOn);
+      if (chumOn) {
+        const cd = Math.ceil(g.chumCd ?? 0);
+        T.chum.classList.toggle('na', cd > 0);
+        T.chum.classList.toggle('on', !!g.world.chumSpot);
+        const clbl = cd > 0 ? `${cd}s` : 'Chum';
+        if (this._chumLbl !== clbl) { this._chumLbl = clbl; T.chum.querySelector('.lbl').textContent = clbl; }
+      }
       const wl = ship.pl.mode === 'helm' ? 'Walk' : 'Helm';
       if (this._walk !== wl) { this._walk = wl; T.walk.querySelector('.lbl').textContent = wl; T.walk.querySelector('.ic').replaceWith(icon(wl === 'Walk' ? 'walk' : 'helm')); }
       const fb = T.net.querySelector('.fillbar');
@@ -476,9 +534,10 @@ export class Hud {
   _minigames() {
     const g = this.g, m = g.fishing.mg;
     this.mg.classList.toggle('hidden', !m);
+    this.mg.classList.toggle('danger', !!(m && m.stress > 0.72));
     const well = 'rgba(8,15,28,0.78)', rim = 'rgba(170,205,245,0.45)';
     if (m) {
-      const c = this.mgCtx, W = 120, H = 300, top = 6, bot = H - 6, span = bot - top, tx = 4, tw = 62;
+      const c = this.mgCtx, W = 126, H = 314, top = 6, bot = H - 20, span = bot - top, tx = 4, tw = 62;
       c.clearRect(0, 0, W, H);
       const y = (v) => top + (1 - v) * span;
       // the water column
@@ -490,25 +549,29 @@ export class Hud {
       // catch zone
       const zh = m.zone * span, zy = y(m.p) - zh / 2;
       rr(c, tx + 4, zy, tw - 8, zh, 9);
-      c.fillStyle = m.inZone ? 'rgba(120,255,150,0.42)' : 'rgba(235,245,255,0.2)'; c.fill();
+      c.fillStyle = m.inZone ? 'rgba(120,255,150,0.45)' : 'rgba(235,245,255,0.2)'; c.fill();
       c.lineWidth = 2.5; c.strokeStyle = m.inZone ? '#baffc6' : 'rgba(255,255,255,0.9)'; c.stroke();
       fishGlyph(c, tx + tw / 2, y(m.f), 40, m.frenzy > 0 ? '#ff5d5d' : cssHex(m.sp.colA));
       if (m.flash) { c.fillStyle = m.flash > 0 ? `rgba(120,255,140,${m.flash * 0.4})` : `rgba(255,80,80,${-m.flash * 0.4})`; c.fillRect(tx, top, tw, span); }
       c.restore();
       rr(c, tx, top, tw, span, 12); c.lineWidth = 1.5; c.strokeStyle = rim; c.stroke();
       // catch progress and line stress
-      const gauge = (x, v, col) => {
-        rr(c, x, top, 16, span, 8); c.fillStyle = well; c.fill();
+      const gauge = (x, v, col, lbl) => {
+        rr(c, x, top, 18, span, 8); c.fillStyle = well; c.fill();
         c.save(); c.clip();
         const gh = clamp(v, 0, 1) * span;
-        c.fillStyle = col; c.fillRect(x, bot - gh, 16, gh);
+        c.fillStyle = col; c.fillRect(x, bot - gh, 18, gh);
         c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x + 3, bot - gh, 3, gh);
         c.restore();
-        rr(c, x, top, 16, span, 8); c.lineWidth = 1; c.strokeStyle = rim; c.stroke();
+        rr(c, x, top, 18, span, 8); c.lineWidth = 1; c.strokeStyle = rim; c.stroke();
+        c.font = '800 8.5px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
+        c.fillStyle = 'rgba(182, 205, 232, 0.8)'; c.fillText(lbl, x + 9, bot + 5);
       };
       const progCol = m.progress > 0.75 ? '#6fdc7a' : m.progress > 0.3 ? '#ffcf5c' : '#ff6464';
-      gauge(76, m.progress, progCol);
-      gauge(100, m.stress, m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb84a' : '#7de8ff');
+      gauge(76, m.progress, progCol, 'REEL');
+      gauge(102, m.stress, m.stress > 0.75 ? (Math.floor(performance.now() / 80) % 2 ? '#fff' : '#ff3030') : m.stress > 0.45 ? '#ffb84a' : '#7de8ff', 'LINE');
+      c.font = '800 8.5px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
+      c.fillStyle = 'rgba(182, 205, 232, 0.75)'; c.fillText('HOLD SPACE', tx + tw / 2, bot + 5);
       const r = RARITY[m.sp.rarity];
       const nameHtml = m.known ? `<b class="${rarClass(m.sp.rarity)}">${m.sp.name}</b><br><span style="color:var(--dim)">${r.name}</span>` : `<b class="${rarClass(m.sp.rarity)}">???</b><br><span style="color:var(--dim)">Something ${['small', 'lively', 'strong', 'powerful', 'enormous', 'impossible'][m.sp.rarity]}…</span>`;
       if (this._mgName !== nameHtml) { this._mgName = nameHtml; this.mgName.innerHTML = nameHtml; }
@@ -600,7 +663,13 @@ export class Hud {
     for (const col of g.world.colliders) { const [x, y] = P(col.x, col.z), r = Math.max(1.6, col.r * k); if (x < -r - 2 || y < -r - 2 || x > S + r + 2 || y > S + r + 2) continue; near.push([x, y, r, col.ice ? 2 : col.r > 5 ? 1 : 0]); }
     for (const [x, y, r, t] of near) disc(c, x, y, r + 1.3, ['#3c424b', '#8d7b45', '#9fc3d6'][t]);
     for (const [x, y, r, t] of near) disc(c, x, y, r, ['#7d848e', '#e3d394', '#f1f9fd'][t]);
-    // hotspots & creatures within sonar range
+    // hotspots, chum, rare+ shadows, mythic sightings & creatures within sonar range
+    if (g.world.chumSpot) {
+      const ch = g.world.chumSpot;
+      const [x, y] = P(ch.x, ch.z);
+      c.strokeStyle = '#ffcf5c'; c.globalAlpha = 1 - pulse; c.lineWidth = 1.8; c.beginPath(); c.arc(x, y, 3.5 + pulse * 7, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+      disc(c, x, y, 3.2, '#ffcf5c');
+    }
     if (st.sonar > 0) {
       for (const hs of g.world.hotspots) {
         if (Math.hypot(hs.x - ship.x, hs.z - ship.z) > st.sonar) continue;
@@ -608,10 +677,35 @@ export class Hud {
         c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 3 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
         disc(c, x, y, 3, col);
       }
+      // Epic (violet) & Legendary (pulsing gold) fish silhouettes visible on sonar!
+      for (const sh of g.world.shadows) {
+        if (sh.sp.rarity < 3) continue;
+        if (Math.hypot(sh.x - ship.x, sh.z - ship.z) > st.sonar) continue;
+        const [x, y] = P(sh.x, sh.z);
+        const col = sh.sp.rarity >= 4 ? '#ffb52e' : '#c98bff';
+        if (sh.sp.rarity >= 4) {
+          c.strokeStyle = col; c.globalAlpha = 1 - pulse; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, 3.5 + pulse * 6, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        }
+        disc(c, x, y, 3.6, 'rgba(6,13,24,0.85)');
+        disc(c, x, y, 2.5, col);
+      }
       for (const cr of g.hunt.creatures) {
         if (Math.hypot(cr.x - ship.x, cr.z - ship.z) > st.sonar) continue;
         const [x, y] = P(cr.x, cr.z);
         disc(c, x, y, 5, 'rgba(6,13,24,0.8)'); disc(c, x, y, 3.8, cr.hostile ? (blink ? '#ff4040' : '#a52323') : '#ffb84a');
+      }
+    }
+    // Active Mythic Sighting: glowing crimson/gold vortex on the minimap (visible within sonar or 130m)
+    if (g.world.mythicSpot && !ashore) {
+      const ms = g.world.mythicSpot;
+      const md = Math.hypot(ms.x - ship.x, ms.z - ship.z);
+      if (md <= Math.max(130, st.sonar * 1.35)) {
+        let [x, y] = P(ms.x, ms.z);
+        const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
+        if (dd > C - 10) { x = C + (ddx / dd) * (C - 10); y = C + (ddy / dd) * (C - 10); }
+        c.strokeStyle = '#ff4f7b'; c.globalAlpha = 1 - pulse; c.lineWidth = 2.2; c.beginPath(); c.arc(x, y, 4.5 + pulse * 9, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        disc(c, x, y, 5.2, 'rgba(6,13,24,0.9)');
+        disc(c, x, y, 3.8, blink ? '#ff4f7b' : '#ffcf5c');
       }
     }
     if (st.sonar >= 250) {

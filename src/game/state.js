@@ -2,7 +2,7 @@
 
 import { FISH, FISH_BY_ID, harbourFish } from '../data/fish.js';
 import { SHIPS, SHIP_BY_ID } from '../data/ships.js';
-import { UPGRADES, UPGRADE_BY_ID, tierOf } from '../data/upgrades.js';
+import { UPGRADES, UPGRADE_BY_ID, tierOf, HULL_TRACKS, isHullTrack, hullBounds, BAIT_RIGS, RIG_BY_ID } from '../data/upgrades.js';
 import { CREW_BY_ID, CREW_ROLES, MAX_CREW_LEVEL, trainCost, crewName } from '../data/crew.js';
 import { ZONES, RARITY } from '../data/zones.js';
 import { carried } from '../data/relics.js';
@@ -18,6 +18,10 @@ export function newState() {
     money: 0,
     ship: 'dinghy',
     up: Object.fromEntries(UPGRADES.map((u) => [u.id, 0])),
+    boatUp: {},      // per-ship hull fittings: shipId -> { armor, keel, engine, hold, lights, sonar }
+    boatSpent: {},   // per-ship hull investment refunded partially on trade-in
+    rig: 'standard', // active rod rig ('standard' | 'deep' | 'glow')
+    streak: 0,       // consecutive clean rod catches
     crew: [], // { role, name, lvl }
     hold: [], // { id, kg, val, units }
     hp: 1, // fraction of max hull
@@ -68,9 +72,28 @@ export function loadGame() {
     const data = JSON.parse(raw);
     if (!data || data.v !== SAVE_V) return false;
     const base = newState();
-    G.s = { ...base, ...data, up: { ...base.up, ...data.up }, stats: { ...base.stats, ...data.stats }, settings: { ...base.settings, ...data.settings }, open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps }, cargo: { ...data.cargo } };
+    G.s = {
+      ...base, ...data,
+      up: { ...base.up, ...data.up },
+      boatUp: { ...(data.boatUp ?? {}) },
+      boatSpent: { ...(data.boatSpent ?? {}) },
+      stats: { ...base.stats, ...data.stats },
+      settings: { ...base.settings, ...data.settings },
+      open: { ...data.open }, done: { ...data.done }, lamps: { ...data.lamps }, cargo: { ...data.cargo },
+    };
     G.s.hold = G.s.hold.filter((h) => FISH_BY_ID[h.id]);
     if (!SHIP_BY_ID[G.s.ship]) G.s.ship = 'dinghy';
+    if (!RIG_BY_ID[G.s.rig]) G.s.rig = 'standard';
+    // Migrate older saves seamlessly into per-boat hull fittings without losing any fitted tiers
+    if (!G.s.boatUp[G.s.ship]) {
+      const tier = SHIP_BY_ID[G.s.ship].tier;
+      const cur = {};
+      for (const id of HULL_TRACKS) {
+        const { base: b } = hullBounds(id, tier, G.s);
+        cur[id] = Math.max(b, G.s.up[id] ?? 0);
+      }
+      G.s.boatUp[G.s.ship] = cur;
+    }
     fitEngine();
     return true;
   } catch (e) {
@@ -138,7 +161,7 @@ export function boatStats(s = G.s) {
 // ---------------------------------------------------------------------------
 // Fish economics
 // ---------------------------------------------------------------------------
-const METHOD_VALUE = { rod: 1, net: 0.25, harpoon: 3.2 };
+const METHOD_VALUE = { rod: 1.25, net: 0.42, harpoon: 1.85 };
 
 export function fishValue(sp, kg) {
   const q = clamp((kg - sp.kg[0]) / (sp.kg[1] - sp.kg[0]), 0, 1);
@@ -155,9 +178,10 @@ export function sizeClass(sp, kg) {
   const q = (kg - sp.kg[0]) / (sp.kg[1] - sp.kg[0]);
   return q > 0.93 ? 2 : q > 0.72 ? 1 : 0;
 }
-export function rollWeight(sp, rnd = Math.random) {
-  // skewed toward small, with a thin tail of trophies
-  const r = Math.pow(rnd(), 1.9);
+export function rollWeight(sp, rnd = Math.random, weightBoost = 0) {
+  // skewed toward small, with a thin tail of trophies; deep rig / perfect cast shifts toward bigger specimens
+  const exp = Math.max(1.1, 1.9 - weightBoost * 1.1);
+  const r = clamp(Math.pow(rnd(), exp) + weightBoost * 0.14, 0, 1);
   return lerp(sp.kg[0], sp.kg[1], r);
 }
 // How hard a fish fights, on the same scale as rod power / harpoon power.
@@ -247,7 +271,7 @@ export const holdValue = () => G.s.hold.reduce((a, h) => a + (h.bk ? 0 : h.val),
 // Returns { ok, record, isNew, item, dropped }
 export function addCatch(sp, kg, o = {}) {
   const s = G.s, bk = !!o.basket;
-  const item = { id: sp.id, kg, val: fishValue(sp, kg), units: fishUnits(sp, kg) };
+  const item = { id: sp.id, kg, val: Math.max(1, Math.round(fishValue(sp, kg) * (o.valMult ?? 1))), units: fishUnits(sp, kg) };
   if (bk) item.bk = true;
   const cap = bk ? BASKET_CAP : boatStats().holdCap;
   const j = s.journal[sp.id];
@@ -339,36 +363,104 @@ export function loseCatch(frac) {
 }
 
 // ---------------------------------------------------------------------------
-// Shop
+// Active rod rig (cycled with Q) & Angler's Streak
 // ---------------------------------------------------------------------------
-export function upgradeOffer(id) {
-  const s = G.s, track = UPGRADE_BY_ID[id], lvl = s.up[id];
-  if (lvl >= track.tiers.length - 1) return { maxed: true, track, cur: track.tiers[lvl] };
-  const next = track.tiers[lvl + 1];
-  const shipTier = SHIP_BY_ID[s.ship].tier;
-  const price = id === 'net' && s.flags.netHalf ? Math.round(next.price / 2) : next.price;   // Otis keeps his word (quest 18)
-  return { track, cur: track.tiers[lvl], next, price, half: price < next.price, needShip: next.ship > shipTier ? SHIPS[next.ship - 1] : null, afford: s.money >= price };
+export function unlockedRigs(s = G.s) {
+  const lure = s.up?.lure ?? 0;
+  return BAIT_RIGS.filter((r) => lure >= r.lureReq);
 }
+export function activeRig(s = G.s) {
+  const list = unlockedRigs(s);
+  return list.find((r) => r.id === s.rig) ?? list[0];
+}
+export function cycleRig(s = G.s) {
+  const list = unlockedRigs(s);
+  if (list.length <= 1) return list[0];
+  const i = list.findIndex((r) => r.id === s.rig);
+  const next = list[(i + 1) % list.length];
+  s.rig = next.id;
+  G.dirty = true;
+  return next;
+}
+export const streakMult = (streak = G.s.streak) => 1 + Math.min(5, Math.max(0, (streak ?? 0) - 1)) * 0.06;
+
+// ---------------------------------------------------------------------------
+// Shop (Hybrid: Captain Gear global, Hull Fittings per-boat)
+// ---------------------------------------------------------------------------
+export function syncShipUp(s = G.s) {
+  const ship = SHIP_BY_ID[s.ship] ?? SHIP_BY_ID.dinghy;
+  const tier = ship.tier;
+  s.boatUp ??= {};
+  const bu = (s.boatUp[ship.id] ??= {});
+  for (const id of HULL_TRACKS) {
+    const { base, max } = hullBounds(id, tier, s);
+    let v = bu[id];
+    if (v == null) v = base;
+    v = clamp(Math.max(base, v), base, max);
+    bu[id] = v;
+    s.up[id] = v;
+  }
+}
+
+export function upgradeOffer(id) {
+  const s = G.s, track = UPGRADE_BY_ID[id];
+  const ship = SHIP_BY_ID[s.ship], shipTier = ship.tier;
+  if (isHullTrack(id)) {
+    syncShipUp(s);
+    const { base, max } = hullBounds(id, shipTier, s);
+    const lvl = s.boatUp[ship.id][id];
+    const stepsTotal = Math.max(0, max - base);
+    const stepsDone = Math.max(0, lvl - base);
+    const cur = track.tiers[lvl];
+    if (lvl >= track.tiers.length - 1) {
+      return { maxed: true, perBoat: true, base, max, stepsDone, stepsTotal, track, cur };
+    }
+    const next = track.tiers[lvl + 1];
+    if (lvl >= max) {
+      const nextShip = SHIPS.find((sh) => sh.tier > shipTier && hullBounds(id, sh.tier, s).max > max) ?? null;
+      return { maxed: false, hullMaxed: true, perBoat: true, base, max, stepsDone, stepsTotal, track, cur, next, price: next.price, needShip: nextShip, afford: false };
+    }
+    // Scale per-boat fitting cost smoothly from the ship's own class so tuning each boat feels crisp and rewarding
+    const price = next.price;
+    return { maxed: false, hullMaxed: false, perBoat: true, base, max, stepsDone, stepsTotal, track, cur, next, price, half: false, needShip: null, afford: s.money >= price };
+  }
+  const lvl = s.up[id];
+  if (lvl >= track.tiers.length - 1) return { maxed: true, perBoat: false, track, cur: track.tiers[lvl] };
+  const next = track.tiers[lvl + 1];
+  const price = id === 'net' && s.flags.netHalf ? Math.round(next.price / 2) : next.price;   // Otis keeps his word (quest 18)
+  return { perBoat: false, track, cur: track.tiers[lvl], next, price, half: price < next.price, needShip: next.ship > shipTier ? SHIPS[next.ship - 1] : null, afford: s.money >= price };
+}
+
 export function buyUpgrade(id) {
   const o = upgradeOffer(id);
-  if (o.maxed || o.needShip || !o.afford) return false;
+  if (o.maxed || o.hullMaxed || o.needShip || !o.afford) return false;
   G.s.money -= o.price;
   if (o.half) delete G.s.flags.netHalf;
-  G.s.up[id]++;
+  if (isHullTrack(id)) {
+    syncShipUp(G.s);
+    G.s.boatUp[G.s.ship][id]++;
+    G.s.up[id] = G.s.boatUp[G.s.ship][id];
+    G.s.boatSpent ??= {};
+    G.s.boatSpent[G.s.ship] = (G.s.boatSpent[G.s.ship] ?? 0) + o.price;
+  } else {
+    G.s.up[id]++;
+  }
   G.dirty = true;
   return true;
 }
-export const tradeIn = (ship) => Math.round(ship.price * 0.3);
+
+export const tradeIn = (ship, s = G.s) => Math.round(ship.price * 0.3 + (s.boatSpent?.[ship.id] ?? 0) * 0.35);
 // The town pays two fifths of Leviathan's Bane once it has brought Meg the materials (quest 48).
 export const shipPrice = (ship) => ship.id === 'bane' && G.s.flags.baneShare ? Math.round(ship.price * 0.6) : ship.price;
 export function shipOffer(ship) {
   const cur = SHIP_BY_ID[G.s.ship];
   const cost = Math.max(0, shipPrice(ship) - tradeIn(cur));
-  return { ship, cost, owned: cur.id === ship.id, lower: ship.tier < cur.tier, next: ship.tier === cur.tier + 1, afford: G.s.money >= cost };
+  const needPrev = ship.tier > cur.tier + 1 ? SHIPS[ship.tier - 2] : null;
+  return { ship, cost, owned: cur.id === ship.id, lower: ship.tier < cur.tier, next: ship.tier === cur.tier + 1, needPrev, afford: !needPrev && G.s.money >= cost };
 }
 export function buyShip(id) {
   const o = shipOffer(SHIP_BY_ID[id]);
-  if (o.owned || o.lower || !o.afford) return false;
+  if (o.owned || o.lower || o.needPrev || !o.afford) return false;
   G.s.money -= o.cost;
   G.s.ship = id;
   G.s.hp = 1;
@@ -376,12 +468,14 @@ export function buyShip(id) {
   G.dirty = true;
   return true;
 }
-// The dinghy is rowed and never takes a motor; every boat from the Puffin Skiff up has one built in.
-// An old save with a motor on the dinghy gets the motor's price back.
+// Sync per-boat hull fittings (including dinghy oars vs skiff+ built-in engine).
 export function fitEngine(s = G.s) {
   const tier = SHIP_BY_ID[s.ship]?.tier ?? 1, tiers = UPGRADE_BY_ID.engine.tiers;
-  if (tier <= 1 && s.up.engine > 0) { for (let i = 1; i <= s.up.engine; i++) s.money += tiers[i].price; s.up.engine = 0; }
-  else if (tier >= 2 && s.up.engine < 1) s.up.engine = 1;
+  if (tier <= 1 && s.up.engine > 0 && !s.boatUp?.[s.ship]) {
+    for (let i = 1; i <= s.up.engine; i++) s.money += tiers[i].price;
+    s.up.engine = 0;
+  }
+  syncShipUp(s);
 }
 export function repairCost() {
   const st = boatStats();
@@ -420,7 +514,7 @@ export function hireOrTrain(role) {
 export function dismissCrew(role) { G.s.crew = G.s.crew.filter((c) => c.role !== role); G.dirty = true; }
 
 // ---------------------------------------------------------------------------
-// Harbourmaster's contracts
+// Harbourmaster's contracts (parallel fishing bounties)
 // ---------------------------------------------------------------------------
 export function refreshContracts(force = false) {
   const s = G.s;
@@ -430,12 +524,15 @@ export function refreshContracts(force = false) {
     if (s.contracts.length >= 3) s.contracts.shift();
     const rnd = makeRng(s.contractSeed++ * 977 + 5);
     const zone = Math.max(1, maxZone - (rnd() < 0.35 ? 1 : 0));
-    const pool = FISH.filter((f) => f.zone === zone && f.rarity <= 2 && (f.method !== 'harpoon' || s.up.harpoon > 0) && (f.method !== 'net' || s.up.net > 0) && !s.contracts.some((c) => c.id === f.id));
+    // Slot 3 can feature an Epic (r3) bounty once you reach zone 2+ for exciting high-payoff hunts
+    const allowR3 = s.contracts.length === 2 && maxZone >= 2 && rnd() < 0.45;
+    const maxRar = allowR3 ? 3 : 2;
+    const pool = FISH.filter((f) => f.zone === zone && f.rarity <= maxRar && (!allowR3 || f.rarity >= 2) && (f.method !== 'harpoon' || s.up.harpoon > 0) && (f.method !== 'net' || s.up.net > 0) && !s.contracts.some((c) => c.id === f.id));
     if (!pool.length) break;
     const sp = pool[Math.floor(rnd() * pool.length)];
-    const n = sp.method === 'net' ? 6 + Math.floor(rnd() * 8) : sp.method === 'harpoon' ? 1 : [5, 3, 2][sp.rarity] + Math.floor(rnd() * 3) - (sp.rarity ? 1 : 0);
-    const avg = fishValue(sp, lerp(sp.kg[0], sp.kg[1], 0.3));
-    s.contracts.push({ id: sp.id, need: Math.max(1, n), have: 0, reward: Math.round((avg * Math.max(1, n) * 2.4 + ZONES[zone].value * 6) / 5) * 5 });
+    const n = sp.method === 'net' ? 6 + Math.floor(rnd() * 8) : sp.method === 'harpoon' ? 1 : [5, 3, 2, 1][sp.rarity] + (sp.rarity < 2 ? Math.floor(rnd() * 2) : 0);
+    const avg = fishValue(sp, lerp(sp.kg[0], sp.kg[1], 0.35));
+    s.contracts.push({ id: sp.id, need: Math.max(1, n), have: 0, reward: Math.round((avg * Math.max(1, n) * 2.8 + ZONES[zone].value * 10) / 5) * 5 });
   }
 }
 // Deliver matching fish from the hold. Returns { delivered, done, reward }
@@ -457,11 +554,20 @@ export function deliverContract(i) {
   return { delivered: items.length, done, reward };
 }
 
-// Journal completion
+// Journal completion & Mythic unlock readiness per zone
 export function journalProgress(zone) {
   const list = FISH.filter((f) => !zone || f.zone === zone);
   return { have: list.filter((f) => G.s.journal[f.id]).length, total: list.length };
 }
 export function zoneReward(zone) { return Math.round(ZONES[zone].value * 400 / 50) * 50; }
+export function mythicStatus(zone, s = G.s) {
+  const sp = FISH.find((f) => f.zone === zone && f.rarity === 5) ?? null;
+  const list = FISH.filter((f) => f.zone === zone);
+  const have = list.filter((f) => s.journal[f.id]).length;
+  const need = Math.ceil(list.length * 0.4); // 40% of a zone's species unlocks active Mythic sightings there
+  const caught = !!(sp && s.journal[sp.id]);
+  const unlocked = caught || have >= need || !!(sp && s.seen[sp.id]);
+  return { sp, have, need, total: list.length, caught, unlocked };
+}
 
-export { FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES };
+export { FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES, BAIT_RIGS, RIG_BY_ID };

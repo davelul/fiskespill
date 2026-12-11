@@ -4,14 +4,23 @@
 import * as THREE from 'three';
 import { PROPS, jumperMesh } from '../models/props.js';
 import { buildFishShadow, fishLength } from '../models/fishmodel.js';
-import { zoneInfo, ZONES, WORLD_EDGE } from '../data/zones.js';
-import { speciesIn, hourMatches } from '../game/state.js';
-import { makeRng, hash2, rand, pick, TAU, angDiff, clamp, lerp } from '../util.js';
+import { zoneInfo, ZONES, WORLD_EDGE, RARITY } from '../data/zones.js';
+import { G, speciesIn, hourMatches, weatherMatches, mythicStatus } from '../game/state.js';
+import { bus } from '../game/bus.js';
+import { makeRng, hash2, rand, pick, weightedPick, TAU, angDiff, clamp, lerp } from '../util.js';
 import { disposeObject } from '../render/builder.js';
 import { Drift } from './drift.js';
 
 const CHUNK = 120;
 const RANGE = 2; // chunks each side
+
+// Shared underwater silhouette materials by rarity so rare+ fish can be spotted from the boat!
+const RAR_SHADOW = {
+  2: new THREE.MeshBasicMaterial({ color: 0x0b3a5c, transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide }),
+  3: new THREE.MeshBasicMaterial({ color: 0x3b1866, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }),
+  4: new THREE.MeshBasicMaterial({ color: 0x7d4c08, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide }),
+  5: new THREE.MeshBasicMaterial({ color: 0x780c2c, transparent: true, opacity: 0.74, depthWrite: false, side: THREE.DoubleSide }),
+};
 
 export class World {
   constructor(scene, sea, fx, harbor) {
@@ -28,6 +37,9 @@ export class World {
     this.fixed = [];     // props that are always in the same place (world/landmarks.js)
     this.extra = null;   // colliders owned by someone else (passing boats), re-read every frame
     this.pack = null;    // the pack ice slabs near the boat (world/ice.js)
+    this.chumSpot = null;   // temporary player-tossed chum feeding frenzy
+    this.mythicSpot = null; // active Mythic phenomenon in the sea { sp, x, z, r, life, t, shadow }
+    this.mythicCheckT = 14;
     this.clock = 0;
     this.jumpers = Array.from({ length: 5 }, () => { const m = jumperMesh(); m.visible = false; scene.add(m); return { mesh: m, t: 1, life: 1 }; });
     this.day = 0;
@@ -79,6 +91,11 @@ export class World {
   }
 
   useHotspot(h) {
+    if (h === this.chumSpot) {
+      h.left--;
+      if (h.left <= 0) this.chumSpot = null;
+      return;
+    }
     h.left--;
     this.depleted.set(h.key, h.left);
     if (h.left <= 0) {
@@ -88,8 +105,39 @@ export class World {
   }
 
   hotspotAt(x, z) {
+    if (this.chumSpot && Math.hypot(this.chumSpot.x - x, this.chumSpot.z - z) < this.chumSpot.r) return this.chumSpot;
     for (const h of this.hotspots) if (Math.hypot(h.x - x, h.z - z) < h.r) return h;
     return null;
+  }
+
+  spawnChumSpot(x, z, hour = 12, weather = 'clear') {
+    const zone = zoneInfo(x, z).zone.id;
+    this.chumSpot = { key: 'chum', x, z, gold: true, chum: true, left: 5, life: 55, r: 8.5, t: 0, zone };
+    // Immediately attract 2 rare/epic shadows into the chum slick
+    const pool = speciesIn(zone, 'rod').filter((f) => f.rarity >= 2 && f.rarity <= 4 && hourMatches(f.when, hour) && weatherMatches(f.weather, weather));
+    for (let k = 0; k < 2 && pool.length; k++) {
+      const sp = weightedPick(pool, (f) => RARITY[f.rarity].weight * (f.rarity >= 3 ? 2.8 : 1.5));
+      if (!sp) break;
+      const a = rand(TAU), d = rand(3, 8);
+      this._spawnShadow(sp, x + Math.cos(a) * d, z + Math.sin(a) * d);
+    }
+    // Chum also nudges Mythic check right away
+    this.mythicCheckT = Math.min(this.mythicCheckT, 2.5);
+    return this.chumSpot;
+  }
+
+  mythicSpotAt(x, z) {
+    const m = this.mythicSpot;
+    if (m && Math.hypot(m.x - x, m.z - z) < m.r) return m;
+    return null;
+  }
+
+  useMythicSpot() {
+    const m = this.mythicSpot;
+    if (!m) return;
+    if (m.shadow) m.shadow.removeFromParent();
+    this.mythicSpot = null;
+    this.mythicCheckT = 75;
   }
 
   inKelp(x, z, r = 0) {
@@ -98,7 +146,7 @@ export class World {
     return false;
   }
 
-  update(dt, bx, bz, day, hour, dtReal) {
+  update(dt, bx, bz, day, hour, weather = 'clear') {
     this.info = zoneInfo(bx, bz, this.info);
     const ccx = Math.floor(bx / CHUNK), ccz = Math.floor(bz / CHUNK);
     // Staggered chunk streaming: generate the immediate 3x3 on cold boot, then at most 1 missing chunk
@@ -199,7 +247,26 @@ export class World {
       j.mesh.position.set(lerp(j.x0, j.x1, k), this.sea.height(j.x0, j.z0) + Math.sin(k * Math.PI) * j.h - 0.1, lerp(j.z0, j.z1, k));
       j.mesh.rotation.set((k - 0.5) * 2.4, j.yaw, 0, 'YXZ');
     }
-    this._shadows(dt, bx, bz, hour);
+    // chum slick: dense golden/reddish feeding frenzy ripples
+    if (this.chumSpot) {
+      const ch = this.chumSpot;
+      ch.life -= dt;
+      if (ch.life <= 0 || Math.hypot(ch.x - bx, ch.z - bz) > 130) {
+        this.chumSpot = null;
+      } else {
+        ch.t -= dt;
+        if (ch.t <= 0) {
+          ch.t = rand(0.18, 0.42);
+          const a = rand(TAU), r = rand(ch.r * 0.72);
+          const x = ch.x + Math.cos(a) * r, z = ch.z + Math.sin(a) * r;
+          this.fx.ringAt(x, z, rand(0.7, 1.6), 0.95);
+          this.fx.spark(x, this.sea.height(x, z) + 0.18, z, 0xffcf5c, 2, 1.5);
+          if (Math.random() < 0.28) this._jump(x, z);
+        }
+      }
+    }
+    this._shadows(dt, bx, bz, hour, weather);
+    this._mythicUpdate(dt, bx, bz, hour, weather);
   }
 
   _jump(x, z) {
@@ -211,36 +278,54 @@ export class World {
     this.fx.splash(x, 0.1, z, 4, 1.4);
   }
 
-  // --- ambient fish under the surface -----------------------------------------
-  _shadows(dt, bx, bz, hour) {
+  _spawnShadow(sp, x, z) {
+    const mesh = buildFishShadow(sp);
+    if (RAR_SHADOW[sp.rarity]) mesh.material = RAR_SHADOW[sp.rarity];
+    const sizeBoost = sp.rarity >= 4 ? 1.85 : sp.rarity === 3 ? 1.68 : 1.5;
+    const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], sp.rarity >= 3 ? 0.65 : 0.4)) * sizeBoost, 0.55, 6.2);
+    mesh.scale.setScalar(len);
+    mesh.renderOrder = 1;
+    this.scene.add(mesh);
+    const s = { sp, mesh, len, x, z, h: rand(TAU), turn: 0, sp0: rand(0.8, 2.2), t: rand(3), cueT: rand(0.4, 1.2), target: null, fade: 0 };
+    this.shadows.push(s);
+    return s;
+  }
+
+  // --- ambient & rare fish silhouettes under the surface ----------------------
+  _shadows(dt, bx, bz, hour, weather) {
     const zone = this.info.zone;
-    const want = Math.hypot(bx, bz) < 70 ? 3 : 8;
+    const inHarbour = Math.hypot(bx, bz) < 70;
+    const want = inHarbour ? 3 : 9;
     // Spawn at most 1 new shadow per frame so entering a new zone streams species silhouettes smoothly
     if (this.shadows.length < want) {
-      const pool = speciesIn(zone.id, 'rod').filter((f) => f.rarity <= 2 && hourMatches(f.when, hour));
+      const hasLegend = this.shadows.some((s) => s.sp.rarity >= 4);
+      const maxRar = inHarbour ? 2 : hasLegend ? 3 : 4;
+      const pool = speciesIn(zone.id, 'rod').filter((f) => f.rarity <= maxRar && hourMatches(f.when, hour) && weatherMatches(f.weather, weather));
       if (pool.length) {
-        const sp = pick(pool);
-        const mesh = buildFishShadow(sp);
-        const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], 0.4)) * 1.5, 0.5, 5);
-        mesh.scale.setScalar(len);
-        mesh.renderOrder = 1;
-        const a = rand(TAU), d = rand(18, 40);
-        this.scene.add(mesh);
-        this.shadows.push({ sp, mesh, len, x: bx + Math.cos(a) * d, z: bz + Math.sin(a) * d, h: rand(TAU), turn: 0, sp0: rand(0.8, 2.2), t: rand(3), target: null, fade: 0 });
+        const lureBoost = (G.s.up?.lure ?? 0) * 0.12 + (this.chumSpot ? 0.5 : 0);
+        const sp = weightedPick(pool, (f) => {
+          // Make Rare/Epic/Legendary visibly discoverable while sailing without flooding the sea
+          const base = [60, 32, 16, 6.5, 1.8][f.rarity] ?? 1;
+          return base * (1 + lureBoost * f.rarity * 0.35);
+        });
+        if (sp) {
+          const a = rand(TAU), d = rand(18, 42);
+          this._spawnShadow(sp, bx + Math.cos(a) * d, bz + Math.sin(a) * d);
+        }
       }
     }
     for (let i = this.shadows.length - 1; i >= 0; i--) {
       const s = this.shadows[i];
       const d = Math.hypot(s.x - bx, s.z - bz);
       // Shadow geometries are cached and shared per species in fishmodel.js — only detach from scene, never dispose!
-      if (d > 60 || s.dead) { s.mesh.removeFromParent(); this.shadows.splice(i, 1); continue; }
+      if (d > 64 || s.dead) { s.mesh.removeFromParent(); this.shadows.splice(i, 1); continue; }
       s.t -= dt;
       let speed = s.sp0;
       if (s.target) {
-        const want = Math.atan2(s.target.x - s.x, s.target.z - s.z);
-        s.h += clamp(angDiff(s.h, want), -3 * dt, 3 * dt);
+        const wantA = Math.atan2(s.target.x - s.x, s.target.z - s.z);
+        s.h += clamp(angDiff(s.h, wantA), -3.2 * dt, 3.2 * dt);
         const td = Math.hypot(s.target.x - s.x, s.target.z - s.z);
-        speed = td > 1.2 ? 3.2 : 0.2;
+        speed = td > 1.2 ? 3.5 : 0.2;
       } else {
         if (s.t <= 0) { s.t = rand(1.5, 4); s.turn = rand(-0.8, 0.8); }
         if (d < 7) s.turn = angDiff(s.h, Math.atan2(s.x - bx, s.z - bz)) > 0 ? 1.5 : -1.5; // shy of the hull
@@ -248,9 +333,103 @@ export class World {
       }
       s.x += Math.sin(s.h) * speed * dt; s.z += Math.cos(s.h) * speed * dt;
       s.fade = Math.min(1, s.fade + dt);
-      s.mesh.position.set(s.x, this.sea.height(s.x, s.z) + 0.05, s.z);
+      const sy = this.sea.height(s.x, s.z);
+      s.mesh.position.set(s.x, sy + 0.05, s.z);
       s.mesh.rotation.y = s.h + Math.sin(this.clock * 6 + i) * 0.12;
       s.mesh.scale.setScalar(s.len * s.fade);
+
+      // Recognizable surface tells for Rare / Epic / Legendary fish as you sail around
+      if (s.sp.rarity >= 2 && d < 54) {
+        s.cueT -= dt;
+        if (s.cueT <= 0) {
+          if (s.sp.rarity === 2) {
+            s.cueT = rand(1.1, 1.8);
+            this.fx.ringAt(s.x, s.z, 0.9, 0.8);
+            this.fx.spark(s.x, sy + 0.16, s.z, 0x62c5ff, 1, 1.1);
+          } else if (s.sp.rarity === 3) {
+            s.cueT = rand(0.75, 1.25);
+            this.fx.ringAt(s.x, s.z, 1.25, 0.9);
+            this.fx.spark(s.x, sy + 0.2, s.z, 0xc98bff, 2, 1.4);
+          } else {
+            s.cueT = rand(0.45, 0.85);
+            this.fx.ringAt(s.x, s.z, 1.75, 1.0);
+            this.fx.spark(s.x, sy + 0.25, s.z, 0xffcf5c, 3, 1.8);
+            if (Math.random() < 0.2) this._jump(s.x, s.z);
+          }
+        }
+      }
+    }
+  }
+
+  // --- Active Mythic Sightings (phenomenon in water + sonar signature) --------
+  _mythicUpdate(dt, bx, bz, hour, weather) {
+    if (this.mythicSpot) {
+      const m = this.mythicSpot;
+      m.life -= dt;
+      m.ang = (m.ang ?? 0) + dt * 0.55;
+      const d = Math.hypot(m.x - bx, m.z - bz);
+      if (m.life <= 0 || d > 280) {
+        if (m.shadow) m.shadow.removeFromParent();
+        this.mythicSpot = null;
+        return;
+      }
+      if (m.shadow) {
+        const ox = m.x + Math.cos(m.ang) * 3.4, oz = m.z + Math.sin(m.ang) * 3.4;
+        const sy = this.sea.height(ox, oz);
+        m.shadow.position.set(ox, sy + 0.06, oz);
+        m.shadow.rotation.y = -m.ang + Math.PI / 2;
+      }
+      if (d < 130) {
+        m.t -= dt;
+        if (m.t <= 0) {
+          m.t = rand(0.2, 0.42);
+          const a = rand(TAU), r = rand(m.r * 0.78);
+          const x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r;
+          const sy = this.sea.height(x, z);
+          this.fx.ringAt(x, z, rand(1.1, 2.2), 1.0);
+          this.fx.spark(x, sy + 0.28, z, Math.random() < 0.5 ? 0xff4f7b : 0xffcf5c, 2, 2.1);
+          if (Math.random() < 0.2) this._jump(x, z);
+        }
+      }
+      return;
+    }
+    if (Math.hypot(bx, bz) < 130) return;
+    this.mythicCheckT -= dt;
+    if (this.mythicCheckT > 0) return;
+    this.mythicCheckT = 14;
+    const zone = this.info.zone;
+    const ms = mythicStatus(zone.id);
+    if (!ms.sp) return;
+    const sp = ms.sp;
+    if (!hourMatches(sp.when, hour) || !weatherMatches(sp.weather, weather)) return;
+    // Unlocked at 40% zone discovery (or boosted by Chum slick)
+    const chance = ms.unlocked ? (this.chumSpot ? 0.72 : 0.34) : (this.chumSpot ? 0.14 : 0);
+    if (chance <= 0 || Math.random() > chance) return;
+
+    if (sp.method === 'harpoon') {
+      // Let Hunt surface this Mythic beast nearby!
+      if (G.s.up.harpoon > 0) {
+        G.s.seen[sp.id] = true;
+        bus.emit('mythicRise', sp);
+        this.mythicCheckT = 95;
+      }
+      return;
+    }
+    // Rod Mythic: spawn a luminous vortex phenomenon in open water nearby
+    for (let tries = 0; tries < 10; tries++) {
+      const a = rand(TAU), dist = this.chumSpot ? rand(26, 62) : rand(42, 105);
+      const x = bx + Math.cos(a) * dist, z = bz + Math.sin(a) * dist;
+      if (Math.hypot(x, z) < 120 || !this.openWater(x, z, 10)) continue;
+      const shadow = buildFishShadow(sp);
+      shadow.material = RAR_SHADOW[5];
+      const len = clamp(fishLength(sp, lerp(sp.kg[0], sp.kg[1], 0.7)) * 1.9, 1.4, 6.8);
+      shadow.scale.setScalar(len);
+      shadow.renderOrder = 1;
+      this.scene.add(shadow);
+      this.mythicSpot = { sp, x, z, r: 9.5, life: 135, t: 0, ang: rand(TAU), shadow };
+      G.s.seen[sp.id] = true;
+      bus.emit('mythicSighting', this.mythicSpot);
+      return;
     }
   }
   nearestShadow(x, z, maxD = 30) {
@@ -328,6 +507,9 @@ export class World {
     this.chunks.clear();
     for (const s of this.shadows) s.mesh.removeFromParent();
     this.shadows.length = 0;
+    if (this.mythicSpot?.shadow) this.mythicSpot.shadow.removeFromParent();
+    this.mythicSpot = null;
+    this.chumSpot = null;
     this.tick = 0;
   }
 }

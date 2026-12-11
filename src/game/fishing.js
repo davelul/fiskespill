@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Builder, disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { buildFish, fishLength, animateFish } from '../models/fishmodel.js';
-import { G, rollSpecies, rollWeight, addCatch, fishLevel, sizeClass } from './state.js';
+import { G, rollSpecies, rollWeight, addCatch, fishLevel, sizeClass, activeRig, streakMult } from './state.js';
 import { UPGRADE_BY_ID } from '../data/upgrades.js';
 import { HARBOUR_R } from '../data/zones.js';
 import { bus } from './bus.js';
@@ -37,6 +37,9 @@ export class Fishing {
     this.mg = null; // reel minigame state (read by the UI)
     this.hook = null; // { sp, kg }
     this.msgT = 0;
+    this.perfectCast = false;
+    this.targetedShadow = false;
+    this.mythicSpot = null;
 
     this.bobber = new THREE.Group();
     this.bobber.visible = false;
@@ -100,7 +103,7 @@ export class Fishing {
     ship.pl.poseOverride = null;
     if (ship.pl.mode === 'busy') ship.pl.mode = 'walk';
     if (this.shadow) { this.shadow.target = null; this.shadow = null; }
-    this.mg = null; this.hook = null;
+    this.mg = null; this.hook = null; this.perfectCast = false; this.targetedShadow = false; this.mythicSpot = null;
     if (!silent) audio.play('close');
     bus.emit('fishState', this.state);
   }
@@ -109,7 +112,7 @@ export class Fishing {
     if (this.shadow) { this.shadow.target = null; this.shadow.sp0 = 4; this.shadow = null; }
     this.bobber.visible = false; this.line.visible = false;
     this.state = 'ready';
-    this.mg = null; this.hook = null;
+    this.mg = null; this.hook = null; this.perfectCast = false; this.targetedShadow = false; this.mythicSpot = null;
     this.g.rig.pl.mode = 'walk'; this.g.rig.pl.poseOverride = null;
     if (msg) bus.emit('hint', msg);
     if (sound) audio.play(sound);
@@ -175,15 +178,42 @@ export class Fishing {
           g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z) + 0.1, this.bob.z, 6, 1.6);
           audio.play('plop');
           this.spot = g.world.hotspotAt(this.bob.x, this.bob.z);
+          this.mythicSpot = g.world.mythicSpotAt(this.bob.x, this.bob.z);
+          const rig = activeRig();
+          const lowLight = g.weather.night > 0.45 || g.world.info.zone.id >= 7;
           const night = g.weather.night > 0.6 ? st.nightBonus : 1;
+          const rigBite = rig.bite * (lowLight ? rig.nightMult : 1);
           // after Full Nets (quest 50) the fish are back in the harbour: the whole of the first zone bites there
           this.harbour = Math.hypot(this.bob.x, this.bob.z) < HARBOUR_R && !G.s.done.q50;
-          const mult = st.bite * (this.spot ? 2.4 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1) / (this.harbour ? 1.35 : 1);
+
+          // Pick the best visible shadow near the cast (prioritizing rarer shadows within 11m so you can target rare fish!)
+          let picked = null, bestScore = -1;
+          for (const s of g.world.shadows) {
+            if (s.target) continue;
+            const sd = Math.hypot(s.x - this.bob.x, s.z - this.bob.z);
+            if (sd > 35) continue;
+            const score = (sd <= 11 ? 100 + s.sp.rarity * 25 : 0) - sd;
+            if (score > bestScore) { bestScore = score; picked = s; }
+          }
+          this.shadow = picked;
+          const shDist = picked ? Math.hypot(picked.x - this.bob.x, picked.z - this.bob.z) : 999;
+          this.targetedShadow = !this.harbour && !!picked && shDist <= 11;
+          if (this.shadow) this.shadow.target = { x: this.bob.x, z: this.bob.z };
+
+          // Perfect Cast: landed dead-center in a hotspot, inside a Mythic vortex, or right onto a visible fish shadow!
+          const spotBullseye = this.spot && Math.hypot(this.spot.x - this.bob.x, this.spot.z - this.bob.z) < this.spot.r * 0.68;
+          this.perfectCast = !!(this.mythicSpot || spotBullseye || (this.targetedShadow && shDist <= 5.2));
+          if (this.perfectCast) {
+            audio.play('qte_ok', { volume: 0.42, pitch: 1.25 });
+            g.fx.spark(this.bob.x, sea.height(this.bob.x, this.bob.z) + 0.25, this.bob.z, this.mythicSpot ? 0xff4f7b : 0xffcf5c, 5, 2.0);
+            const p = g.gfx.worldToScreen(this.bobber.position);
+            g.hud.floater(this.mythicSpot ? 'MYTHIC CAST!' : 'PERFECT CAST!', p.x, p.y - 26, this.mythicSpot ? '#ff6f96' : '#ffcf5c');
+          }
+
+          const mult = st.bite * rigBite * (this.mythicSpot ? 2.6 : this.spot ? 2.4 : 1) * (this.perfectCast ? 1.38 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1) / (this.harbour ? 1.35 : 1);
           this.wait = rand(4.5, 10.5) / mult;
           this.nibbles = Math.random() < 0.55 ? (Math.random() < 0.3 ? 2 : 1) : 0;
           this.nibT = this.wait * rand(0.35, 0.6);
-          this.shadow = g.world.nearestShadow(this.bob.x, this.bob.z, 35);
-          if (this.shadow) this.shadow.target = { x: this.bob.x, z: this.bob.z };
           bus.emit('fishState', this.state);
         }
         break;
@@ -203,11 +233,24 @@ export class Fishing {
           g.fx.ringAt(this.bob.x, this.bob.z, 0.8, 0.7, 0.16);
         }
         if (this.t >= this.wait) {
-          const sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0), want: g.quests?.wantedFish });
+          const rig = activeRig();
+          const lowLight = g.weather.night > 0.45 || g.world.info.zone.id >= 7;
+          let sp = null;
+          // 1) Cast inside a Mythic sighting -> hook that zone's Mythic!
+          if (this.mythicSpot && this.mythicSpot.sp) {
+            sp = this.mythicSpot.sp;
+          } else if (this.targetedShadow && this.shadow && !this.shadow.dead && !this.harbour) {
+            // 2) What you see is what you hook: casting onto a visible fish shadow hooks that exact fish!
+            sp = this.shadow.sp;
+          } else {
+            const extraLuck = rig.luck * (lowLight ? rig.nightMult : 1) + (this.perfectCast ? 0.25 : 0) + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0);
+            sp = rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + extraLuck, want: g.quests?.wantedFish });
+          }
           if (!sp) { this.wait = this.t + 4; break; }
-          this.hook = { sp, kg: rollWeight(sp) };
+          const wBoost = rig.weightBoost + (this.perfectCast ? 0.18 : 0) + Math.min(0.15, (G.s.streak ?? 0) * 0.03);
+          this.hook = { sp, kg: rollWeight(sp, Math.random, wBoost), perfect: this.perfectCast, fromMythic: !!(this.mythicSpot && sp === this.mythicSpot.sp) };
           this.state = 'bite'; this.t = 0;
-          this.window = Math.max(0.45, st.hookWindow * (1 - sp.rarity * 0.05));
+          this.window = Math.max(0.45, st.hookWindow * (1 - sp.rarity * 0.05) + (this.perfectCast ? 0.12 : 0));
           this.bob.dip = 0.6;
           g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z), this.bob.z, 8, 2.2);
           audio.play('bite');
@@ -221,6 +264,7 @@ export class Fishing {
         if (input.actionDown) { this._startReel(); break; }
         if (this.t > this.window) {
           G.s.seen[this.hook.sp.id] = true;
+          G.s.streak = 0;
           this._reelIn('Too slow — it stole your bait!', 'escape');
         }
         break;
@@ -237,9 +281,12 @@ export class Fishing {
         if (k >= 1) {
           disposeObject(f.model); this.landed = null;
           this.bobber.visible = false; this.line.visible = false;
-          const res = addCatch(this.hook.sp, this.hook.kg, { basket: this.g.ashore });
+          G.s.streak = (G.s.streak ?? 0) + 1;
+          const valMult = streakMult(G.s.streak);
+          const res = addCatch(this.hook.sp, this.hook.kg, { basket: this.g.ashore, valMult });
           if (this.spot) g.world.useHotspot(this.spot);
-          bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod' });
+          if (this.hook.fromMythic) g.world.useMythicSpot();
+          bus.emit('catch', { sp: this.hook.sp, kg: this.hook.kg, ...res, method: 'rod', perfect: this.hook.perfect, streak: G.s.streak });
           if (this.harbour && G.s.boat && !G.s.flags.tHarbourFish) { G.s.flags.tHarbourFish = true; bus.emit('hint', 'Harbour fish run small and fetch half price. The real fish are out past the pier head.'); }
           pl.poseOverride = 'cheer';
           this.state = 'cheer'; this.t = 0;
@@ -339,13 +386,15 @@ export class Fishing {
         m.qte.t -= dt;
         const key = input.qteLeft ? 'A' : input.qteRight ? 'D' : null;
         if (key) {
-          if (key === m.qte.key) { m.progress += 0.07; m.stress = Math.max(0, m.stress - 0.12); m.flash = 1; audio.play('qte_ok'); }
-          else { m.progress -= 0.12; m.stress += 0.18; m.flash = -1; audio.play('qte_fail'); }
-          m.qte = null; m.qteTimer = rand(3, 5.5) / (1 + m.sp.rarity * 0.12);
-        } else if (m.qte.t <= 0) { m.progress -= 0.14; m.stress += 0.2; m.flash = -1; m.qte = null; m.qteTimer = rand(3, 5.5) / (1 + m.sp.rarity * 0.12); audio.play('qte_fail'); }
+          if (key === m.qte.key) {
+            m.progress += 0.10; m.stress = Math.max(0, m.stress - 0.16); m.flash = 1; audio.play('qte_ok');
+            g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z) + 0.15, this.bob.z, 8, 2.2);
+          } else { m.progress -= 0.11; m.stress += 0.16; m.flash = -1; audio.play('qte_fail'); }
+          m.qte = null; m.qteTimer = rand(3, 5.2) / (1 + m.sp.rarity * 0.12);
+        } else if (m.qte.t <= 0) { m.progress -= 0.13; m.stress += 0.18; m.flash = -1; m.qte = null; m.qteTimer = rand(3, 5.2) / (1 + m.sp.rarity * 0.12); audio.play('qte_fail'); }
       } else {
         m.qteTimer -= dt;
-        if (m.qteTimer <= 0) { m.qte = { key: Math.random() < 0.5 ? 'A' : 'D', t: Math.max(0.6, 1.0 - m.sp.rarity * 0.06), max: Math.max(0.6, 1.0 - m.sp.rarity * 0.06) }; g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z), this.bob.z, 6, 2.4); audio.play('splash', { volume: 0.5 }); }
+        if (m.qteTimer <= 0) { m.qte = { key: Math.random() < 0.5 ? 'A' : 'D', t: Math.max(0.62, 1.02 - m.sp.rarity * 0.06), max: Math.max(0.62, 1.02 - m.sp.rarity * 0.06) }; g.fx.splash(this.bob.x, sea.height(this.bob.x, this.bob.z), this.bob.z, 6, 2.4); audio.play('splash', { volume: 0.5 }); }
       }
     }
     if (m.sp.rarity >= 4 && !m.frenzied && m.progress > 0.6) { m.frenzied = true; m.frenzy = 4.5; bus.emit('hint', `The ${m.known ? m.sp.name : 'fish'} is thrashing!`); audio.play('bigsplash'); }
@@ -364,6 +413,7 @@ export class Fishing {
     // --- outcomes ---
     if (m.stress >= 1) {
       G.s.seen[m.sp.id] = true;
+      G.s.streak = 0;
       const it = m.known ? 'The ' + m.sp.name : 'It';
       if (m.ratio > 1.2) {
         this._reelIn(m.ratio > 1.5 ? `SNAP! Whatever that was, it needs stronger line (${Math.round(m.kg)} kg+).` : 'The line snapped!', 'snap');

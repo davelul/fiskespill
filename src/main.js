@@ -35,7 +35,7 @@ import { Coop } from './net/coop.js';
 import { root } from './ui/hud.js';
 import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
-import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed } from './game/state.js';
+import { G, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
@@ -205,6 +205,17 @@ class Game {
     bus.on('monsterCharge', () => { if (s().settings.shake) this.gfx.addShake(0.15); });
     bus.on('netHaul', (r) => { if (r.full) this._later(1, () => this.hud.showHint('The hold is full! Time to head home and sell.', 5)); });
     bus.on('fishState', (st) => { if (st === 'ready' && !G.s.flags.tCast) { G.s.flags.tCast = true; this.hud.showHint('Aim with the mouse. Hold <b>SPACE</b> to wind up, release to cast.', 7); } });
+    bus.on('mythicSighting', (m) => {
+      audio.play('unlock', { volume: 0.7 });
+      this.hud.showBanner('MYTHIC SIGHTING', m.sp.name, 'A shimmering vortex has appeared nearby — check your sonar!', 5);
+      this.hud.toast(`${ico('star')} <b class="r5">${m.sp.name}</b> sighted nearby! Cast into the crimson vortex.`, 7);
+    });
+    bus.on('mythicRise', (sp) => {
+      if (this.mode !== 'sea' || this.hunt.creatures.some((c) => c.sp.id === sp.id)) return;
+      const c = this.hunt._spawn(sp);
+      if (c) this.hud.toast(`${ico('harpoon')} <b class="r5">${sp.name}</b> has risen into these waters!`, 7);
+    });
+    this.chumCd = 0;
   }
   _later(sec, fn) { (this._timers ??= []).push({ t: sec, fn }); }
 
@@ -473,6 +484,20 @@ class Game {
           if (this.coop.aboard != null) { hud.showHint('Your net is on your own boat.', 3); break; }
           this.nets.toggle();
           break;
+        case 'KeyQ': {
+          if (!G.s.rod) break;
+          const rigs = unlockedRigs();
+          if (rigs.length <= 1) { hud.showHint('Upgrade Bait & Lures at the Tackle Shop to unlock Deep Sinker & Glow rigs.', 4.5); break; }
+          const next = cycleRig();
+          audio.play('equip', { volume: 0.55 });
+          hud.showHint(`${ico('lure')} Rig: <b>${next.name}</b> — ${next.desc}`, 3.5);
+          break;
+        }
+        case 'KeyC': {
+          if (fightBusy) break;
+          this.tossChum();
+          break;
+        }
         case 'KeyE': {
           if (this.coop.aboard != null) { if (!fightBusy) this.coop.leaveBoat(null); break; }
           if (this.coop.boardable && !fightBusy) { this.coop.board(); break; }
@@ -485,6 +510,21 @@ class Game {
         }
       }
     }
+  }
+
+  tossChum() {
+    if (this.mode !== 'sea' || this.sinking) return;
+    if ((G.s.up?.lure ?? 0) < 3) { this.hud.showHint('Upgrade Bait & Lures to Feather Jig (tier 3) to unlock Chum Toss.', 4.5); return; }
+    if (this.chumCd > 0) { this.hud.showHint(`Chum ready in ${Math.ceil(this.chumCd)}s.`, 2.2); audio.play('error', { volume: 0.35 }); return; }
+    const ship = this.ship;
+    const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
+    const tx = ship.x + fx * (ship.L * 0.5 + 5), tz = ship.z + fz * (ship.L * 0.5 + 5);
+    this.world.spawnChumSpot(tx, tz, G.s.time, this.weather.type);
+    this.chumCd = 45;
+    this.fx.splash(tx, this.sea.height(tx, tz) + 0.15, tz, 14, 2.8);
+    this.fx.spark(tx, this.sea.height(tx, tz) + 0.25, tz, 0xffcf5c, 8, 2.2);
+    audio.play('splash', { volume: 0.7 });
+    this.hud.toast(`${ico('lure')} Tossed chum! Rare fish and predators are drawn to the slick.`, 4.5);
   }
 
   // Get the rod out on the quay (if you have one yet).
@@ -520,6 +560,7 @@ class Game {
     const paused = !coop.active && (!!panels.pause || !!panels.journal || !!panels.cargo || !!panels.mapEl); // a shared sea never stops
     const dt = paused ? 0 : dtReal;
     this.time += dt;
+    if (this.chumCd > 0) this.chumCd = Math.max(0, this.chumCd - dt);
     if (this._timers) for (let i = this._timers.length - 1; i >= 0; i--) { const tm = this._timers[i]; tm.t -= dt; if (tm.t <= 0) { this._timers.splice(i, 1); tm.fn(); } }
 
     const s = G.s, ship = this.ship, input = this.input, sea = this.sea, weather = this.weather, world = this.world;
@@ -538,7 +579,7 @@ class Game {
 
     // ---- world, weather, sea state ----
     const at = this.at;
-    world.update(dt, at.x, at.z, s.day, s.time);
+    world.update(dt, at.x, at.z, s.day, s.time, weather.type);
     const info = world.info, zone = info.zone;
     weather.update(dt, zone, s.time);
     world.drift.update(dt, at.x, at.z, weather.windDir, (x, z) => !world.openWater(x, z));

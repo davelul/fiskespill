@@ -103,9 +103,12 @@ export class WorldMap {
       const u = (px / n - 0.5) * 2 * R, v = (py / n - 0.5) * 2 * R;
       const wx = (u + v) * Math.SQRT1_2, wz = (v - u) * Math.SQRT1_2;
       zoneInfo(wx, wz, info);
-      const pal = info.zone.pal, col = pal.mid.clone().lerp(pal.light, 0.18);
+      const pal = info.zone.pal, m = pal.mid, l = pal.light;
       const k = (py * n + px) * 4;
-      img.data[k] = col.r * 255; img.data[k + 1] = col.g * 255; img.data[k + 2] = col.b * 255; img.data[k + 3] = 255;
+      img.data[k] = (m.r + (l.r - m.r) * 0.18) * 255;
+      img.data[k + 1] = (m.g + (l.g - m.g) * 0.18) * 255;
+      img.data[k + 2] = (m.b + (l.b - m.b) * 0.18) * 255;
+      img.data[k + 3] = 255;
     }
     x.putImageData(img, 0, 0);
     this.base = c; this.baseR = R;
@@ -126,8 +129,10 @@ export class WorldMap {
     for (let i = 2; i <= ZONE_COUNT; i++) if (ZONES[i].r0 < R * 1.45) { c.beginPath(); c.arc(C, C, ZONES[i].r0 * k, 0, Math.PI * 2); c.stroke(); }
     c.setLineDash([]);
     // fog over everything you have not seen: a soft-edged hole for every square you have
-    const fog = document.createElement('canvas'); fog.width = fog.height = 300;
+    let fog = this._fog;
+    if (!fog) { fog = this._fog = document.createElement('canvas'); fog.width = fog.height = 300; }
     const f = fog.getContext('2d'), fk = 150 / R;
+    f.globalCompositeOperation = 'source-over';
     f.fillStyle = '#c9c1ad'; f.fillRect(0, 0, 300, 300);
     f.globalCompositeOperation = 'destination-out'; f.fillStyle = '#000';
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {

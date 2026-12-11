@@ -90,18 +90,34 @@ export class PackIce {
       return im;
     });
     const f = { ...def, x: p.x, z: p.z, slabs, ims, dirty: true, near: false };
-    for (const sl of slabs) { sl.f = f; sl.c = { x: sl.x, z: sl.z, r: sl.r * 0.9, pack: true, hard: def.hard, slab: sl, ice: true }; this._place(sl, 0, 0, 0); }
+    for (const sl of slabs) {
+      sl.f = f;
+      sl.ca = Math.cos(sl.rot); sl.sa = Math.sin(sl.rot);
+      sl.wsx = sl.r * sl.sx; sl.wsz = sl.r * sl.sz;
+      sl.c = { x: sl.x, z: sl.z, r: sl.r * 0.9, pack: true, hard: def.hard, slab: sl, ice: true };
+      this._place(sl, 0, 0, 0);
+    }
     for (const im of ims) im.instanceMatrix.needsUpdate = true;
     // the world keeps its random icebergs and floes off the field
     this.g.landmarks.props.push({ group: new THREE.Group(), x: p.x, z: p.z, r: 0, keep: def.R + 14, isle: null, ph: 0 });
     this.fields.push(f);
   }
 
+  // Fast direct affine matrix write (avoids Euler -> Quaternion -> Matrix4.compose per slab)
   _place(sl, y, tx, tz) {
-    if (!sl.alive) { _m.makeScale(0, 0, 0); sl.im.setMatrixAt(sl.k, _m); return; }
-    _e.set(tx, sl.rot, tz, 'YXZ'); _q.setFromEuler(_e);
-    _p.set(sl.x, y, sl.z); _s.set(sl.r * sl.sx, 1, sl.r * sl.sz);
-    _m.compose(_p, _q, _s);
+    const e = _m.elements;
+    if (!sl.alive) {
+      e[0] = e[1] = e[2] = e[4] = e[5] = e[6] = e[8] = e[9] = e[10] = 0;
+      e[12] = sl.x; e[13] = -20; e[14] = sl.z; e[15] = 1;
+      sl.im.setMatrixAt(sl.k, _m);
+      return;
+    }
+    const ca = sl.ca, sa = sl.sa, sx = sl.wsx, sz = sl.wsz;
+    // Small-angle pitch (tx) and roll (tz) combined with precomputed yaw (ca, sa)
+    e[0] = ca * sx;          e[1] = tz * sx;       e[2] = -sa * sx;      e[3] = 0;
+    e[4] = -tz * ca + tx * sa; e[5] = 1;           e[6] = tx * ca + tz * sa; e[7] = 0;
+    e[8] = sa * sz;          e[9] = -tx * sz;      e[10] = ca * sz;      e[11] = 0;
+    e[12] = sl.x;            e[13] = y;            e[14] = sl.z;         e[15] = 1;
     sl.im.setMatrixAt(sl.k, _m);
   }
 
@@ -127,9 +143,9 @@ export class PackIce {
     }
     if (this.hintT <= 0) {
       this.hintT = 9;
-      const msg = lvl >= c.hard ? 'Keep moving into the ice, and the bow breaks it.'
-        : c.hard === 2 ? (lvl ? 'Old pack ice, far too thick for a bow plate. This needs a real icebreaker.' : 'Old pack ice, thick as a wall. This needs a real icebreaker.')
-          : 'Pack ice. Your bow would crack on it. Dr. Frost may know a way through.';
+      const msg = c.hard === 2
+        ? (lvl ? 'Old pack ice, far too thick for a bow plate. This needs a real icebreaker.' : 'Old pack ice, thick as a wall. This needs a real icebreaker.')
+        : 'Pack ice. Your bow would crack on it. Dr. Frost may know a way through.';
       this.g.hud.showHint(msg, 5);
       audio.play('thud', { volume: 0.4, pitch: 1.3 });
     }
@@ -142,6 +158,14 @@ export class PackIce {
     this.gatherT -= dt;
     const gather = this.gatherT <= 0;
     if (gather) { this.gatherT = 0.12; this.active.length = 0; }
+    // Stagger bobbing across the 3 instanced buckets at ~10Hz per slab (~30Hz total, smooth on heavy ice floes)
+    this._bobT = (this._bobT ?? 0) - dt;
+    const doBob = this._bobT <= 0;
+    if (doBob) {
+      this._bobT = 0.034;
+      this._bobSlot = ((this._bobSlot ?? 0) + 1) % 3;
+    }
+    const slot = this._bobSlot ?? 0;
     for (const f of this.fields) {
       const dShip = Math.hypot(ship.x - f.x, ship.z - f.z), dCam = Math.hypot(at.x - f.x, at.z - f.z);
       // sailed well away: the trail freezes over again
@@ -156,17 +180,23 @@ export class PackIce {
         for (const s of f.slabs) if (s.alive && Math.hypot(s.x - r.tb.x, s.z - r.tb.z) < reach + s.r) this._break(s, false);
       }
       if (!vis) continue;
-      // bob on the swell near the camera
-      let moved = f.dirty;
-      for (const s of f.slabs) {
-        if (!s.alive) { if (f.dirty) this._place(s, 0, 0, 0); continue; }
-        if (Math.abs(s.x - at.x) > 60 || Math.abs(s.z - at.z) > 60) { if (f.dirty) this._place(s, 0, 0, 0); continue; }
+      // bob on the swell near the camera (one instanced mesh bucket per tick unless dirty)
+      const dirty = f.dirty;
+      if (!dirty && !doBob) continue;
+      let moved = false;
+      const imSlot = f.ims[slot];
+      for (let i = 0; i < f.slabs.length; i++) {
+        const s = f.slabs[i];
+        if (!dirty && s.im !== imSlot) continue;
+        if (!s.alive) { if (dirty) { this._place(s, 0, 0, 0); moved = true; } continue; }
+        if (Math.abs(s.x - at.x) > 48 || Math.abs(s.z - at.z) > 48) { if (dirty) { this._place(s, 0, 0, 0); moved = true; } continue; }
         const smp = g.sea.sample(s.x, s.z, _smp);
         this._place(s, smp.h * 0.85, smp.sz * 0.5, -smp.sx * 0.5);
         moved = true;
       }
       f.dirty = false;
-      if (moved) for (const im of f.ims) im.instanceMatrix.needsUpdate = true;
+      if (dirty) { for (const im of f.ims) im.instanceMatrix.needsUpdate = true; }
+      else if (moved) imSlot.instanceMatrix.needsUpdate = true;
     }
     this._melt(dt);
   }

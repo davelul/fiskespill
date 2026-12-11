@@ -87,7 +87,9 @@ export class Hunt {
     return c;
   }
   _remove(c) {
-    disposeObject(c.model); disposeObject(c.shadow);
+    disposeObject(c.model);
+    // Shadow geometry is cached and shared per species in fishmodel.js — only detach, never dispose
+    c.shadow.removeFromParent();
     this.creatures.splice(this.creatures.indexOf(c), 1);
   }
   clear() { for (const c of this.creatures.slice()) this._remove(c); this.fight = null; this.rope.visible = false; this.bolt.visible = false; if (this.state === 'fight' || this.state === 'flying') this.state = 'ready'; }

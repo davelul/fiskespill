@@ -4,7 +4,7 @@
 
 import {
   G, boatStats, holdUsed, basketUsed, BASKET_CAP, holdValue, salePrice, sellItems, demandMult, upgradeOffer, buyUpgrade, shipOffer, buyShip, tradeIn,
-  repairCost, repair, hireOffer, hireOrTrain, dismissCrew, refreshContracts, deliverContract, journalProgress, zoneReward,
+  repairCost, repair, hireOffer, hireOrTrain, dismissCrew, refreshContracts, deliverContract, journalProgress, zoneReward, mythicStatus,
   saveGame, hasSave, wipeSave, exportSave, importSave, FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES,
   CARGO, addCargo, holdFree, tradeToday,
 } from '../game/state.js';
@@ -12,7 +12,7 @@ import { NPCS } from '../data/story.js';
 
 // What Hattie pays for a load on Ironholm once the salt run is done (quest 27): more than Marlow asks for it.
 const HATTIE_BUYS = { timber: 22, stone: 31 };
-import { UPGRADE_BY_ID } from '../data/upgrades.js';
+import { UPGRADE_BY_ID, HULL_TRACKS } from '../data/upgrades.js';
 import { MAX_CREW_LEVEL } from '../data/crew.js';
 import { RARITY, ZONES, ZONE_COUNT } from '../data/zones.js';
 import { ANIMALS } from '../data/animals.js';
@@ -31,7 +31,7 @@ const WEATHER_IC = { clear: 'sun', rain: 'rain', storm: 'storm', fog: 'fog', sno
 const condBits = (f, only = ' only') => [[METHOD_IC[f.method], f.method], f.when ? [WHEN_IC[f.when], f.when + only] : null, f.weather ? [WEATHER_IC[f.weather], f.weather + only] : null, f.hostile ? ['warn', 'attacks boats'] : null]
   .filter(Boolean).map(([ic, t], i) => [i ? ' · ' : '', icon(ic), ' ' + t]);
 const pct = (v) => Math.round(v * 100) + '%';
-const KEYS = [['W A S D', 'walk / row / steer'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'cast, hook, reel'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'],
+const KEYS = [['W A S D', 'walk / row / steer'], ['SHIFT', 'sprint ashore'], ['E', 'talk, open doors, board, tie up'], ['SPACE', 'cast, hook, reel'], ['Q', 'cycle rod rig'], ['C', 'toss chum slick'], ['F', 'leave / take the helm'], ['2', 'harpoon'], ['N', 'net'],
   ['J', 'journal'], ['M', 'chart of the sea'], ['TAB', 'fish hold'], ['A / D', 'when a fish jerks sideways'], ['ENTER', 'chat with your crew'], ['ESC', 'menu'], ['WHEEL', 'zoom']];
 const keyGrid = () => h('div', { class: 'keygrid' }, KEYS.map(([k, t]) => h('span', {}, h('kbd', {}, k), t)));
 
@@ -53,6 +53,25 @@ function tierStats(id, t) {
   return '';
 }
 
+// Crisp before -> after stat pills for upgrades so every purchase feels tangible.
+function tierDeltas(id, cur, next) {
+  if (!next) return [];
+  switch (id) {
+    case 'rod': return [`Power ${cur.power} → ${next.power}`, `Cast +${next.cast - cur.cast}m`];
+    case 'line': return [`Max ${cur.kg} → ${next.kg} kg`];
+    case 'lure': return [`Luck +${pct(next.luck - cur.luck)}`, `Bites ×${cur.bite} → ×${next.bite}`];
+    case 'harpoon': return cur.power ? [`Power ${cur.power} → ${next.power}`, `Range +${next.range - cur.range}m`] : [`Power ${next.power}`, `Range ${next.range}m`];
+    case 'net': return cur.cap ? [`Cap ${cur.cap} → ${next.cap}`, `Rate ×${cur.rate} → ×${next.rate}`] : [`Cap ${next.cap} fish`];
+    case 'armor': return [`Hull ×${cur.hp ?? 1} → ×${next.hp}`, `Guard ${pct(cur.guard ?? 0)} → ${pct(next.guard)}`];
+    case 'keel': return [`Waves ×${cur.wave ?? 1} → ×${next.wave}`];
+    case 'engine': return [`Speed ×${cur.speed} → ×${next.speed}`];
+    case 'hold': return [`Hold ×${cur.cap} → ×${next.cap}`];
+    case 'lights': return [`Glow ${cur.glow ?? 0} → ${next.glow}m`, `Night ×${cur.night ?? 1} → ×${next.night}`];
+    case 'sonar': return [`Range ${cur.range ?? 0} → ${next.range}m`];
+  }
+  return [];
+}
+
 export class Panels {
   constructor(game) {
     this.g = game;
@@ -61,6 +80,7 @@ export class Panels {
     this.fadeEl = h('div', { id: 'fade', class: 'hidden' });
     root().append(this.fadeEl);
     this.tab = 'market';
+    this.yardTab = 'fittings';
     this.harbor = null; this.journal = null; this.pause = null; this.titleEl = null; this.cargo = null;
     this.jzone = 1;
   }
@@ -411,15 +431,24 @@ export class Panels {
   // ---- Upgrade rows ----------------------------------------------------------------
   _upgradeRow(id) {
     const o = upgradeOffer(id), tr = o.track, lvl = G.s.up[id];
-    const pips = h('span', { class: 'pips' }, tr.tiers.slice(1).map((_, i) => h('i', { class: i < lvl ? 'on' : '' })));
+    const pips = o.perBoat
+      ? (o.stepsTotal > 0 ? h('span', { class: 'pips' }, Array.from({ length: o.stepsTotal }, (_, i) => h('i', { class: i < o.stepsDone ? 'on' : '' }))) : null)
+      : h('span', { class: 'pips' }, tr.tiers.slice(1).map((_, i) => h('i', { class: i < lvl ? 'on' : '' })));
+    const hullTag = o.perBoat ? h('span', { class: 'hull-tag' }, o.stepsTotal ? `${o.stepsDone}/${o.stepsTotal} THIS HULL` : 'STOCK ONLY') : null;
     const mid = h('div', { class: 'mid' },
-      h('div', { class: 'lv' }, tr.name.toUpperCase(), pips),
+      h('div', { class: 'lv' }, tr.name.toUpperCase(), pips, hullTag),
       h('div', { class: 't' }, o.cur.name),
       h('div', { class: 'd' }, tierStats(id, o.cur)));
     const right = h('div', { class: 'right' });
-    if (o.maxed) right.append(h('div', { class: 'lv' }, 'FULLY UPGRADED'));
-    else {
-      mid.append(h('div', { class: 'next' }, icon('up'), ` ${o.next.name} — ${tierStats(id, o.next)}`), h('div', { class: 'd' }, o.next.desc));
+    if (o.maxed) right.append(h('div', { class: 'lv ok' }, 'FULLY UPGRADED'));
+    else if (o.hullMaxed) {
+      right.append(h('div', { class: 'lv ok' }, 'HULL MAXED'));
+      if (o.needShip) right.append(h('div', { class: 'req' }, `Next tier on ${o.needShip.name}`));
+    } else {
+      const deltas = tierDeltas(id, o.cur, o.next);
+      mid.append(
+        h('div', { class: 'next' }, icon('up'), ` ${o.next.name}`, deltas.map((d) => h('span', { class: 'delta' }, d))),
+        h('div', { class: 'd' }, o.next.desc));
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
       else if (id === 'lights' && !G.s.done.q12 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Amos has the know-how'));
       else if (id === 'harpoon' && !G.s.done.q24 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'Otis keeps the harpoons under the counter. For now.'));
@@ -427,7 +456,15 @@ export class Panels {
       else {
         if (o.half) right.append(h('div', { class: 'req', style: { textAlign: 'right' } }, 'Half price, as promised'));
         right.append(this._btn(fmtMoney(o.price), () => {
-          if (buyUpgrade(id)) { audio.play('buy'); audio.play('equip', { delay: 0.25 }); this.g.onBoatChanged(); this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`); this._refresh(); }
+          if (buyUpgrade(id)) {
+            audio.play('buy'); audio.play('equip', { delay: 0.25 });
+            this.g.onBoatChanged();
+            // Showcase spark pulse on the moored boat so fitting new gear feels celebratory
+            const sh = this.g.ship;
+            if (sh && this.g.fx) this.g.fx.spark(sh.x, sh.y + 1.6, sh.z, 0xffcf5c, 10, 2.8);
+            this.g.hud.toast(`Fitted: <b>${o.next.name}</b>`);
+            this._refresh();
+          }
         }, 'gold', !o.afford));
       }
     }
@@ -435,41 +472,78 @@ export class Panels {
   }
 
   _tackle(body) {
-    body.append(h('div', { class: 'note' }, '"If it swims, we sell something to catch it." Every piece of gear shows up on your boat.'));
+    body.append(h('div', { class: 'note' }, '"If it swims, we sell something to catch it." Captain\'s gear carries over to every boat you own, and shows up right on deck.'));
     for (const id of ['rod', 'line', 'lure', 'net', 'harpoon']) body.append(this._upgradeRow(id));
   }
 
   _shipyard(body) {
     const s = G.s, st = boatStats(), cur = st.ship;
-    // repair
-    const cost = repairCost();
-    body.append(h('div', { class: 'sec' }, 'DRY DOCK'));
-    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('mallet')),
-      h('div', { class: 'mid' }, h('div', { class: 't' }, `Hull ${Math.ceil(s.hp * st.hpMax)} / ${st.hpMax}`), h('div', { class: 'd' }, s.hp >= 0.999 ? 'Shipshape. Not a scratch on her.' : 'Patch the planks before you head out again.')),
-      h('div', { class: 'right' }, s.hp >= 0.999 ? h('div', { class: 'lv' }, 'NO REPAIRS NEEDED') : this._btn(`Repair · ${fmtMoney(Math.min(cost, s.money))}`, () => { repair(); audio.play('repair'); this._refresh(); }, 'gold'))));
-    body.append(h('div', { class: 'sec' }, 'FITTINGS'));
-    for (const id of ['armor', 'keel', 'engine', 'hold', 'lights', 'sonar']) body.append(this._upgradeRow(id));
-    body.append(h('div', { class: 'sec' }, 'SHIPS'));
-    body.append(h('div', { class: 'note' }, `All your fittings move over to the new hull. Trade-in for the ${cur.name}: `, h('span', { class: 'money' }, fmtMoney(tradeIn(cur))), '.'));
-    for (const ship of SHIPS) {
+    const nextShip = SHIPS.find((sh) => sh.tier === cur.tier + 1) ?? null;
+    const nextOffer = nextShip ? shipOffer(nextShip) : null;
+    const canBuyShip = !!(nextOffer && nextOffer.afford && !this.g.quests.shipGate(nextShip));
+    const canFit = this._affordable(HULL_TRACKS);
+
+    body.append(h('div', { class: 'subtabs' },
+      h('div', { class: 'tab click' + (this.yardTab === 'fittings' ? ' on' : ''), onclick: () => { this.yardTab = 'fittings'; audio.play('click'); this.renderHarbor(); } },
+        icon('wrench'), `Hull Fittings (${cur.name})`, canFit ? h('span', { class: 'dot' }) : null),
+      h('div', { class: 'tab click' + (this.yardTab === 'ships' ? ' on' : ''), onclick: () => { this.yardTab = 'ships'; audio.play('click'); this.renderHarbor(); } },
+        icon('sail'), `Vessels (${cur.tier}/${SHIPS.length})`, canBuyShip ? h('span', { class: 'dot' }) : null)));
+
+    if (this.yardTab === 'fittings') {
+      const cost = repairCost();
+      body.append(h('div', { class: 'sec' }, 'DRY DOCK'));
+      body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('mallet')),
+        h('div', { class: 'mid' }, h('div', { class: 't' }, `Hull ${Math.ceil(s.hp * st.hpMax)} / ${st.hpMax}`), h('div', { class: 'd' }, s.hp >= 0.999 ? 'Shipshape. Not a scratch on her.' : 'Patch the planks before you head out again.')),
+        h('div', { class: 'right' }, s.hp >= 0.999 ? h('div', { class: 'lv ok' }, 'SHIPSHAPE') : this._btn(`Repair · ${fmtMoney(Math.min(cost, s.money))}`, () => { repair(); audio.play('repair'); this._refresh(); }, 'gold'))));
+      body.append(h('div', { class: 'sec' }, `FITTINGS FOR ${cur.name.toUpperCase()}`));
+      body.append(h('div', { class: 'note' }, 'Hull fittings are built specifically for this vessel — each new ship arrives fitted with stock gear for its class, and 35% of your hull upgrades come back in trade-in value.'));
+      for (const id of HULL_TRACKS) body.append(this._upgradeRow(id));
+      return;
+    }
+
+    // Ships tab: Featured Next Vessel + Fleet Ladder
+    body.append(h('div', { class: 'note' }, `Your fishing gear moves over to every new hull. Trade-in for the ${cur.name} (incl. hull fittings): `, h('span', { class: 'money' }, fmtMoney(tradeIn(cur))), '.'));
+
+    const renderShipCard = (ship, featured = false) => {
       const o = shipOffer(ship);
       const locked = ship.tier > cur.tier + 2;
-      const card = h('div', { class: 'shipcard' + (o.owned ? ' cur' : '') + (locked ? ' locked' : '') },
+      const gate = this.g.quests.shipGate(ship);
+      const diff = (a, b, unit = '') => {
+        const d = a - b;
+        if (d <= 0) return null;
+        return h('span', { class: 'sdiff' }, `+${Number.isInteger(d) ? d : d.toFixed(1)}${unit}`);
+      };
+      return h('div', { class: 'shipcard' + (o.owned ? ' cur' : '') + (featured ? ' featured' : '') + (locked ? ' locked' : '') },
         loadShipThumb(h('img', { class: 'px' }), ship.id, o.owned ? s.up : {}),
         h('div', { class: 'mid' },
-          h('div', { class: 'lv' }, `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
+          h('div', { class: 'lv' }, featured ? `NEXT VESSEL · CLASS ${ship.tier}` : `CLASS ${ship.tier}${o.owned ? ' · YOUR SHIP' : ''}`),
           h('div', { class: 't' }, locked ? '???' : ship.name),
-          h('div', { class: 'd' }, locked ? 'The shipwright only shows this one to serious captains.' : ship.desc + (ship.id === 'bane' && s.flags.baneShare && !o.owned ? ' The town pays two fifths of her.' : '')),
+          h('div', { class: 'd' }, locked ? 'The shipwright only shows this one to seasoned captains.' : ship.desc + (ship.id === 'bane' && s.flags.baneShare && !o.owned ? ' The town pays two fifths of her.' : '')),
           locked ? null : h('div', { class: 'specs' },
-            h('span', {}, 'Hull ', h('b', {}, ship.hp)), h('span', {}, 'Waves ', h('b', {}, ship.wave.toFixed(2) + 'm')), h('span', {}, 'Speed ', h('b', {}, ship.speed.toFixed(1))),
-            h('span', {}, 'Hold ', h('b', {}, ship.hold)), h('span', {}, 'Crew ', h('b', {}, ship.crew)), h('span', {}, 'Length ', h('b', {}, ship.L + 'm')))),
+            h('span', {}, 'Hull ', h('b', {}, ship.hp), featured ? diff(ship.hp, cur.hp) : null),
+            h('span', {}, 'Waves ', h('b', {}, ship.wave.toFixed(2) + 'm'), featured ? diff(+(ship.wave - cur.wave).toFixed(2), 0, 'm') : null),
+            h('span', {}, 'Speed ', h('b', {}, ship.speed.toFixed(1)), featured ? diff(+(ship.speed - cur.speed).toFixed(1), 0) : null),
+            h('span', {}, 'Hold ', h('b', {}, ship.hold), featured ? diff(ship.hold, cur.hold) : null),
+            h('span', {}, 'Crew ', h('b', {}, ship.crew), featured ? diff(ship.crew, cur.crew) : null),
+            h('span', {}, 'Length ', h('b', {}, ship.L + 'm')))),
         h('div', { class: 'right' },
-          o.owned ? h('div', { class: 'lv' }, 'OWNED') : o.lower ? h('div', { style: { color: 'var(--dim)', fontSize: '13px' } }, 'Outgrown') :
-            this.g.quests.shipGate(ship) ? h('div', { class: 'req', style: { maxWidth: '150px', textAlign: 'right' } }, this.g.quests.shipGate(ship)) :
-            this._btn(fmtMoney(o.cost), () => {
-              if (buyShip(ship.id)) { audio.play('buy'); audio.play('levelup', { delay: 0.3 }); audio.play('horn', { delay: 0.9, volume: 0.6 }); this.g.onBoatChanged(true); this.g.hud.showBanner('NEW SHIP', ship.name, ship.desc, 4); this._refresh(); }
-            }, 'gold', !o.afford)));
-      body.append(card);
+          o.owned ? h('div', { class: 'lv ok' }, 'OWNED')
+            : o.lower ? h('div', { style: { color: 'var(--dim)', fontSize: '13px' } }, 'Outgrown')
+              : gate ? h('div', { class: 'req', style: { maxWidth: '155px', textAlign: 'right' } }, gate)
+                : o.needPrev ? h('div', { class: 'req', style: { maxWidth: '155px', textAlign: 'right' } }, `Requires ${o.needPrev.name}`)
+                  : this._btn(fmtMoney(o.cost), () => {
+                    if (buyShip(ship.id)) { audio.play('buy'); audio.play('levelup', { delay: 0.3 }); audio.play('horn', { delay: 0.9, volume: 0.6 }); this.g.onBoatChanged(true); this.g.hud.showBanner('NEW SHIP', ship.name, ship.desc, 4); this.yardTab = 'fittings'; this._refresh(); }
+                  }, 'gold', !o.afford)));
+    };
+
+    if (nextShip) {
+      body.append(h('div', { class: 'sec' }, 'NEXT MILESTONE'));
+      body.append(renderShipCard(nextShip, true));
+    }
+    body.append(h('div', { class: 'sec' }, 'FLEET PROGRESSION'));
+    for (const ship of SHIPS) {
+      if (ship === nextShip) continue;
+      body.append(renderShipCard(ship, false));
     }
   }
 
@@ -616,15 +690,27 @@ export class Panels {
     }), this._extraTabs()));
     if (typeof this.jzone === 'string') { this._renderPages(el); return; }
     const body = h('div', { class: 'body' }), grid = h('div', { class: 'jgrid' });
+    const zp = journalProgress(this.jzone), ms = mythicStatus(this.jzone);
+    const msp = ms.sp;
+    const mythicClue = msp ? (ms.caught
+      ? [h('span', { class: 'tag new' }, 'MYTHIC LANDED'), ' ', h('b', { class: 'r5' }, msp.name)]
+      : ms.unlocked
+        ? [h('span', { class: 'tag mythic-on' }, 'MYTHIC SIGHTINGS ACTIVE'), ' ', h('b', { class: 'r5' }, s.seen[msp.id] ? msp.name : 'Zone Mythic'), ' · ', condBits(msp)]
+        : [h('span', { class: 'tag' }, 'MYTHIC LOCKED'), ` Discover ${Math.max(0, ms.need - ms.have)} more species here (${ms.have}/${ms.need}) to awaken active Mythic sightings`]) : null;
+    body.append(h('div', { class: 'jbanner' },
+      h('div', { class: 'jb-top' },
+        h('b', {}, ZONES[this.jzone].name),
+        h('div', { class: 'bar', style: { maxWidth: '220px' } }, h('i', { style: { width: `${(zp.have / Math.max(1, zp.total)) * 100}%`, background: zp.have >= zp.total ? 'var(--gold)' : '#4fb4ff' } }), h('span', {}, `${zp.have} / ${zp.total} species`))),
+      mythicClue ? h('div', { class: 'jb-myth' }, mythicClue) : null));
     const detail = h('div', { id: 'jdetail' }, h('span', { style: { color: 'var(--dim)' } }, ZONES[this.jzone].tag + ' Hover a fish for details.'));
-    const hints = G.s.crew.some((c) => c.role === 'scientist');
+    const hints = G.s.crew.some((c) => c.role === 'scientist') || ms.unlocked;
     const list = FISH.filter((f) => f.zone === this.jzone).sort((a, b) => a.rarity - b.rarity || (a.method > b.method ? -1 : a.method < b.method ? 1 : 0));
     for (const f of list) {
       const j = s.journal[f.id], seen = s.seen[f.id];
       const picky = !!(f.when || f.weather);
       const cell = h('div', { class: 'jcell click' + (j ? '' : seen ? ' seen' : ' unk'), style: j ? { boxShadow: `inset 0 -3px 0 ${RARITY[f.rarity].color}` } : {} },
         h('span', { class: 'meth' }, icon(METHOD_IC[f.method])),
-        j || seen || hints ? h('span', { class: 'cond' }, f.when ? icon(WHEN_IC[f.when]) : null, f.weather ? icon(WEATHER_IC[f.weather]) : null) : null,
+        j || seen || (hints && f.rarity >= 3) ? h('span', { class: 'cond' }, f.when ? icon(WHEN_IC[f.when]) : null, f.weather ? icon(WEATHER_IC[f.weather]) : null) : null,
         loadFishThumb(h('img', { class: 'px' }), f.id),
         h('div', { class: 'nm ' + rarClass(f.rarity) }, j || seen ? f.name : '???'),
         h('div', { class: 'sub' }, j ? `×${j.n} · best ${fmtWeight(j.maxKg)}` : RARITY[f.rarity].name));

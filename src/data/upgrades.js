@@ -35,25 +35,25 @@ export const UPGRADES = [
   ]),
   track('line', 'Line & Reel', 'spool', 'Line strength. Heavier fish stress weak line until it snaps.', 0.8, [
     { name: 'Cotton Twine', desc: 'Mostly knots.', kg: 3, col: 0xe8e2cf },
-    { name: 'Mono Line', desc: 'Clear and dependable.', kg: 9, col: 0xdff3ff },
-    { name: 'Braided Line', desc: 'Thin, strong, zero stretch.', kg: 24, col: 0x9fd36a },
-    { name: 'Fluorocarbon', desc: 'Invisible to wary fish.', kg: 60, col: 0xbfe6ff },
-    { name: 'Steel Leader', desc: 'Teeth-proof.', kg: 150, col: 0xb0b8c0 },
-    { name: 'Kevlar Braid', desc: 'Could tow a car.', kg: 380, col: 0xf2c14e },
-    { name: 'Titanium Wire', desc: 'Sings in the wind.', kg: 900, col: 0xd0e0ea },
-    { name: 'Frostsilk', desc: 'Spun from something under the ice.', kg: 2200, col: 0xaef6ff },
-    { name: 'Starlight Thread', desc: 'Does not seem to have an end.', kg: 6000, col: 0xff9df5 },
+    { name: 'Mono Line', desc: 'Clear and dependable.', ship: 1, kg: 9, col: 0xdff3ff },
+    { name: 'Braided Line', desc: 'Thin, strong, zero stretch.', ship: 2, kg: 24, col: 0x9fd36a },
+    { name: 'Fluorocarbon', desc: 'Invisible to wary fish.', ship: 3, kg: 60, col: 0xbfe6ff },
+    { name: 'Steel Leader', desc: 'Teeth-proof.', ship: 4, kg: 150, col: 0xb0b8c0 },
+    { name: 'Kevlar Braid', desc: 'Could tow a car.', ship: 5, kg: 380, col: 0xf2c14e },
+    { name: 'Titanium Wire', desc: 'Sings in the wind.', ship: 6, kg: 900, col: 0xd0e0ea },
+    { name: 'Frostsilk', desc: 'Spun from something under the ice.', ship: 7, kg: 2200, col: 0xaef6ff },
+    { name: 'Starlight Thread', desc: 'Does not seem to have an end.', ship: 8, kg: 6000, col: 0xff9df5 },
   ]),
-  track('lure', 'Bait & Lures', 'lure', 'Faster bites and better odds of rare fish.', 0.7, [
+  track('lure', 'Bait & Lures', 'lure', 'Faster bites, better odds of rare fish, and unlocks active rigs & chum.', 0.7, [
     { name: 'Bread Ball', desc: 'Fish are not picky. Yet.', luck: 0, bite: 1, col: 0xe8d9a8 },
-    { name: 'Wriggly Worm', desc: 'A classic for a reason.', luck: 0.1, bite: 1.1, col: 0xd9777a },
-    { name: 'Silver Spinner', desc: 'Flash and flutter.', luck: 0.2, bite: 1.2, col: 0xdfe6ea },
-    { name: 'Feather Jig', desc: 'Dances on the drop.', luck: 0.32, bite: 1.3, col: 0xff7a3d },
-    { name: 'Glow Squid Lure', desc: 'Lights up the dinner table.', luck: 0.45, bite: 1.4, col: 0x7dffb0 },
-    { name: 'Thunder Fly', desc: 'Crackles. Fish find it irresistible.', luck: 0.6, bite: 1.5, col: 0xffe14d },
-    { name: 'Ice Jig', desc: 'Sparkles like a falling star.', luck: 0.75, bite: 1.6, col: 0xa8f0ff },
-    { name: 'Abyss Lantern', desc: 'Something down there wants it.', luck: 0.92, bite: 1.7, col: 0xb56bff },
-    { name: "Siren's Pearl", desc: 'Legends rise for this.', luck: 1.15, bite: 1.85, col: 0xfff0fa },
+    { name: 'Wriggly Worm', desc: 'A classic for a reason.', ship: 1, luck: 0.1, bite: 1.1, col: 0xd9777a },
+    { name: 'Silver Spinner', desc: 'Flash and flutter. Unlocks Deep Sinker rig.', ship: 2, luck: 0.2, bite: 1.2, col: 0xdfe6ea },
+    { name: 'Feather Jig', desc: 'Dances on the drop. Unlocks Chum Toss.', ship: 3, luck: 0.32, bite: 1.3, col: 0xff7a3d },
+    { name: 'Glow Squid Lure', desc: 'Lights up the dinner table. Unlocks Glow Rig.', ship: 4, luck: 0.45, bite: 1.4, col: 0x7dffb0 },
+    { name: 'Thunder Fly', desc: 'Crackles. Fish find it irresistible.', ship: 5, luck: 0.6, bite: 1.5, col: 0xffe14d },
+    { name: 'Ice Jig', desc: 'Sparkles like a falling star.', ship: 6, luck: 0.75, bite: 1.6, col: 0xa8f0ff },
+    { name: 'Abyss Lantern', desc: 'Something down there wants it.', ship: 7, luck: 0.92, bite: 1.7, col: 0xb56bff },
+    { name: "Siren's Pearl", desc: 'Legends rise for this.', ship: 8, luck: 1.15, bite: 1.85, col: 0xfff0fa },
   ]),
   track('harpoon', 'Harpoon', 'harpoon', 'Hunt big game and fight off monsters. Aim with the mouse.', 1.3, [
     { name: 'No Harpoon', desc: '' },
@@ -135,3 +135,41 @@ export const UPGRADES = [
 
 export const UPGRADE_BY_ID = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 export const tierOf = (id, level) => UPGRADE_BY_ID[id].tiers[Math.min(level, UPGRADE_BY_ID[id].tiers.length - 1)];
+
+// Hybrid upgrade model:
+// - Captain Gear follows you from boat to boat (gated by ship class).
+// - Hull Fittings belong to each boat: every new ship arrives fitted with stock gear for its class
+//   plus 1-2 bespoke upgrade stages to tune out that specific hull.
+export const GEAR_TRACKS = ['rod', 'line', 'lure', 'harpoon', 'net'];
+export const HULL_TRACKS = ['armor', 'keel', 'engine', 'hold', 'lights', 'sonar'];
+export const isHullTrack = (id) => HULL_TRACKS.includes(id);
+
+// [baseStockTier, maxHullTier] indexed by ship.tier (1..9)
+const HULL_RANGE = {
+  armor:  [null, [0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 6], [5, 7], [6, 8], [7, 8]],
+  keel:   [null, [0, 1], [0, 2], [1, 3], [1, 3], [2, 4], [3, 5], [3, 5], [4, 6], [5, 6]],
+  engine: [null, [0, 0], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [6, 8], [7, 8]],
+  hold:   [null, [0, 1], [1, 2], [2, 3], [3, 4], [3, 4], [4, 5], [4, 5], [5, 6], [5, 6]],
+  lights: [null, [0, 1], [0, 2], [1, 3], [2, 3], [2, 4], [3, 4], [3, 5], [4, 5], [4, 5]],
+  sonar:  [null, [0, 1], [0, 2], [1, 3], [2, 3], [2, 4], [3, 4], [3, 5], [4, 5], [4, 5]],
+};
+
+export function hullBounds(id, shipTier, s) {
+  const tr = UPGRADE_BY_ID[id];
+  const top = tr.tiers.length - 1;
+  const pair = HULL_RANGE[id]?.[Math.max(1, Math.min(9, shipTier))] ?? [0, top];
+  let base = Math.min(top, pair[0]);
+  const max = Math.min(top, pair[1]);
+  // Before Amos restores the harbour lamps (q12), early boats start unlit
+  if (id === 'lights' && shipTier <= 2 && s && !s.done?.q12) base = 0;
+  return { base, max };
+}
+
+// Active rod rigs cycled with Q (or toolbar click), unlocked via Bait & Lures tiers
+export const BAIT_RIGS = [
+  { id: 'standard', name: 'All-Rounder', short: 'Standard', lureReq: 0, bite: 1.0, luck: 0.0, weightBoost: 0, nightMult: 1.0, col: '#9fd0ff', desc: 'Balanced rig for any fish.' },
+  { id: 'deep', name: 'Deep Sinker', short: 'Deep', lureReq: 2, bite: 0.84, luck: 0.22, weightBoost: 0.22, nightMult: 1.0, col: '#ffb84a', desc: 'Heavier drops: bigger specimens and higher rare odds.' },
+  { id: 'glow', name: 'Glow Rig', short: 'Glow', lureReq: 4, bite: 1.05, luck: 0.34, weightBoost: 0.08, nightMult: 1.55, col: '#7dffb0', desc: 'Shines at night, dawn, dusk, and in deep zones.' },
+];
+export const RIG_BY_ID = Object.fromEntries(BAIT_RIGS.map((r) => [r.id, r]));
+
