@@ -8,6 +8,7 @@ import {
   saveGame, hasSave, wipeSave, exportSave, importSave, FISH, FISH_BY_ID, SHIPS, SHIP_BY_ID, UPGRADES, CREW_ROLES,
   CARGO, addCargo, holdFree, tradeToday,
   SUSHI_TIERS, SUSHI_CHEFS, sushiState, sushiChefCost, sushiChefCount, sushiDailyRate, collectSushi, buySushiTier, hireSushiChef, stockSushiFish, eatSushiBento,
+  aboard, atMarket,
 } from '../game/state.js';
 import { NPCS } from '../data/story.js';
 
@@ -255,9 +256,9 @@ export class Panels {
   _refresh() { this.g.hud.lastMoney = -1; this.renderHarbor(true); saveGame(); }
 
   // ---- Fish market ---------------------------------------------------------------
-  _groups() {
+  _groups(items = G.s.hold) {
     const groups = new Map();
-    for (const it of G.s.hold) { const gr = groups.get(it.id) ?? { sp: FISH_BY_ID[it.id], items: [], kg: 0, val: 0 }; gr.items.push(it); gr.kg += it.kg; gr.val += salePrice(it); groups.set(it.id, gr); }
+    for (const it of items) { const gr = groups.get(it.id) ?? { sp: FISH_BY_ID[it.id], items: [], kg: 0, val: 0 }; gr.items.push(it); gr.kg += it.kg; gr.val += salePrice(it); groups.set(it.id, gr); }
     return [...groups.values()].sort((a, b) => b.sp.rarity - a.sp.rarity || b.val - a.val);
   }
   _sell(items) {
@@ -269,19 +270,22 @@ export class Panels {
     this._refresh();
   }
   _market(body) {
-    const s = G.s, groups = this._groups();
+    const s = G.s, slab = atMarket(), groups = this._groups(slab);
+    // phase J: Nell only buys what has reached her slab
+    const aboardN = s.hold.filter(aboard).length, quayN = s.hold.filter((h) => typeof h.ld === 'number').length;
+    if (aboardN || quayN) body.append(h('div', { class: 'note' }, icon('warn'), ' ', [aboardN ? `${aboardN} fish still in your hold` : '', quayN ? `${quayN} fish waiting on the quay` : ''].filter(Boolean).join(' and '), '. Unload them and bring them up to the slab.'));
     const wanted = new Set(s.open.office ? s.contracts.map((c) => c.id) : []);   // no standing orders until the office reopens
     const hot = Object.keys(s.journal).filter((id) => demandMult(id) > 1);
     if (hot.length) body.append(h('div', { class: 'note' }, 'In demand today: ', hot.map((id, i) => [i ? ', ' : '', h('b', { class: rarClass(FISH_BY_ID[id].rarity) }, FISH_BY_ID[id].name), ` ×${demandMult(id)}`])));
     if (!groups.length) {
-      body.append(h('div', { class: 'note empty' }, 'Your basket is empty.', h('br'), 'Nell looks at you expectantly.'));
+      body.append(h('div', { class: 'note empty' }, 'Nothing on the slab.', h('br'), 'Nell looks at you expectantly.'));
       return;
     }
     const total = groups.reduce((a, gr) => a + gr.val, 0);
     const keep = groups.filter((gr) => wanted.has(gr.sp.id));
     body.append(h('div', { class: 'actions' },
-      this._btn(`Sell everything · ${fmtMoney(total)}`, () => this._sell(G.s.hold.slice()), 'gold'),
-      keep.length ? this._btn(`Sell all but contract fish · ${fmtMoney(total - keep.reduce((a, gr) => a + gr.val, 0))}`, () => this._sell(G.s.hold.filter((it) => !wanted.has(it.id)))) : null));
+      this._btn(`Sell everything · ${fmtMoney(total)}`, () => this._sell(slab.slice()), 'gold'),
+      keep.length ? this._btn(`Sell all but contract fish · ${fmtMoney(total - keep.reduce((a, gr) => a + gr.val, 0))}`, () => this._sell(slab.filter((it) => !wanted.has(it.id)))) : null));
     for (const gr of groups) {
       const dm = demandMult(gr.sp.id);
       body.append(h('div', { class: 'fishrow' },
@@ -451,10 +455,10 @@ export class Panels {
       body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('crew')), mid, right));
     }
 
-    // Fresh Fish Kitchen Supply
-    const groups = this._groups();
+    // Fresh Fish Kitchen Supply (phase J: fish that have come ashore)
+    const slab = atMarket(), groups = this._groups(slab);
     body.append(h('div', { class: 'sec' }, `FRESH FISH SUPPLY · ${stockServ}/80 SERVINGS (${stars})`));
-    body.append(h('div', { class: 'note' }, 'Deliver fresh fish straight from your hold to keep the sushi bar stocked. Uncommon, Rare, Epic & Mythic catches raise your star rating and multiply passive income!'));
+    body.append(h('div', { class: 'note' }, 'Bring fresh fish up from the quay to keep the sushi bar stocked. Uncommon, Rare, Epic & Mythic catches raise your star rating and multiply passive income!'));
     if (!groups.length) {
       body.append(h('div', { class: 'note empty' }, 'No fish in your hold right now. Catch fresh fish at sea or off the pier to stock the kitchen.'));
     } else {
@@ -468,7 +472,7 @@ export class Panels {
         }
       };
       body.append(h('div', { class: 'actions' },
-        this._btn(`Stock all fish (${s.hold.length})`, () => doStock(s.hold.slice()), 'gold')));
+        this._btn(`Stock all fish (${slab.length})`, () => doStock(slab.slice()), 'gold')));
       for (const gr of groups) {
         const starVal = clamp(1 + gr.sp.rarity, 1, 5);
         body.append(h('div', { class: 'fishrow' },
@@ -864,13 +868,13 @@ export class Panels {
     body.append(h('div', { class: 'sec' }, 'STANDING ORDERS'));
     body.append(h('div', { class: 'note' }, 'The harbourmaster pays well above market for fish the town has asked for. Deliveries come straight out of your hold.'));
     s.contracts.forEach((c, i) => {
-      const sp = FISH_BY_ID[c.id], inHold = s.hold.filter((it) => it.id === c.id).length;
+      const sp = FISH_BY_ID[c.id], inHold = s.hold.filter((it) => it.id === c.id && (it.bk || it.ld != null)).length;
       body.append(h('div', { class: 'item' },
         loadFishThumb(h('img', { class: 'px' }), sp.id),
         h('div', { class: 'mid' },
           h('div', { class: 't' }, `${c.need}× `, h('span', { class: rarClass(sp.rarity) }, sp.name)),
           h('div', { class: 'd' }, `${ZONES[sp.zone].name} · `, condBits({ ...sp, hostile: false }, '')),
-          h('div', { class: 'bar', style: { marginTop: '5px', maxWidth: '230px' } }, h('i', { style: { width: (c.have / c.need) * 100 + '%', background: 'var(--good)' } }), h('span', {}, `${c.have}/${c.need}${inHold ? ` (+${inHold} in hold)` : ''}`))),
+          h('div', { class: 'bar', style: { marginTop: '5px', maxWidth: '230px' } }, h('i', { style: { width: (c.have / c.need) * 100 + '%', background: 'var(--good)' } }), h('span', {}, `${c.have}/${c.need}${inHold ? ` (+${inHold} ashore)` : ''}`))),
         h('div', { class: 'right' }, h('div', { class: 'money' }, fmtMoney(c.reward)),
           this._btn('Deliver', () => {
             const r = deliverContract(i);

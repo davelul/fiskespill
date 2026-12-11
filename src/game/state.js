@@ -258,7 +258,13 @@ export const cargoUsed = (s = G.s) => Object.values(s.cargo ?? {}).reduce((a, n)
 // with the boat's hold, which stays aboard when you step ashore.
 export const BASKET_CAP = 6;
 export const basketUsed = () => G.s.hold.reduce((a, h) => a + (h.bk ? h.units : 0), 0);
-export const holdUsed = () => G.s.hold.reduce((a, h) => a + (h.bk ? 0 : h.units), 0) + cargoUsed();
+export const holdUsed = () => G.s.hold.reduce((a, h) => a + (h.bk || h.ld != null ? 0 : h.units), 0) + cargoUsed();
+// Phase J: fish leave the boat at Saltwhistle by being unloaded onto the quay (game/landing.js). h.ld is where a
+// landed fish is: a box id on the quay, 'c' in the box you carry, 'm' on Nell's slab. Nell (and the sushi bar)
+// only take fish that have reached them, or that you caught ashore in the basket.
+export const aboard = (h) => !h.bk && h.ld == null;
+export const atMarket = () => G.s.hold.filter((h) => h.bk || h.ld === 'm' || h.ld === 'c');
+export const landed = (h) => !!h.bk || h.ld != null;
 export const holdFree = () => boatStats().holdCap - holdUsed();
 // What a port has done with you today (it resets with the day): trade('coral').timber
 export function tradeToday(port) {
@@ -357,7 +363,7 @@ export function sellItems(items) {
 // Losing part of the catch when the boat is wrecked (the shore basket stays ashore).
 export function loseCatch(frac) {
   const s = G.s;
-  const aboard = s.hold.filter((h) => !h.bk);
+  const aboard = s.hold.filter((h) => !h.bk && h.ld == null);
   for (let i = aboard.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [aboard[i], aboard[j]] = [aboard[j], aboard[i]];
@@ -564,7 +570,7 @@ export function refreshContracts(force = false) {
 export function deliverContract(i) {
   const s = G.s, c = s.contracts[i];
   if (!c) return null;
-  const items = s.hold.filter((h) => h.id === c.id).slice(0, c.need - c.have);
+  const items = s.hold.filter((h) => h.id === c.id && (h.bk || h.ld != null)).slice(0, c.need - c.have);   // fish that have come ashore
   if (!items.length) return { delivered: 0 };
   s.hold = s.hold.filter((h) => !items.includes(h));
   c.have += items.length;

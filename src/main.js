@@ -40,6 +40,7 @@ import { warmThumbs } from './ui/thumbs.js';
 import { ico } from './ui/icons.js';
 import { StrangeEdge } from './world/edge.js';
 import { Isles } from './world/isles.js';
+import { Landing } from './game/landing.js';
 import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, loseCatch, repair, refreshContracts, holdUsed, cycleRig, activeRig, unlockedRigs, tickSushi } from './game/state.js';
 import { ZONES, zoneBlend, zonePalette, zoneAir } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
@@ -93,6 +94,7 @@ class Game {
     this.worldmap = new WorldMap(this);
     this.quests = new Quests(this);
     this.town = new Town(this);
+    this.landing = new Landing(this);            // phase J: unloading the catch onto the quay
     this.ship.group.visible = !!G.s.boat;
     this.coop = new Coop(this);
     this.coop.mount(root());
@@ -203,7 +205,7 @@ class Game {
     bus.on('catch', (c) => {
       const st = s();
       if (c.method === 'harpoon' && c.sp.hostile) st.stats.monsters++;
-      if (!st.flags.firstCatch && c.ok && st.open.market && this.mode === 'sea') { st.flags.firstCatch = true; this._later(4.5, () => this.hud.showHint('Fish go in the hold. Row back to the pier, press <b>E</b> to tie up, and carry them to the fish market.', 7)); }
+      if (!st.flags.firstCatch && c.ok && st.open.market && this.mode === 'sea') { st.flags.firstCatch = true; this._later(4.5, () => this.hud.showHint('Fish go in the hold. Row back to the pier, press <b>E</b> to tie up, unload them onto the quay and carry them up to the fish market.', 7)); }
       if (!c.ok) this._later(1.5, () => this.hud.showHint(this.ashore ? 'Your basket is full.' : 'The hold is full! Time to head home and sell.', 5));
       this.saveT = Math.min(this.saveT, 2);
     });
@@ -265,6 +267,7 @@ class Game {
     this.hud.show(true);
     this.hud.lastMoney = -1;
     this.town.refresh();
+    this.landing.sync();
     if (s.pos && s.boat && !isNew) {
       this.ship.place(s.pos.x, s.pos.z, s.pos.h);
       this._toSea(true);
@@ -314,7 +317,7 @@ class Game {
       audio.play('step', { volume: 0.5 });
     }
     this._ashore({ x: landing.x, z: landing.z, face: landing.face }, landing.site);
-    if (!landing.site && G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('The catch stays in the hold while you are ashore. Nell buys it at the fish market on the quay.', 8); }
+    if (!landing.site && G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('Unload your catch onto the quay with <b>E</b> by the boat, then carry it up to Nell at the fish market.', 8); }
     saveGame();
   }
 
@@ -334,7 +337,7 @@ class Game {
     this._critWarned = false;
     audio.play('dock'); audio.play('bell', { delay: 0.5, volume: 0.5 });
     this._ashore();
-    if (G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('The catch stays in the hold while you are ashore. Nell buys it at the fish market on the quay.', 8); }
+    if (G.s.hold.length && G.s.open.market && !G.s.flags.tBasket) { G.s.flags.tBasket = true; this.hud.showHint('Unload your catch onto the quay with <b>E</b> by the boat, then carry it up to Nell at the fish market.', 8); }
     saveGame();
   }
 
@@ -349,7 +352,11 @@ class Game {
   }
 
   // A shop door: the old harbour panel, one counter at a time.
-  openShop(id) { this.fishing.stop(true); this.panels.openHarbor(id); }
+  openShop(id) {
+    this.fishing.stop(true);
+    if (id === 'market' || id === 'sushi') { const n = this.landing.deliverCarried(); if (n) this.hud.toast(`${ico('fish')} ${n} fish onto the slab`, 2.5); }
+    this.panels.openHarbor(id);
+  }
 
   setSail() {
     if (!G.s.boat) return;
@@ -746,6 +753,7 @@ class Game {
         this.fishing.update(dt, input);
       }
       this.town.update(dt, input, this.time);
+      this.landing.update(dt);
       this.quests.update(dt);
       this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);

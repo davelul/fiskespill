@@ -1,7 +1,7 @@
 // The quest log: runs the story in data/story.js. One quest at a time, each a
 // short list of steps; the people in town start and finish them.
 
-import { G, saveGame, CARGO, addCargo, fitEngine, fitBoatGear, sushiState, sushiChefCount } from './state.js';
+import { G, saveGame, CARGO, addCargo, fitEngine, fitBoatGear, sushiState, sushiChefCount, landed } from './state.js';
 import { QUESTS, QUEST_BY_ID, NPCS, PICKUPS, SHOPS, STORY_END, PORTS, npcAt, npcWhere } from '../data/story.js';
 import { harbourFish, FISH_BY_ID } from '../data/fish.js';
 import { PLACES, BUOY_SPOTS, SURVEY_SPOTS, LANE_SPOTS } from '../world/landmarks.js';
@@ -53,9 +53,13 @@ export class Quests {
 
   // How many of the fish in the hold a delivery step will take (some want fish from out past the harbour).
   have(st) {
-    if (st.minRarity) return new Set(G.s.hold.filter((h) => FISH_BY_ID[h.id]?.rarity >= st.minRarity).map((h) => h.id)).size;
-    if (st.kinds) return new Set(G.s.hold.map((h) => h.id)).size;   // one of each species counts
-    return st.sea ? G.s.hold.filter((h) => !harbourFish(h.id)).length : G.s.hold.length; }
+    const hold = this._avail();
+    if (st.minRarity) return new Set(hold.filter((h) => FISH_BY_ID[h.id]?.rarity >= st.minRarity).map((h) => h.id)).size;
+    if (st.kinds) return new Set(hold.map((h) => h.id)).size;   // one of each species counts
+    return st.sea ? hold.filter((h) => !harbourFish(h.id)).length : hold.length; }
+  // The fish you can hand over: in Saltwhistle only those that have come ashore (phase J, game/landing.js);
+  // at the ports out at sea, straight from the hold.
+  _avail() { const g = this.g; return g.mode === 'town' && !g.town?.site ? G.s.hold.filter(landed) : G.s.hold; }
 
   // Where the story wants you next (a person), or null.
   target() {
@@ -267,7 +271,7 @@ export class Quests {
   // Hand over the n cheapest fish.
   _take(n, sea = false, kinds = false, minRarity = 0) {
     const s = G.s;
-    let out = s.hold.filter((h) => (!sea || !harbourFish(h.id)) && (FISH_BY_ID[h.id]?.rarity ?? 0) >= minRarity).sort((a, b) => a.val - b.val);
+    let out = this._avail().filter((h) => (!sea || !harbourFish(h.id)) && (FISH_BY_ID[h.id]?.rarity ?? 0) >= minRarity).sort((a, b) => a.val - b.val);
     if (kinds) { const seen = new Set(); out = out.filter((h) => !seen.has(h.id) && seen.add(h.id)); }
     out = out.slice(0, n);
     s.hold = s.hold.filter((h) => !out.includes(h));

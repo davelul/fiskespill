@@ -53,7 +53,7 @@ export class PlayerShip {
     this.model = buildBoat(def, ride ? ride.up ?? {} : G.s.up);
     this.group.add(this.model.group);
     this.catch = new CatchPile(this.model, G.s.up.hold ?? 0);   // the fish you can see on board
-    this.catch.update(G.s.hold.filter((h) => !h.bk), this.stats.holdCap);
+    this.catch.update(G.s.hold.filter((h) => !h.bk && h.ld == null), this.stats.holdCap);
     const lay = this.model.lay;
     this.L = def.L; this.B = def.B;
     this.mass = Math.pow(this.L / 4.4, 1.6);
@@ -372,7 +372,7 @@ export class PlayerShip {
     const parts = this.model.parts;
     const bh = this._boatHold ??= [];
     bh.length = 0;
-    for (let i = 0; i < G.s.hold.length; i++) if (!G.s.hold[i].bk) bh.push(G.s.hold[i]);
+    for (let i = 0; i < G.s.hold.length; i++) if (!G.s.hold[i].bk && G.s.hold[i].ld == null) bh.push(G.s.hold[i]);
     this.catch.update(bh, this.stats.holdCap);
     this.smokeT -= dt * (0.4 + Math.abs(this.throttle) * 2.5);
     if (this.smokeT <= 0 && parts.smoke.length && !this.frozen) {

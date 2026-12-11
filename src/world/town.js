@@ -635,6 +635,8 @@ export class Town {
       };
       if (!this.site) {
         for (const sp of this.spots) pickBest(sp, Math.hypot(sp.x - pl.x, sp.z - pl.z));
+        // unloading the catch and carrying it up (phase J, game/landing.js)
+        for (const sp of g.landing?.spots() ?? []) pickBest(sp, sp.hull ? this._hullDist(pl.x, pl.z, g.ship) : Math.hypot(sp.x - pl.x, sp.z - pl.z));
       } else {
         // On-foot quest spots on outer islands (e.g. digging where the X is on Bottle Isle)
         const sSpots = g.quests?.seaSpots?.() ?? [];
