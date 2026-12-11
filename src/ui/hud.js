@@ -735,115 +735,36 @@ export class Hud {
   }
 
   // ---- minimap ------------------------------------------------------------------------
+  // No minimap (Petter, 11 Dec 2026): at sea only the compass (from quest 7) and the sonar, if any.
+  // The chart with land and ports is the world map on M.
   _minimap() {
     const g = this.g, ship = g.at, ashore = g.mode === 'town', c = this.mapCtx, S = MAP, C = S / 2, st = g.ship.stats;
-    const range = ashore ? 46 : clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
-    const k = C / range;
-    // isometric-aligned: rotate world by 45deg so the map matches the screen
+    const compass = hasCompass() && !ashore, sonar = st.sonar > 0 && !ashore;
+    this.mapEl.classList.toggle('hidden', !compass && !sonar);
+    if (!compass && !sonar) return;
+    const k = C / clamp(110 + st.sonar * 0.6, 110, 340); // world metres from centre to edge
+    // isometric-aligned: rotate world by 45deg so the dial matches the screen
     const P = (wx, wz) => { const dx = wx - ship.x, dz = wz - ship.z; return [C + (dx - dz) * 0.7071 * k, C + (dx + dz) * 0.7071 * k]; };
     const now = performance.now(), blink = Math.floor(now / 300) % 2, pulse = (now % 1400) / 1400;
-    const zi = g.world.info;
     c.clearRect(0, 0, S, S);
-    // Before Amos's chart (quest 12) there is no map at sea: only the compass (from quest 7) and the sonar, if any.
-    if (!ashore && !hasChart()) {
-      const compass = hasCompass(), sonar = st.sonar > 0;
-      this.mapEl.classList.toggle('hidden', !compass && !sonar);
-      if (!compass && !sonar) return;
-      c.fillStyle = sonar ? '#06231f' : '#0d1b2c'; c.fillRect(0, 0, S, S);
-      if (sonar) {
-        c.strokeStyle = 'rgba(125,255,234,0.16)'; c.lineWidth = 1;
-        for (const f of [0.33, 0.66, 1]) { c.beginPath(); c.arc(C, C, Math.min(st.sonar * k, C - 4) * f, 0, 6.2832); c.stroke(); }
-        this._sonarDots(c, P, ship, st, pulse, blink, C);
+    c.fillStyle = sonar ? '#06231f' : '#0d1b2c'; c.fillRect(0, 0, S, S);
+    if (sonar) {
+      c.strokeStyle = 'rgba(125,255,234,0.16)'; c.lineWidth = 1;
+      for (const f of [0.33, 0.66, 1]) { c.beginPath(); c.arc(C, C, Math.min(st.sonar * k, C - 4) * f, 0, 6.2832); c.stroke(); }
+      if (g.world.chumSpot) { // your chum slick
+        const [x, y] = P(g.world.chumSpot.x, g.world.chumSpot.z);
+        c.strokeStyle = '#ffcf5c'; c.globalAlpha = 1 - pulse; c.lineWidth = 1.8; c.beginPath(); c.arc(x, y, 3.5 + pulse * 7, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+        disc(c, x, y, 3.2, '#ffcf5c');
       }
-      if (compass) this._rose(c, S, C, ship);
-      const hdg0 = g.ship.heading ?? 0, fx0 = Math.sin(hdg0), fz0 = Math.cos(hdg0);
-      this._pointer(c, C, C, Math.atan2((fx0 + fz0) * 0.7071, (fx0 - fz0) * 0.7071), 7.5, '#ffffff');
-      return;
-    }
-    this.mapEl.classList.remove('hidden');
-    c.fillStyle = '#' + zi.zone.pal.mid.getHexString(); c.fillRect(0, 0, S, S);
-    const vg = c.createRadialGradient(C, C, S * 0.2, C, C, S * 0.75); vg.addColorStop(0, 'rgba(255,255,255,0.08)'); vg.addColorStop(1, 'rgba(4,10,22,0.42)');
-    c.fillStyle = vg; c.fillRect(0, 0, S, S);
-    // zone borders
-    const [ox, oy] = P(0, 0);
-    c.strokeStyle = 'rgba(255,255,255,0.32)'; c.lineWidth = 1; c.setLineDash([5, 4]);
-    for (let i = 2; i <= 9; i++) { const rad = ZONES[i].r0 * k; if (Math.abs(Math.hypot(ox - C, oy - C) - rad) < S) { c.beginPath(); c.arc(ox, oy, rad, 0, 6.2832); c.stroke(); } }
-    c.setLineDash([]);
-    // how far the sonar reaches
-    if (st.sonar > 0 && st.sonar < range * 1.3) { c.strokeStyle = 'rgba(125,255,234,0.28)'; c.beginPath(); c.arc(C, C, st.sonar * k, 0, 6.2832); c.stroke(); }
-    // land and rocks: a darker shoreline first, then the ground on top
-    const near = [];
-    for (const col of g.world.colliders) { const [x, y] = P(col.x, col.z), r = Math.max(1.6, col.r * k); if (x < -r - 2 || y < -r - 2 || x > S + r + 2 || y > S + r + 2) continue; near.push([x, y, r, col.ice ? 2 : col.r > 5 ? 1 : 0]); }
-    for (const [x, y, r, t] of near) disc(c, x, y, r + 1.3, ['#3c424b', '#8d7b45', '#9fc3d6'][t]);
-    for (const [x, y, r, t] of near) disc(c, x, y, r, ['#7d848e', '#e3d394', '#f1f9fd'][t]);
-    // hotspots, chum, rare+ shadows, mythic sightings & creatures within sonar range
-    if (g.world.chumSpot) {
-      const ch = g.world.chumSpot;
-      const [x, y] = P(ch.x, ch.z);
-      c.strokeStyle = '#ffcf5c'; c.globalAlpha = 1 - pulse; c.lineWidth = 1.8; c.beginPath(); c.arc(x, y, 3.5 + pulse * 7, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
-      disc(c, x, y, 3.2, '#ffcf5c');
-    }
-    this._sonarDots(c, P, ship, st, pulse, blink, C);
-    if (st.sonar >= 250) {
-      c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5; c.lineCap = 'round';
-      for (const pk of g.sea.packets) { const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
-    }
-    // the harbour: a gold marker, or a pointer on the rim when it is off the map
-    const hd = Math.hypot(ship.x, ship.z);
-    const pointer = (x, y, ang, size, fill) => {
-      c.save(); c.translate(x, y); c.rotate(ang);
-      c.beginPath(); c.moveTo(size, 0); c.lineTo(-size * 0.75, -size * 0.72); c.lineTo(-size * 0.35, 0); c.lineTo(-size * 0.75, size * 0.72); c.closePath();
-      c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(6,13,24,0.9)'; c.stroke();
-      c.restore();
-    };
-    // Quest places are not drawn on the map (owner's rule, 11 Dec 2026): they show in the world, and the quest says where.
-    // A boat calling for a tow is, since the radio gives her position.
-    if (!ashore && g.rescue) { const calls = []; g.rescue.spots(calls); for (const p of calls) { const [x, y] = P(p.x, p.z); if (Math.hypot(x - C, y - C) > C - 6) continue; disc(c, x, y, 5 + pulse * 3, `rgba(255,207,92,${0.35 * (1 - pulse)})`); disc(c, x, y, 5, 'rgba(6,13,24,0.85)'); disc(c, x, y, 3.6, '#ffcf5c'); } }
-    // ports you have found: a badge with a lemon on it
-    if (!ashore) for (const { place, flag, col, icon: ic } of Object.values(PORTS)) {
-      const port = g.portBy?.[place];
-      if (!port || !G.s.flags[flag]) continue;
-      const pt = port.at, [x, y] = P(pt.x, pt.z), r = 6;
-      if (x > 6 && y > 6 && x < S - 6 && y < S - 6) {
-        disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, col);
-        c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
-        c.strokeStyle = '#fff8e6'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath(ic));
-        c.restore();
+      this._sonarDots(c, P, ship, st, pulse, blink, C);
+      if (st.sonar >= 250) { // big wave sets on the best sonar
+        c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5; c.lineCap = 'round';
+        for (const pk of g.sea.packets) { const px = -pk.dz, pz = pk.dx; const [x2, y2] = P(pk.x + px * pk.halfLen, pk.z + pz * pk.halfLen), [x3, y3] = P(pk.x - px * pk.halfLen, pk.z - pz * pk.halfLen); c.beginPath(); c.moveTo(x2, y2); c.lineTo(x3, y3); c.stroke(); }
       }
     }
-    // the shops in town: a coloured badge with the shop's icon, greyed while it is still closed
-    if (range < 200) for (const id in SHOP_BADGES) {
-      const pl = g.harbor.places[id]; if (!pl) continue;
-      const [x, y] = P(pl.x, pl.z); if (x < 6 || y < 6 || x > S - 6 || y > S - 6) continue;
-      const bd = SHOP_BADGES[id], open = !!G.s.open[id], r = ashore ? 5.5 : 4.5;
-      disc(c, x, y, r + 1.4, 'rgba(6,13,24,0.85)'); disc(c, x, y, r, open ? bd.col : '#7a8088');
-      c.save(); c.translate(x - r * 0.72, y - r * 0.72); c.scale(r * 1.44 / 24, r * 1.44 / 24);
-      c.strokeStyle = open ? '#fff8e6' : '#d4d8dc'; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(iconPath(bd.icon));
-      c.restore();
-    }
-    if (ashore) {
-      // on foot: your boat (the people and things the story wants are marked in the world, not here)
-      if (g.ship.group.visible) { const [bx, by] = P(g.ship.x, g.ship.z); disc(c, bx, by, 4.5, 'rgba(6,13,24,0.85)'); disc(c, bx, by, 3.2, '#ffffff'); }
-    } else if (hd > range * 0.9) { const a = Math.atan2(oy - C, ox - C); pointer(C + Math.cos(a) * (C - 11), C + Math.sin(a) * (C - 11), a, 7, '#ffcf5c'); }
-    else { disc(c, ox, oy, 6, 'rgba(6,13,24,0.85)'); disc(c, ox, oy, 4.6, '#ffcf5c'); disc(c, ox, oy, 1.7, '#3a2a06'); }
-    // friends: a dot on the map, or pinned to the rim when they are far off
-    if (g.coop?.active) for (const pl of g.coop.players.values()) {
-      const gh = pl.ghost; if (!gh.st) continue;
-      let [x, y] = P(gh.x, gh.z);
-      const ddx = x - C, ddy = y - C, dd = Math.hypot(ddx, ddy);
-      if (dd > C - 8) { x = C + (ddx / dd) * (C - 8); y = C + (ddy / dd) * (C - 8); }
-      disc(c, x, y, 5.5, 'rgba(6,13,24,0.9)'); disc(c, x, y, 4.2, '#' + gh.color.toString(16).padStart(6, '0'));
-    }
-    // your boat, pointing the way she is heading
-    const hdg = ashore ? ship.face : ship.heading, fx = Math.sin(hdg), fz = Math.cos(hdg);
-    pointer(C, C, Math.atan2((fx + fz) * 0.7071, (fx - fz) * 0.7071), 7.5, '#ffffff');
-    if (hd > 150) {
-      const txt = `Harbour ${hd < 1000 ? Math.round(hd / 5) * 5 + ' m' : (hd / 1000).toFixed(1) + ' km'}`;
-      c.font = '800 11px Nunito, sans-serif'; c.textBaseline = 'middle';
-      const tw = c.measureText(txt).width + 14;
-      rr(c, 5, S - 23, tw, 18, 9); c.fillStyle = 'rgba(8,15,28,0.78)'; c.fill();
-      c.fillStyle = '#ffcf5c'; c.fillText(txt, 12, S - 13.5);
-    }
+    if (compass) this._rose(c, S, C, ship);
+    const hdg = g.ship.heading ?? 0, fx = Math.sin(hdg), fz = Math.cos(hdg);
+    this._pointer(c, C, C, Math.atan2((fx + fz) * 0.7071, (fx - fz) * 0.7071), 7.5, '#ffffff');
   }
 }
 
