@@ -520,9 +520,9 @@ function caudal(b, c, hp, o) {
 // Species kit: builders, palette, seeded rng and the shared decorations.
 function makeKit(sp) {
   const seed = hashStr(sp.id);
-  const b = new Builder(), t = new Builder(), o = new Builder(); // o: loose parts that drift round the mythics
-  b.jit = t.jit = o.jit = 0.025;
-  b._seed = (seed | 1) >>> 0; t._seed = ((seed >>> 3) | 1) >>> 0; o._seed = ((seed >>> 5) | 1) >>> 0;
+  const b = new Builder(), t = new Builder();
+  b.jit = t.jit = 0.025;
+  b._seed = (seed | 1) >>> 0; t._seed = ((seed >>> 3) | 1) >>> 0;
   const A = sp.colA, B = sp.colB, C = sp.colC, pat = sp.pattern, lumA = lum(A);
   const light = mixHex(A, 0xffffff, 0.36);
   const fin0 = lumA > 0.5 ? shade(A, 0.74) : mixHex(A, 0xffffff, 0.26);
@@ -538,7 +538,7 @@ function makeKit(sp) {
   P.finD = shade(P.fin, 0.84);
   const kgMax = sp.kg[1];
   const K = {
-    sp, seed, rng: makeRng(seed), b, t, o, P, nm: sp.name.toLowerCase(),
+    sp, seed, rng: makeRng(seed), b, t, P, nm: sp.name.toLowerCase(),
     big: clamp((Math.log10(Math.max(kgMax, 0.005)) + 2.3) / 6, 0, 1), // 0 = a few grams .. 1 = many tonnes
     menace: sp.hostile || (sp.big && sp.rarity >= 3),
     glow: pat === 'glow',
@@ -2224,8 +2224,8 @@ function buildLevi(K) {
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // The nine Mythics (one per sea). They should not look like fish that happen to glow:
-// see-through skin (MAT.ghost) with lit organs inside, parts that hang loose in the
-// water round them (the `o` builder, turned by animateFish) and shapes no fish has.
+// see-through skin (MAT.ghost) with lit organs inside, veils, crests and shapes no fish
+// has, but each one whole (Petter, 11 Dec 2026: no loose floating parts).
 // Most start from their archetype and are then hollowed out and dressed.
 
 // Bounding box of everything built so far, in the body builder's frame.
@@ -2271,17 +2271,6 @@ function heartGlow(K, p, r, col, rays = 0, core = 0xfffbe8) {
   }
   b.layer('main');
 }
-// Loose parts (builder K.o): a leaf-shaped petal, a double-pointed shard, a bead.
-function petal(bld, p, dir, len, w, col, col2 = col) {
-  const d = norm(dir), [t1] = basis(d), tip = mad(p, d, len), m = mad(p, d, len * 0.45);
-  const a = mad(m, t1, w), c = mad(m, t1, -w);
-  tri(bld, p, a, tip, col); tri(bld, p, tip, c, col2);
-}
-function shard(bld, p, dir, len, r, col, col2 = col) {
-  const d = norm(dir);
-  spike(bld, p, mad(p, d, len * 0.6), r, col, 3, col2);
-  spike(bld, p, mad(p, d, -len * 0.4), r, col, 3, col2);
-}
 // A flat ellipse in the horizontal plane (mirage echoes, haloes).
 function disc(bld, c, rx, rz, col, seg = 16, y = 0) {
   for (let i = 0; i < seg; i++) {
@@ -2289,27 +2278,35 @@ function disc(bld, c, rx, rz, col, seg = 16, y = 0) {
     tri(bld, add(c, [0, y, 0]), add(c, [Math.cos(a0) * rx, y, Math.sin(a0) * rz]), add(c, [Math.cos(a1) * rx, y, Math.sin(a1) * rz]), col);
   }
 }
-// n points evenly round the z axis through c at radius r (the ring the loose parts turn in).
-const ringPts = (c, r, n, ph = 0, ry = r) => Array.from({ length: n }, (_, i) => { const a = ph + (i / n) * TAU; return [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * ry, c[2]]; });
+// Long veils trailing from point p (on the tail builder they sway with the tail): n ribbons fanning back.
+function veils(bld, p, n, len, w, cols, spread = 0.6) {
+  for (let i = 0; i < n; i++) {
+    const f = n === 1 ? 0 : i / (n - 1) - 0.5, dy = f * spread * len, dx = Math.sin(i * 2.1) * len * 0.06, pts = [];
+    for (let q = 0; q <= 6; q++) { const k = q / 6; pts.push(add(p, [dx * k + Math.sin(k * 5 + i) * len * 0.04 * k, dy * k + Math.sin(k * 4 + i) * len * 0.03 * k, -len * k])); }
+    ribbon(bld, pts, [1, 0, 0], (k) => w * (1 - k * 0.85), (q) => cols[(i + q) % cols.length]);
+    ribbon(bld, pts, [0, 1, 0], (k) => w * 0.6 * (1 - k * 0.85), (q) => cols[(i + q + 1) % cols.length]);
+  }
+}
 
-// 1 · Golden Wishfish: a glass bream with a small sun for a heart; its fins have come off
-// and drift round it like petals.
+// 1 · Golden Wishfish: a glass bream with a small sun for a heart, a crown of light and
+// golden veils trailing from its tail.
 function mythWishfish(K) {
   buildFinfish(K);
   K.ghost = true;
   const E = extent(K), gold = 0xffc928, ember = K.P.C ?? 0xff7a1a;
   spineGlow(K, centreLine(K, 8, 0.12, 0.88), E.L * 0.012, gold);
   heartGlow(K, add(E.c, [0, E.H * 0.05, E.L * 0.1]), E.L * 0.05, ember, 8);
-  K.o.layer('glow');
-  const R = Math.max(E.H, E.W) * 0.62;
-  ringPts(E.c, R, 6, 0.3).forEach((p, i) => petal(K.o, p, sub(p, E.c), E.L * 0.2, E.L * 0.045, i % 2 ? gold : ember, mixHex(gold, 0xffffff, 0.4)));
-  ringPts(add(E.c, [0, 0, -E.L * 0.25]), R * 0.8, 5, 0.9).forEach((p) => ball(K.o, p, E.L * 0.012, 0xfff4b8, { seg: 6, rings: 3 }));
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.45, bob: 0.02, freq: 2.2, amp: 0.25 };
+  K.t.layer('glow'); // long golden veils from the tail
+  veils(K.t, [E.c[0], E.c[1], E.lo[2] + E.L * 0.06], 5, E.L * 0.55, E.L * 0.012, [gold, ember, 0xfff4b8], 0.9);
+  K.t.layer('main');
+  K.b.layer('glow'); // a crown of light on the head
+  for (let i = 0; i < 5; i++) { const p = [E.c[0] + (i - 2) * E.W * 0.08, E.hi[1] - E.H * 0.18, E.hi[2] - E.L * (0.2 + Math.abs(i - 2) * 0.04)]; spike(K.b, p, add(p, [(i - 2) * E.W * 0.06, E.H * (0.32 - Math.abs(i - 2) * 0.06), -E.L * 0.08]), E.L * 0.012, ember, 4, 0xfff4b8); }
+  K.b.layer('main');
+  K.anim = { ...K.anim, freq: 2.2, amp: 0.25 };
 }
 
-// 2 · Mirage Flounder: a flatfish made of heat-haze; two echoes of it slide round it, and
-// rings of light ripple across the sand-coloured glass.
+// 2 · Mirage Flounder: a flatfish made of heat-haze with a wide frill of haze, eyes on
+// stalks, and rings of light rippling across the sand-coloured glass.
 function mythMirage(K) {
   buildFlat(K);
   K.ghost = true;
@@ -2325,14 +2322,12 @@ function mythMirage(K) {
     ball(b, top, E.L * 0.022, 0xffffff, { bot: glow, seg: 8, rings: 4 });
   }
   b.layer('main');
-  K.o.layer('ghost');
-  for (const s of [1, -1]) disc(K.o, add(E.c, [s * E.W * 0.75, E.H * 0.1, -E.L * 0.05]), E.W * 0.42, E.L * 0.44, mixHex(sand, glow, 0.35), 18);
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.35, axis: 'y', bob: 0.015 };
+  b.layer('ghost'); // a wide frill of haze round the whole disc
+  disc(b, E.c, E.W * 0.68, E.L * 0.58, mixHex(sand, glow, 0.35), 22);
+  b.layer('main');
 }
 
-// 3 · Prism Seadragon: a glass seadragon; its leafy fronds are prisms of coloured light
-// hanging in the water round it.
+// 3 · Prism Seadragon: a glass seadragon whose leafy fronds are prisms of coloured light.
 function mythPrism(K) {
   buildHorse(K);
   K.ghost = true;
@@ -2341,18 +2336,13 @@ function mythPrism(K) {
   K.b.layer('glow');
   line.forEach((p, i) => ball(K.b, p, E.L * 0.022, rainbow[i % rainbow.length], { seg: 6, rings: 3 }));
   K.b.layer('main');
-  K.o.layer('glow');
-  const R = Math.max(E.L, E.H) * 0.5;
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * TAU, y = E.c[1] + Math.sin(i * 2.3) * E.H * 0.35, p = [E.c[0] + Math.cos(a) * R * 0.55, y, E.c[2] + Math.sin(a) * R];
-    shard(K.o, p, [Math.sin(i * 1.7), 1, Math.cos(i * 1.3)], E.L * 0.16, E.L * 0.022, rainbow[i % rainbow.length], 0xffffff);
-  }
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.3, axis: 'y', bob: 0.03 };
+  K.b.layer('glow'); // prism fronds growing out of the body
+  line.forEach((q, i) => { for (const sd of [1, -1]) { if ((i + (sd > 0 ? 0 : 1)) % 2) continue; const d = norm([sd * 0.8, Math.sin(i * 1.9) * 0.7, -0.3]); spike(K.b, q, mad(q, d, E.L * (0.16 + 0.06 * hash1(i, K.seed))), E.L * 0.02, rainbow[i % rainbow.length], 3, 0xffffff); } });
+  K.b.layer('main');
 }
 
 // 4 · Old Mossback: so old a forest grows on its back. Little trees and stones on top,
-// lit roots trailing from its belly, and three islets of its back hovering above it.
+// lit roots trailing from its belly.
 function mythMossback(K) {
   buildLevi(K);
   const E = extent(K), b = K.b, moss = 0x4f7a3a, bark = 0x5a4430, stone = 0x8a8a7a, root = K.P.C ?? 0x7affc0;
@@ -2370,17 +2360,11 @@ function mythMossback(K) {
   const line = centreLine(K, 8, 0.15, 0.7);
   line.forEach((q, i) => { const p = [q[0] + (i % 2 ? 1 : -1) * E.W * 0.1, E.lo[1] + E.H * 0.25, q[2]], l = E.H * (0.4 + 0.3 * hash1(i + 3, K.seed)); tube(b, [p, add(p, [0.01, -l * 0.5, -0.02]), add(p, [-0.01, -l, -0.05])], [0.006, 0.004, 0.0015], root, { smooth: true, segs: 5, angs: [0, 90, 180] }); });
   b.layer('main');
-  for (let i = 0; i < 3; i++) { // islets of moss and stone hovering over the back
-    const p = add(top(0.3 + i * 0.2), [(i - 1) * E.W * 0.35, E.H * 0.55, 0]);
-    ball(K.o, p, E.L * 0.05, moss, { ry: E.L * 0.022, bot: stone, seg: 7, rings: 4 });
-    tree(K.o, add(p, [0, E.L * 0.012, 0]), E.L * 0.06);
-    K.o.layer('glow'); tube(K.o, [add(p, [0, -E.L * 0.02, 0]), add(p, [0.005, -E.L * 0.08, 0])], [0.004, 0.001], root, { angs: [0, 90, 180] }); K.o.layer('main');
-  }
-  K.anim = { ...K.anim, bob: 0.04 };
+
 }
 
-// 5 · Sunforged Marlin: a body of dark glass round a forge; the bill white-hot, and the
-// sail split into glowing blades that wheel round it.
+// 5 · Sunforged Marlin: a body of dark glass round a forge; the bill white-hot, flames
+// streaming off its tail.
 function mythSunforged(K) {
   buildBill(K);
   K.ghost = true;
@@ -2392,15 +2376,12 @@ function mythSunforged(K) {
   const nose = [E.c[0], line[0][1] + E.H * 0.02, E.hi[2]], root = add(line[0], [0, 0, E.L * 0.05]);
   spike(b, root, nose, E.L * 0.016, fire, 5, hot);
   b.layer('main');
-  K.o.layer('glow');
-  ringPts(add(E.c, [0, 0, E.L * 0.05]), E.H * 0.9, 5, 0.5).forEach((p, i) => petal(K.o, p, add(sub(p, E.c), [0, 0, -E.L * 0.4]), E.L * 0.16, E.L * 0.025, i % 2 ? fire : hot, fire));
-  for (let i = 0; i < 10; i++) ball(K.o, add(E.c, [(hash1(i, K.seed) - 0.5) * E.W * 2, (hash1(i + 20, K.seed) - 0.3) * E.H * 1.4, (hash1(i + 40, K.seed) - 0.6) * E.L * 0.8]), E.L * 0.007, i % 3 ? fire : hot, { seg: 5, rings: 3 });
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.8, bob: 0.01 };
+  K.t.layer('glow'); // flames streaming off the tail
+  veils(K.t, [E.c[0], line[line.length - 1][1], E.lo[2] + E.L * 0.1], 4, E.L * 0.3, E.L * 0.01, [fire, hot], 0.7);
+  K.t.layer('main');
 }
 
-// 6 · Thunderhead Leviathan: a whale of storm-cloud glass with lightning caught inside,
-// and its own little weather circling over it.
+// 6 · Thunderhead Leviathan: a whale of storm-cloud glass with lightning caught inside.
 function mythThunderhead(K) {
   buildLevi(K);
   K.ghost = true;
@@ -2413,44 +2394,31 @@ function mythThunderhead(K) {
     for (let q = 0; q < pts.length - 1; q++) tube(b, [pts[q], pts[q + 1]], [E.L * 0.005, E.L * 0.004], q % 2 ? bolt : 0xffffff, { angs: [0, 90, 180] });
   }
   b.layer('main');
-  K.o.layer('ghost');
-  for (let i = 0; i < 5; i++) { // cloud puffs over the back
-    const p = add(E.c, [(i - 2) * E.W * 0.2, E.H * 0.9 + (i % 2) * E.H * 0.15, (hash1(i, K.seed) - 0.5) * E.L * 0.5]);
-    ball(K.o, p, E.L * 0.07, 0xd6dde8, { ry: E.L * 0.04, bot: 0x5a6478, seg: 8, rings: 4 });
-  }
-  K.o.layer('glow');
-  for (let i = 0; i < 3; i++) { const p = add(E.c, [(i - 1) * E.W * 0.3, E.H * 0.8, (i - 1) * E.L * 0.15]); tube(K.o, [p, add(p, [0.01, -E.H * 0.18, 0]), add(p, [-0.012, -E.H * 0.3, 0.01]), add(p, [0.004, -E.H * 0.45, 0])], [0.004, 0.003, 0.002, 0.001], bolt, { angs: [0, 90, 180] }); }
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.25, axis: 'y', bob: 0.02 };
+
 }
 
-// 7 · Frostfang the White Jaw: a serpent of clear ice with its skeleton lit blue inside;
-// a crown of ice shards turns round it.
+// 7 · Frostfang the White Jaw: a serpent of clear ice with its skeleton lit blue inside
+// and a crest of ice along its back.
 function mythFrostfang(K) {
   buildSerpent(K);
   K.ghost = true;
   const E = extent(K), ice = K.P.C ?? 0x9ae8ff, line = centreLine(K, 14, 0.04, 0.96);
   spineGlow(K, line, E.L * 0.006, ice, { ribs: E.H * 0.3, every: 1 });
   heartGlow(K, line[2], E.L * 0.02, ice, 0, 0xffffff);
-  K.o.layer('glow');
-  const R = Math.max(E.H, E.W) * 0.7;
-  for (let i = 0; i < 14; i++) {
-    const q = line[Math.round((i / 13) * (line.length - 1))], a = i * 1.1, p = add(q, [Math.cos(a) * R * 0.6, Math.sin(a) * R * 0.6, 0]);
-    shard(K.o, p, [Math.cos(a), Math.sin(a), 0.4], E.L * 0.05, E.L * 0.008, mixHex(ice, 0xffffff, 0.5), ice);
-  }
-  K.o.layer('main');
-  K.anim = { ...K.anim, spin: 0.35, bob: 0.01 };
+  K.b.layer('glow'); // a crest of ice along the back
+  line.forEach((q, i) => { if (i % 2) return; const p = add(q, [0, E.H * 0.08, 0]), bb = K.at(i / (line.length - 1)); bb.layer('glow'); spike(bb, p, add(p, [0, E.H * (0.4 - 0.25 * i / line.length), -E.L * 0.02]), E.L * 0.008, ice, 3, mixHex(ice, 0xffffff, 0.6)); bb.layer('main'); });
+  K.b.layer('main');
 }
 
 // 8 · The Drowned Star: not a fish at all. A glass sphere with a star burning in it, five
-// arms floating free round it, and five eyes looking every way at once.
+// arms, and five eyes looking every way at once.
 function mythStar(K) {
   const { P, b } = K, R = 0.17, deep = P.A, star = 0xfff4b8, ray = P.C ?? 0x7ad9ff;
   b.layer('ghost');
   ball(b, [0, 0, 0], R, mixHex(deep, 0xbfe8ff, 0.25), { bot: deep, seg: 14, rings: 9 });
-  for (let i = 0; i < 5; i++) { // the arms, apart from the body: the shadow is a star
-    const a = (i / 5) * TAU, d = [Math.sin(a), 0, Math.cos(a)], p0 = mad([0, 0, 0], d, R * 1.25), p1 = mad([0, 0, 0], d, 0.5);
-    tube(b, [p0, mix3(p0, p1, 0.5), p1], [0.06, 0.04, 0.004], (u) => mixHex(deep, ray, u * 0.6), { smooth: true, segs: 6, angs: [0, 45, 90, 135, 180] });
+  for (let i = 0; i < 5; i++) { // five arms grown out of the sphere: the shadow is a star
+    const a = (i / 5) * TAU, d = [Math.sin(a), 0, Math.cos(a)], p0 = mad([0, 0, 0], d, R * 0.7), p1 = mad([0, 0, 0], d, 0.5);
+    tube(b, [p0, mix3(p0, p1, 0.45), p1], [0.085, 0.05, 0.004], (u) => mixHex(deep, ray, u * 0.6), { smooth: true, segs: 6, angs: [0, 45, 90, 135, 180] });
   }
   b.layer('glow');
   heartGlow(K, [0, 0, 0], R * 0.38, ray, 10, star);
@@ -2461,16 +2429,12 @@ function mythStar(K) {
     ball(b, tip, 0.018, star, { bot: ray, seg: 6, rings: 3 });
   }
   b.layer('main');
-  K.o.layer('glow');
-  ringPts([0, 0, 0], 0.62, 14, 0, 0.1).forEach((p, i) => ball(K.o, [p[0], p[1] * 0.3 + (i % 2 ? 0.04 : -0.04), Math.sin((i / 14) * TAU) * 0.62], 0.01, i % 2 ? star : ray, { seg: 5, rings: 3 }));
-  K.o.layer('main');
   K.mouth = [0, 0, R];
-  K.anim = { amp: 0, yaw: 0.02, freq: 1.2, pulse: 0.04, spin: 0.5, axis: 'y', bob: 0.02 };
+  K.anim = { amp: 0, yaw: 0.02, freq: 1.2, pulse: 0.04 };
 }
 
 // 9 · The Maw Beneath: a mouth with a body behind it. A ring of bone spires round a red
-// throat, eyes all round the rim, a long dark glass gut with lit ribs, and a halo of
-// loose eyes turning round it.
+// throat, eyes round the rim and down its flanks, and a long dark glass gut with lit ribs.
 function mythMaw(K) {
   const { P, b, t } = K, Lb = 0.86, bone = 0xe8dcc0, throat = P.B, eye = P.C ?? 0x9a4aff;
   const r = curve([[0, 0.2], [0.08, 0.215], [0.2, 0.17], [0.45, 0.13], [0.7, 0.08], [0.9, 0.035], [1, 0.012]]);
@@ -2489,12 +2453,10 @@ function mythMaw(K) {
     spike(b, rim, mad(rim, norm(inward), 0.09 + (i % 2) * 0.05), 0.016, shade(bone, 0.7), 4, bone);
     if (i % 2 === 0) eyeAt(K, b, add(mouth.c, [Math.cos(a + 0.2) * 0.23, Math.sin(a + 0.2) * 0.23, -0.04]), [Math.cos(a), Math.sin(a), 0.6], 0.018, { glow: true, glowCol: eye });
   }
-  K.o.layer('glow');
-  ringPts([0, 0, -0.35], 0.34, 7, 0.4).forEach((p) => { ball(K.o, p, 0.026, 0xffffff, { bot: eye, seg: 8, rings: 4 }); ball(K.o, add(p, [0, 0, 0.022]), 0.011, 0x0a0a12, { seg: 6, rings: 3 }); });
-  K.o.layer('main');
+  for (let i = 0; i < 6; i++) for (const sd of [1, -1]) { const u = 0.18 + i * 0.09; eyeAt(K, b, body.pt(u, 0.32 + (i % 2) * 0.12, sd, 0.002), body.nrm(u, 0.4, sd), 0.022 - i * 0.002, { glow: true, glowCol: eye }); } // eyes down its flanks
   K.setPivot(body.rings[12].c);
   K.mouth = mouth.c;
-  K.anim = { amp: 0, yaw: 0.03, freq: 0.8, pulse: 0.03, spin: 0.22, bob: 0.01 };
+  K.anim = { amp: 0, yaw: 0.03, freq: 0.8, pulse: 0.03 };
 }
 
 const MYTHIC = {
@@ -2526,12 +2488,6 @@ function finish(K) {
   tail.position.copy(piv).sub(c).multiplyScalar(s);
   group.add(body, tail);
   if (K.ghost) for (const part of [body, tail]) for (const m of part.children) if (m.name === 'main') { m.material = MAT.ghost; m.castShadow = m.receiveShadow = false; }
-  const orbit = K.o.build();
-  if (orbit.children.length) {
-    orbit.name = 'orbit';
-    for (const m of orbit.children) { m.geometry.translate(-c.x, -c.y, -c.z); m.geometry.scale(s, s, s); m.castShadow = false; }
-    group.add(orbit);
-  }
   group.userData = {
     id: sp.id, length: 1, height: size.y * s, width: size.x * s, depth: size.z * s,
     mouth: new THREE.Vector3(...K.mouth).applyMatrix4(K.base).sub(c).multiplyScalar(s),
@@ -2741,13 +2697,6 @@ export function animateFish(group, t, amount = 1) {
     const c = Math.cos(yaw), s = Math.sin(yaw), p = ud.tailPivot;
     tail.position.set(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
     tail.rotation.y = yaw + Math.sin(ph - 0.9) * a.amp * amount;
-  }
-  if (a.spin || a.bob) {
-    const orb = ud._orbit === undefined ? (ud._orbit = group.getObjectByName('orbit') ?? null) : ud._orbit;
-    if (orb) {
-      orb.rotation[a.axis ?? 'z'] = t * (a.spin ?? 0);
-      orb.position.y = Math.sin(t * 0.9 + a.phase) * (a.bob ?? 0);
-    }
   }
   if (a.pulse && body) {
     const q = Math.sin(ph) * a.pulse * amount;
