@@ -244,7 +244,7 @@ export class Hud {
       const val = r.caught.reduce((a, c) => a + c.item.val, 0);
       const best = r.caught.reduce((a, c) => Math.max(a, c.sp.rarity), 0);
       const news = r.caught.filter((c) => c.isNew).length;
-      this.toast(`${ico('net')} Crew hauled the net: <b>${r.caught.length}</b> fish, <span class="money">${fmtMoney(val)}</span>${best >= 2 ? ` · best: <b class="${rarClass(best)}">${RARITY[best].name}</b>` : ''}${news ? ` <span class="tag new">${news} NEW</span>` : ''}`);
+      this.toast(`${ico('net')} ${r.label ?? 'Crew hauled the net'}: <b>${r.caught.length}</b> ${r.label ? 'caught' : 'fish'}, <span class="money">${fmtMoney(val)}</span>${best >= 2 ? ` · best: <b class="${rarClass(best)}">${RARITY[best].name}</b>` : ''}${news ? ` <span class="tag new">${news} NEW</span>` : ''}`);
       return;
     }
     this.haul?.remove();

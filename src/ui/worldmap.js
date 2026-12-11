@@ -3,6 +3,7 @@
 // a bit for every 100 m square (G.s.chart). Zones, ports and the fixed places show once you have seen them;
 // Dr. Wren's kelp forests are inked in after The Otter's Larder.
 
+import { potFill } from '../game/pots.js';
 import { G, saveGame } from '../game/state.js';
 import { ZONES, ZONE_COUNT, RINGS, OUTER_R, WORLD_EDGE, zoneInfo } from '../data/zones.js';
 import { atBearing } from '../util.js';
@@ -213,6 +214,8 @@ export class WorldMap {
     // a boat calling for a tow (the radio gives her position); quest places are not marked on the chart
     const calls = []; g.rescue?.spots(calls);
     for (const sp of calls) { const [x, y] = P(sp.x, sp.z); c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fillStyle = 'rgba(255,207,92,0.3)'; c.fill(); dot(x, y, 6.5, '#ffcf5c'); }
+    // your pots: an orange float, gold when it is full
+    for (const pt of G.s.pots ?? []) { const [x, y] = P(pt.x, pt.z); dot(x, y, 5, potFill(pt) >= 1 ? '#ffcf5c' : '#f26a2e'); }
     // you
     const at = g.at, [mx, my] = P(at.x, at.z), hdg = g.mode === 'town' ? 0 : g.ship.heading, fx = Math.sin(hdg), fz = Math.cos(hdg);
     const a = Math.atan2((fx + fz) * Math.SQRT1_2, (fx - fz) * Math.SQRT1_2);

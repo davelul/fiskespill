@@ -26,6 +26,7 @@ import { buildHarbor } from './models/harbor.js';
 import { Fishing } from './game/fishing.js';
 import { Hunt } from './game/hunt.js';
 import { Nets } from './game/nets.js';
+import { Pots } from './game/pots.js';
 import { Hud } from './ui/hud.js';
 import { Panels } from './ui/panels.js';
 import { audio } from './audio/audio.js';
@@ -77,6 +78,7 @@ class Game {
     this.fishing = new Fishing(this);
     this.hunt = new Hunt(this);
     this.nets = new Nets(this);
+    this.pots = new Pots(this);
     this.hud = new Hud(this);
     this.panels = new Panels(this);
     this.dialogue = new Dialogue(this);
@@ -565,6 +567,10 @@ class Game {
           if (this.coop.aboard != null) { hud.showHint('Your net is on your own boat.', 3); break; }
           this.nets.toggle();
           break;
+        case 'Digit4': case 'KeyP':
+          if (fightBusy || this.coop.aboard != null) break;
+          this.pots.act();
+          break;
         case 'KeyQ': {
           if (!G.s.rod) break;
           const rigs = unlockedRigs();
@@ -710,6 +716,7 @@ class Game {
         this.fishing.update(dt, owner === 'fish' ? input : none);
         this.hunt.update(dt, owner === 'hunt' ? input : none);
         this.nets.update(dt, owner === 'nets' ? input : none);
+        this.pots.update(dt);
         if (ship.shake) { if (s.settings.shake) this.gfx.addShake(ship.shake); ship.shake = 0; }
       } else if (ashore) {
         if (input.actionDown && !this.fishing.active) { this._shoreRod(); this._eat(); }
@@ -899,6 +906,7 @@ class Game {
     else if (this.coop.aboard != null && ship.pl.mode === 'walk') p = '<kbd>WASD</kbd> walk · <kbd>SPACE</kbd> fish · <kbd>E</kbd> back to your own boat';
     else if (this.coop.boardable) p = `<kbd>E</kbd> Climb aboard ${this.coop.boardable.name.replace(/[<>&]/g, '')}'s boat`;
     else if (this.landmarks.near) p = `<kbd>E</kbd> ${this.landmarks.near.label}`;
+    else if (this.pots.near) p = this.pots.prompt();
     else if (this.ports.near) p = '<kbd>E</kbd> Tie up at Coral Quay';
     else if (landing) p = `<kbd>E</kbd> ${landing.label}`;
     else if (this.quests.drillPrompt) p = this.quests.drillPrompt;

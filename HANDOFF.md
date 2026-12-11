@@ -343,3 +343,4 @@ owner's own performance and graphics work from 10 December (made with Gemini, pu
   - `game.camLock = { vh, x, z }` holds the camera for stills.
 - **Model viewer:** `tools/viewer.html` with `tools/dev.js`.
 Each sea has its own air (zones.js AIR / zoneAir): a light grade, saturation, a haze floor and mist colour, eased in by Weather.apply and snapped on instant weather sets. Sunny Cove is neutral so the harbour is unchanged. Common look-alikes got own traits in fishmodel.js (mullet, sprat, pollack, tangs, trigger, butterfly, angelfish, turbot/brill/sole).
+Phase E (boats): every fish in a sea can be landed with the best gear that sea's own boat can get (Petter 11 Dec): ROD_REACH 2.05, lines 36/45/165/230/1400/1600/2200/6000 kg; check with a report script before changing fish or gear. Pots (game/pots.js, key P/4) from the Puffin Skiff up: up to tier+1 pots (max 6), soak 4 game hours, saved in G.s.pots, shown on chart M.

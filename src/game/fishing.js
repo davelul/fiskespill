@@ -18,7 +18,9 @@ export function behaviorOf(sp) {
 
 // How far past the rod a fish may be (fishLevel - rod power). Up to EASY it fights fair; up to REACH it
 // is hard work (the strain creeps up even while you hold it); beyond REACH the rod cannot land it at all.
-export const ROD_EASY = 0.8, ROD_REACH = 1.8;
+// REACH 2.05 (phase E, Petter 11 Dec): every fish in a sea can be landed with the best rod that sea's own boat can get;
+// its mythic (gap 2.0) is a hard fight, never impossible.
+export const ROD_EASY = 0.8, ROD_REACH = 2.05;
 // The cheapest rod that can land this species.
 export const rodNeeded = (sp) => UPGRADE_BY_ID.rod.tiers.find((t) => t.power >= fishLevel(sp) - ROD_REACH) ?? null;
 
