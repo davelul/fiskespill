@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fish sheet (dev tool)</title>
+<style>
+html,body{margin:0;background:#16324a;font:13px system-ui,sans-serif;color:#e8f0f4}
+#grid{display:grid;grid-template-columns:repeat(var(--cols),260px);gap:6px;padding:10px}
+.c{background:#20435f;border-radius:6px;padding:4px;text-align:center}
+.c b{display:block;font-size:12px;margin-top:2px}.c i{font-size:11px;opacity:.75}
+canvas{display:block;width:252px;height:150px}
+h1{font-size:18px;margin:10px 12px 0}
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+</head>
+<body>
+<h1 id="h"></h1>
+<div id="grid"></div>
+<script type="module">
+// ?zone=N  or  ?ids=a,b,c   &cols=6  &angle=0..1 (yaw turn)  &shadow=1 draws the traced shadow under each model
+import * as THREE from 'three';
+import { FISH, RARITY_NAMES } from '../src/data/fish.js';
+import { buildFish, buildFishShadow } from '../src/models/fishmodel.js';
+import { ZONES } from '../src/data/zones.js';
+const q = new URLSearchParams(location.search);
+const ids = q.get("ids")?.split(",");
+const zone = +(q.get('zone') ?? 1);
+const list = ids ? ids.map((id) => FISH.find((f) => f.id === id)).filter(Boolean) : FISH.filter((f) => f.zone === zone);
+document.documentElement.style.setProperty('--cols', q.get('cols') ?? 6);
+document.getElementById('h').textContent = ids ? 'Selected fish' : `Zone ${zone} · ${ZONES?.[zone - 1]?.name ?? ''} · ${list.length} species`;
+const canvas = document.createElement('canvas');
+const W = 504, H = 300;
+const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+r.setSize(W, H, false);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdff0ff, 0x4a6a8a, 1.5));
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.0); sun.position.set(-2, 4, 3); scene.add(sun);
+const cam = new THREE.OrthographicCamera(-0.62, 0.62, 0.37, -0.37, 0.1, 50);
+const yaw = +(q.get('angle') ?? 0.18);
+cam.position.set(Math.sin(yaw * Math.PI) * 6, 2.2, Math.cos(yaw * Math.PI) * 6 * -1 + 0.0001);
+const side = q.get('view') !== 'top';
+const grid = document.getElementById('grid');
+const turns = +(q.get('turns') ?? 1), elev = +(q.get('elev') ?? (turns > 1 ? 38 : 8)) * Math.PI / 180;
+const box = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3();
+for (const sp of list) {
+  const g = buildFish(sp);
+  const holder = new THREE.Group(); holder.add(g); scene.add(holder);
+  for (let k = 0; k < turns; k++) {
+    g.rotation.y = Math.PI / 2 + (k / turns) * Math.PI * 2; // first view: nose to screen right
+    if (q.get('t')) { const { animateFish } = await import('../src/models/fishmodel.js'); animateFish(g, +q.get('t')); }
+    g.position.set(0, 0, 0); g.updateMatrixWorld(true);
+    box.setFromObject(g); box.getSize(size); box.getCenter(mid);
+    g.position.sub(mid);
+    const d = 6, yaw = Math.PI / 4;
+    cam.position.set(Math.sin(yaw) * Math.cos(elev) * d, Math.sin(elev) * d, Math.cos(yaw) * Math.cos(elev) * d);
+    cam.lookAt(0, 0, 0);
+    const span = Math.max(size.x, size.y, size.z) * 0.62;
+    cam.left = -span * 1.0; cam.right = span * 1.0; cam.top = span * 0.6; cam.bottom = -span * 0.6; cam.updateProjectionMatrix();
+    r.render(scene, cam);
+    const d2 = document.createElement('div'); d2.className = 'c';
+    const img = document.createElement('canvas'); img.width = W; img.height = H;
+    img.getContext('2d').drawImage(canvas, 0, 0);
+    d2.append(img);
+    if (k === 0) d2.insertAdjacentHTML('beforeend', `<b>${sp.name}</b><i>${RARITY_NAMES[sp.rarity]} · ${sp.shape} · ${sp.method}</i>`);
+    else d2.insertAdjacentHTML('beforeend', `<b>&nbsp;</b><i>turned ${Math.round(k * 360 / turns)}°</i>`);
+    grid.append(d2);
+  }
+  scene.remove(holder);
+}
+window.done = true;
+</script>
+</body>
+</html>

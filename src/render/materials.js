@@ -636,12 +636,29 @@ function extendWindow(mat) {
   return mat;
 }
 
+// See-through skin for the mythic fish: faint in the middle, brighter toward the outline (fresnel),
+// so the glowing organs inside show and the silhouette still reads at any size.
+function ghostMat() {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp, side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      float ghF = pow(1.0 - abs(dot(normalize(normal), geometryViewDir)), 1.6);
+      diffuseColor.a = 0.26 + 0.64 * ghF;
+      outgoingLight += diffuseColor.rgb * 0.45 * ghF;
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'saltwhistle-ghost-1';
+  return m;
+}
+
 export const MAT = {
   main: extendToon(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp, side: THREE.DoubleSide })),
   // Lamps, windows, bioluminescence. Brightness is driven globally by time of day.
   glow: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
   // Glass: sky-glinted marine glass by day, varied warm hearth/lamp glow by night.
   window: extendWindow(new THREE.MeshBasicMaterial({ color: 0x3f6f8c, side: THREE.DoubleSide, toneMapped: false })),
+  // Mythic fish skin (see ghostMat)
+  ghost: ghostMat(),
   // Always fully lit (sparks, UI-ish world markers)
   flat: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
   // Under-water silhouettes
