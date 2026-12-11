@@ -124,7 +124,12 @@ export class Panels {
       b.addEventListener('mouseenter', () => focus(items.indexOf(b)));
       return b;
     };
-    const begin = (isNew) => { removeEventListener('keydown', onKey, true); this.hideTitle(); g.start(isNew); };
+    const begin = (isNew) => {
+      removeEventListener('keydown', onKey, true);
+      if (isNew) { this.hideTitle(); g.start(true); return; }
+      this._loadingCard();
+      g.boot(() => this.hideTitle(true), (text) => { if (this._loadEl) this._loadEl.querySelector('.ls').textContent = text; });
+    };
     const items = [];
     if (save) {
       const ship = SHIP_BY_ID[s.ship]?.name;
@@ -164,13 +169,25 @@ export class Panels {
     this.layer.append(this.titleEl);
     focus(0);
   }
-  hideTitle() {
+  hideTitle(silent = false) {
     const el = this.titleEl;
     if (!el) return;
-    this.titleEl = null; this._confirmNew = false; this._sub = null;
+    this.titleEl = null; this._confirmNew = false; this._sub = null; this._loadEl = null;
     el.classList.add('out');                      // let it fade while the game comes up behind it
     setTimeout(() => el.remove(), 600);
+    if (!silent) audio.play('click');
+  }
+  // Continue: the menu gives way to a loading bar on the painting, which stays up until the sea runs smoothly.
+  _loadingCard() {
+    const el = this.titleEl;
+    if (!el) return;
     audio.play('click');
+    el.classList.add('loading');
+    this._loadEl = h('div', { class: 'loadbox' },
+      h('div', { class: 'lt' }, 'Loading...'),
+      h('div', { class: 'bar' }, h('i')),
+      h('div', { class: 'ls' }, 'Opening the log book'));
+    el.append(this._loadEl);
   }
 
   // ===========================================================================

@@ -222,6 +222,30 @@ class Game {
   // ---------------------------------------------------------------------------
   // Mode changes
   // ---------------------------------------------------------------------------
+  // Continue from the title: start behind the painting, compile the shaders and let the first heavy frames
+  // (chunks, reflections, shadows) pass, then lift the painting. `say` updates the line under the bar.
+  async boot(done, say) {
+    const paint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await paint();
+    this.start(false);
+    say('Filling the sea');
+    await paint();
+    const { renderer, scene, camera } = this.gfx;
+    try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); } catch (e) { /* compile on first draw instead */ }
+    say('Lighting the lamps');
+    // wait for a few smooth frames in a row (at most 20 s, in case the machine is simply slow)
+    const t0 = performance.now();
+    let last = performance.now(), smooth = 0;
+    while (smooth < 4 && performance.now() - t0 < 20000) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const now = performance.now();
+      smooth = now - last < 90 ? smooth + 1 : 0;
+      last = now;
+    }
+    this.last = performance.now();
+    done();
+  }
+
   start(isNew) {
     audio.init(); audio.resume(); this.applySettings();
     if (isNew) { const set = G.s.settings; wipeSave(); G.s.settings = set; this.onBoatChanged(true); }
