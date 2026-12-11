@@ -10,7 +10,7 @@ import { HARBOUR_R } from '../data/zones.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 // Trolling (phase E, the Saltwind Cutter's way of fishing): from the Cutter up you can cast and keep sailing.
 // The lure then trails astern, fast fish come for it, and the boat throws off its throttle when one strikes.
-export const TROLL_TIER = 3, TROLL_MAX = 7.5;
+export const TROLL_TIER = 3, TROLL_MAX = 7.5, ICE_TIER = 7, ICE_TOP = 0.3;
 export const canTroll = () => (SHIP_BY_ID[G.s.ship]?.tier ?? 1) >= TROLL_TIER;
 import { bus } from './bus.js';
 import { audio } from '../audio/audio.js';
@@ -153,7 +153,8 @@ export class Fishing {
   }
 
   _cleanup() {
-    this.troll = false; this.trollSide = null;
+    this.troll = false; this.trollSide = null; this.iceHole = null;
+    if (this.holeMesh) this.holeMesh.visible = false;
     if (this.landed) { disposeObject(this.landed.model); this.landed = null; }
     if (this.gaff) { disposeObject(this.gaff.model); this.gaff = null; }
     if (this.show) { disposeObject(this.show.model); this.show = null; this.g.hud.clearCatchLabel(); }
@@ -217,7 +218,11 @@ export class Fishing {
           // release -> cast
           const tx = from.x + _t.x * d, tz = from.z + _t.z * d;
           // from the quay the only question is whether it lands in the water
-          if (g.ashore ? g.town.isLand(tx, tz) : g.world.collide(tx, tz, 0.4)) { this._reelIn(g.ashore ? 'Cast into the water.' : 'You can\'t cast onto that.', 'error'); break; }
+          // ice fishing (phase E, the Frostbreaker): cast onto a floe or pack ice and the auger cuts you a hole
+          const hit = g.ashore ? null : g.world.collide(tx, tz, 0.4);
+          this.iceHole = null;
+          if (hit?.c?.ice && (SHIP_BY_ID[G.s.ship]?.tier ?? 1) >= ICE_TIER) this._cutHole(tx, tz);
+          else if (g.ashore ? g.town.isLand(tx, tz) : hit) { this._reelIn(g.ashore ? 'Cast into the water.' : 'You can\'t cast onto that.', 'error'); break; }
           this.state = 'flying'; this.t = 0;
           ship.rodTipWorld(_b);
           this.fly = { x0: _b.x, y0: _b.y, z0: _b.z, x1: tx, z1: tz, dur: 0.35 + d * 0.035 };
@@ -270,6 +275,7 @@ export class Fishing {
 
           const mult = st.bite * rigBite * (this.mythicSpot ? 2.6 : this.spot ? 2.4 : 1) * (this.perfectCast ? 1.38 : 1) * night * (g.weather.p.rain > 0.3 ? 1.15 : 1) / (this.harbour ? 1.35 : 1);
           this.wait = rand(4.5, 10.5) / mult;
+          if (this.iceHole) this.wait *= 1.3;
           this.nibbles = Math.random() < 0.55 ? (Math.random() < 0.3 ? 2 : 1) : 0;
           this.nibT = this.wait * rand(0.35, 0.6);
           bus.emit('fishState', this.state);
@@ -311,14 +317,14 @@ export class Fishing {
             // 2) What you see is what you hook: casting onto a visible fish shadow hooks that exact fish!
             sp = this.shadow.sp;
           } else {
-            const extraLuck = rig.luck * (lowLight ? rig.nightMult : 1) + (this.perfectCast ? 0.25 : 0) + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0);
+            const extraLuck = rig.luck * (lowLight ? rig.nightMult : 1) + (this.iceHole ? 0.7 : 0) + (this.perfectCast ? 0.25 : 0) + (this.spot ? (this.spot.gold ? 1.4 : 0.5) : 0);
             const roll = () => rollSpecies({ zone: g.world.info.zone.id, method: 'rod', harbour: G.s.done.q50 ? null : this.harbour, hour: G.s.time, weather: g.weather.type, luck: st.luck + extraLuck + (this.troll ? 0.15 : 0), want: g.quests?.wantedFish });
             sp = roll();
             // a trolled lure is chased by the runners: tunas, mackerel, billfish
             for (let i = 0; this.troll && sp && i < 3 && behaviorOf(sp) !== 'darter'; i++) sp = roll() ?? sp;
           }
           if (!sp) { this.wait = this.t + 4; break; }
-          const wBoost = rig.weightBoost + (this.perfectCast ? 0.18 : 0) + Math.min(0.15, (G.s.streak ?? 0) * 0.03);
+          const wBoost = rig.weightBoost + (this.iceHole ? 0.22 : 0) + (this.perfectCast ? 0.18 : 0) + Math.min(0.15, (G.s.streak ?? 0) * 0.03);
           this.hook = { sp, kg: rollWeight(sp, Math.random, wBoost), perfect: this.perfectCast, fromMythic: !!(this.mythicSpot && sp === this.mythicSpot.sp) };
           this.state = 'bite'; this.t = 0;
           if (this.troll) { ship.lever = 0; ship.throttle = 0; }
@@ -370,9 +376,23 @@ export class Fishing {
     this._drawLine();
   }
 
+  _cutHole(x, z) {
+    const g = this.g;
+    this.iceHole = { x, z };
+    if (!this.holeMesh) {
+      this.holeMesh = new THREE.Mesh(new THREE.CircleGeometry(0.75, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b2a3e }));
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xbfe6f5 }));
+      rim.position.y = -0.005; this.holeMesh.add(rim); g.scene.add(this.holeMesh);
+    }
+    this.holeMesh.visible = true; this.holeMesh.position.set(x, ICE_TOP + 0.02, z);
+    g.fx.splash(x, ICE_TOP, z, 8, 1.6, 0xeaf6ff, 0.2);
+    if (!G.s.flags.tIceHole) { G.s.flags.tIceHole = true; bus.emit('hint', 'The auger bites through: an ice hole! Fish under the ice bite slowly but run big and rare.'); }
+  }
+
   _floatBob(dt) {
     const sea = this.g.sea, b = this.bob;
     b.dip = Math.max(0, b.dip - dt * 0.7);
+    if (this.iceHole) { b.x = this.iceHole.x; b.z = this.iceHole.z; b.y = ICE_TOP - 0.05 - b.dip * 0.4; return; }
     b.y = sea.height(b.x, b.z) - b.dip;
   }
 
