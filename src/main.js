@@ -408,6 +408,54 @@ class Game {
     });
   }
 
+  // Sail straight to a harbour you have found (phase D, from the M chart): the clock runs on for the voyage,
+  // and the boat comes in at the harbour mouth. Not with ice in the hold (it is meant to be raced home), a tow,
+  // a fish on, or something hunting you.
+  voyageBlock() {
+    const s = G.s, ship = this.ship;
+    if (!G.s.boat) return 'You have no boat yet.';
+    if (this.mode !== 'sea' && this.mode !== 'town') return 'Not now.';
+    if (this.mode === 'town' && this.town.site) return 'Get back aboard first.';
+    if (this.sinking || this.coop.active) return 'Not now.';
+    if (ship.towing || this.rescue?.towing) return 'Not with a boat on the tow line.';
+    if ((s.cargo?.ice ?? 0) > 0) return 'Ice will not keep on a long voyage. Race it home yourself.';
+    if (this.fishing.busy) return 'Land your fish first.';
+    if (this.quests.boss || this.hunt.creatures?.some((c) => c.hostile && Math.hypot(c.x - ship.x, c.z - ship.z) < 120)) return 'Something is hunting you. Not now.';
+    return null;
+  }
+  voyage(to) {
+    const why = this.voyageBlock();
+    if (why) { this.hud.showHint(why, 3.5); audio.play('error'); return false; }
+    const s = G.s, ship = this.ship, from = this.mode === 'town' ? { x: 0, z: 0 } : { x: ship.x, z: ship.z };
+    const d = Math.hypot(to.x - from.x, to.z - from.z);
+    if (d < 250) { this.hud.showHint(`You are already at ${to.name}.`, 3); return false; }
+    const speed = Math.max(3, ship.stats.speed) * 1.35;                       // open water, a fair cruising speed
+    const hours = (d / speed) * 24 / DAY_LENGTH;
+    const hh = Math.floor(hours), mm = Math.round((hours - hh) * 60);
+    this.worldmap.close();
+    this.panels.fade(`<h2 style="color:#cfe6ff">Under way</h2>${to.name}, ${(d / 1000).toFixed(1)} km.`, 1.6, () => {
+      this.fishing.stop(true); this.hunt.unequip(); this.hunt.clear();
+      if (this.nets.state === 'out' || this.nets.state === 'hauling') this.nets.haul(true);
+      tickSushi(s, hours);
+      s.time += hours;
+      while (s.time >= 24) { s.time -= 24; this._newDay(); }
+      if (to.home) { this._dock(true); this._ashore(); }
+      else {
+        if (this.mode === 'town') { this.town.leave(); this._toSea(false); }
+        const a = Math.atan2(from.x - to.x, from.z - to.z), r = (to.r ?? 18) + 46;  // come in on the side you sailed from
+        ship.toHelm(true);
+        ship.place(to.x + Math.sin(a) * r, to.z + Math.cos(a) * r, a + Math.PI);
+        ship.speed = 0; ship.lever = 0; ship.throttle = 0;
+      }
+      this.world.update(0, ship.x, ship.z, s.day, s.time, this.weather.type);
+      this.weather.set(this.weather.pick(this.world.info.zone), true);
+      this._camera(0, true);
+      this.hud.toast(`${ico('anchor')} Arrived at <b>${to.name}</b> · ${hh ? hh + ' h ' : ''}${mm} min at sea`, 4);
+      saveGame();
+    });
+    return true;
+  }
+
   // Sleep at the tavern until `hour`.
   rest(hour) {
     const s = G.s;

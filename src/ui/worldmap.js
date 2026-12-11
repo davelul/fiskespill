@@ -68,7 +68,7 @@ export class WorldMap {
     const p = this.g.panels;
     if (this.el || p.open) return;
     this._sync();
-    this.cv = h('canvas', { width: S * 2, height: S * 2 });
+    this.cv = h('canvas', { width: S * 2, height: S * 2, onclick: (e) => this._click(e), onmousemove: (e) => { this.cv.style.cursor = this._hit(e) ? 'pointer' : ''; } });
     this.foot = h('div', { class: 'foot' });
     this.el = h('div', { id: 'worldmap', class: 'frame click', onclick: () => this.close() },
       h('div', { class: 'head' }, h('h2', {}, icon('map'), ' Chart of the Saltwhistle Sea'), h('span', { class: 'sp' }), p._btn(icon('close'), () => this.close(), 'small')),
@@ -85,6 +85,18 @@ export class WorldMap {
     this.el.remove(); this.shade.remove(); this.el = null; this.g.panels.mapEl = null;
     if (!this.g.panels.pause) root().classList.remove('modal-open');
     audio.play('close');
+  }
+
+  // Harbours you have found can be clicked: the boat sails straight there (phase D, game.voyage).
+  _hit(e) {
+    const r = this.cv.getBoundingClientRect(), x = (e.clientX - r.left) * (this.cv.width / r.width), y = (e.clientY - r.top) * (this.cv.height / r.height);
+    return (this.hits ?? []).find((p) => Math.hypot(p.sx - x, p.sy - y) < 34) ?? null;
+  }
+  _click(e) {
+    const p = this._hit(e);
+    if (!p) return;
+    e.stopPropagation();
+    this.g.voyage(p);
   }
 
   // How far out the chart reaches: a little past the furthest square you have seen.
@@ -187,14 +199,17 @@ export class WorldMap {
       label(pl.name, x, y - 24, '#fff8e6', 16, 700);
     }
     // ports you have found
+    this.hits = [];
     for (const pt of PORTS) {
       if (!s.flags[pt.flag]) continue;
       const pl = PLACES[pt.id]; if (!pl) continue;
       const [x, y] = P(pl.x, pl.z);
       badge(x, y, 16, pt.col, pt.icon); label(pl.name, x, y - 38, '#ffcf5c', 19, 900);
+      this.hits.push({ sx: x, sy: y, name: pl.name, x: pl.x, z: pl.z, r: pl.r });
     }
     // home
     badge(C, C, 16, '#ffcf5c', 'anchor'); label('Saltwhistle', C, C + 38, '#ffcf5c', 19, 900);
+    this.hits.push({ sx: C, sy: C, name: 'Saltwhistle', x: 0, z: 0, home: true });
     // a boat calling for a tow (the radio gives her position); quest places are not marked on the chart
     const calls = []; g.rescue?.spots(calls);
     for (const sp of calls) { const [x, y] = P(sp.x, sp.z); c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fillStyle = 'rgba(255,207,92,0.3)'; c.fill(); dot(x, y, 6.5, '#ffcf5c'); }
@@ -212,6 +227,6 @@ export class WorldMap {
     c.restore();
     let n = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (has(i, j) && Math.hypot((i - HALF + 0.5) * CELL, (j - HALF + 0.5) * CELL) < WORLD_EDGE) n++;
     const total = Math.round(Math.PI * (WORLD_EDGE / CELL) ** 2);
-    this.foot.textContent = `${Math.min(100, Math.round((n / total) * 100))}% of the sea charted · the fog lifts wherever you sail · M or Esc to close`;
+    this.foot.textContent = `${Math.min(100, Math.round((n / total) * 100))}% of the sea charted · click a harbour to sail straight there · M or Esc to close`;
   }
 }
