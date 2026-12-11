@@ -216,7 +216,7 @@ export class PlayerShip {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading), wx = Math.sin(weather.windDir), wz = Math.cos(weather.windDir);
       const fair = clamp((fx * wx + fz * wz) * 0.5 + 0.6, 0, 1), w = clamp(weather.wind, 0, 1);
       this.sailFill = fair * w;
-      maxSpeed *= this.hasEngine ? 1 + 0.18 * fair * w : 0.55 + 0.6 * fair * (0.4 + 0.6 * w);
+      maxSpeed *= this.hasEngine ? 1 + 0.18 * fair * w : 0.85 + 0.35 * fair * (0.4 + 0.6 * w);
     }
     const target = this.anchored ? 0 : this.throttle * maxSpeed;
     this.speed += (target - this.speed) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.speed) ? st.accel * 0.32 * pace : 0.9));
