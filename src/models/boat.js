@@ -540,7 +540,7 @@ export function buildBoat(ship, up = {}) {
   const lay = STRUCT[ship.id](b, ship, st, deckY);
   lay.hatch = HOLD_HATCH;
   const k = Math.pow(ship.L / 8.6, 0.55); // gear scale
-  const ctx = { b, ship, st, deckY, lay, k, up, hullPt: (t, sg, v, out) => hullPt(st, t, sg, v, out), stationAt: (t) => stationAt(st, t), parts: { smoke: [], lights: [] } };
+  const ctx = { b, ship, st, deckY, lay, k, kk: Math.max(k, (ship.L / 8.6) * 0.8), up, hullPt: (t, sg, v, out) => hullPt(st, t, sg, v, out), stationAt: (t) => stationAt(st, t), parts: { smoke: [], lights: [] } };
   // Classic maritime port (red, +X) & starboard (green, -X) navigation lanterns on cabin vessels
   if (lay.roof) {
     const rf = lay.roof, ny = rf.y - 0.16, nz = rf.z + rf.l * 0.26;

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Boat sheet (dev tool)</title>
+<style>
+html,body{margin:0;background:#16324a;font:13px system-ui,sans-serif;color:#e8f0f4}
+#grid{display:grid;grid-template-columns:repeat(var(--cols),300px);gap:6px;padding:10px}
+.c{background:#20435f;border-radius:6px;padding:4px;text-align:center}
+.c b{display:block;font-size:12px;margin-top:2px}.c i{font-size:11px;opacity:.75}
+canvas{display:block;width:292px;height:200px}
+h1{font-size:18px;margin:10px 12px 0}
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+</head>
+<body>
+<h1 id="h"></h1>
+<div id="grid"></div>
+<script type="module">
+// ?track=keel|hold|sonar|net|lights|engine|armor  &ships=a,b  &elev=deg
+// One row per ship, one cell per tier that ship can fit (its stock tier first), everything else at stock.
+import * as THREE from 'three';
+import { SHIPS } from '../src/data/ships.js';
+import { UPGRADE_BY_ID, HULL_TRACKS, hullBounds } from '../src/data/upgrades.js';
+import { buildBoat } from '../src/models/boat.js';
+const q = new URLSearchParams(location.search);
+const track = q.get('track') ?? 'keel';
+const ships = q.get('ships') ? q.get('ships').split(',').map((id) => SHIPS.find((s) => s.id === id)) : SHIPS;
+const tierRange = (ship) => {
+  if (q.get('all')) return [0, UPGRADE_BY_ID[track].tiers.length - 1];
+  if (q.get('best') && HULL_TRACKS.includes(track)) { const { max } = hullBounds(track, ship.tier, {}); const m = track === 'armor' ? Math.min(7, max) : max; return [m, m]; }
+  if (HULL_TRACKS.includes(track)) { const { base, max } = hullBounds(track, ship.tier, { done: { q12: true } }); return [base, max]; }
+  const tiers = UPGRADE_BY_ID[track].tiers; let best = 0; tiers.forEach((t, i) => { if (i > 0 && (t.ship ?? 1) <= ship.tier) best = i; }); return [best, best];
+};
+const cols = Math.max(...ships.map((s) => { const [a, b] = tierRange(s); return b - a + 1; }));
+document.documentElement.style.setProperty('--cols', +(q.get('cols') ?? cols));
+document.getElementById('h').textContent = `${UPGRADE_BY_ID[track].name}: each boat from stock to her best`;
+const canvas = document.createElement('canvas'); const W = 584, H = 400;
+const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(W, H, false);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdff0ff, 0x4a6a8a, 1.6));
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.2); sun.position.set(-3, 6, 2); scene.add(sun);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1d6f8c, transparent: true, opacity: 0.55 })); scene.add(water);
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
+const elev = +(q.get('elev') ?? 38) * Math.PI / 180;
+const grid = document.getElementById('grid');
+for (const ship of ships) {
+  const [a, b] = tierRange(ship);
+  const stock = {}; for (const id of HULL_TRACKS) stock[id] = hullBounds(id, ship.tier, { done: { q12: true } }).base;
+  for (let t = a; t <= a + cols - 1; t++) {
+    const d2 = document.createElement('div'); d2.className = 'c';
+    if (t > b) { d2.style.visibility = 'hidden'; grid.append(d2); continue; }
+    const up = { ...stock, net: 0, harpoon: 0, [track]: t };
+    const g = buildBoat(ship, up); const obj = g.group ?? g; scene.add(obj);
+    const d = ship.L * 3, yaw = Math.PI / 4 + Math.PI;
+    cam.position.set(Math.sin(yaw) * Math.cos(elev) * d, Math.sin(elev) * d, Math.cos(yaw) * Math.cos(elev) * d); cam.lookAt(0, ship.free * 0.5, 0);
+    const span = ship.L * 0.62; cam.left = -span; cam.right = span; cam.top = span * 0.68; cam.bottom = -span * 0.68; cam.updateProjectionMatrix();
+    r.render(scene, cam); scene.remove(obj);
+    const img = document.createElement('canvas'); img.width = W; img.height = H; img.getContext('2d').drawImage(canvas, 0, 0);
+    d2.append(img); d2.insertAdjacentHTML('beforeend', `<b>${ship.name}</b><i>${UPGRADE_BY_ID[track].tiers[t].name}${t === a ? ' (stock)' : ''}</i>`);
+    grid.append(d2);
+  }
+}
+window.done = true;
+</script>
+</body>
+</html>

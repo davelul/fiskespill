@@ -690,7 +690,7 @@ export class Panels {
     const nextShip = SHIPS.find((sh) => sh.tier === cur.tier + 1) ?? null;
     const nextOffer = nextShip ? shipOffer(nextShip) : null;
     const canBuyShip = !!(nextOffer && nextOffer.afford && !this.g.quests.shipGate(nextShip));
-    const canFit = this._affordable(HULL_TRACKS);
+    const canFit = this._affordable(HULL_TRACKS.filter((id) => id !== 'armor'));
 
     body.append(h('div', { class: 'subtabs' },
       h('div', { class: 'tab click' + (this.yardTab === 'fittings' ? ' on' : ''), onclick: () => { this.yardTab = 'fittings'; audio.play('click'); this.renderHarbor(); } },
@@ -706,7 +706,7 @@ export class Panels {
         h('div', { class: 'right' }, s.hp >= 0.999 ? h('div', { class: 'lv ok' }, 'SHIPSHAPE') : this._btn(`Repair · ${fmtMoney(Math.min(cost, s.money))}`, () => { repair(); audio.play('repair'); this._refresh(); }, 'gold'))));
       body.append(h('div', { class: 'sec' }, `FITTINGS FOR ${cur.name.toUpperCase()}`));
       body.append(h('div', { class: 'note' }, 'Hull fittings are built specifically for this vessel — each new ship arrives fitted with stock gear for its class, and 35% of your hull upgrades come back in trade-in value.'));
-      for (const id of HULL_TRACKS) body.append(this._upgradeRow(id));
+      for (const id of HULL_TRACKS) if (id !== 'armor') body.append(this._upgradeRow(id));
       return;
     }
 

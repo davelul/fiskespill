@@ -301,6 +301,26 @@ const HOLD = [
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 0.9 * k, 1.1 * k, 1.5 * k, 0xcfe8f2); b.box(p.x, p.y + 1.1 * k, p.z, 0.94 * k, 0.08, 1.54 * k, 0xf4fbff); for (const dz of [-0.4, 0.4]) { b.cyl(p.x, p.y + 1.18 * k, p.z + dz * k, 0.22 * k, 0.22 * k, 0.16 * k, 0x5a646c, 8); } b.beam([p.x + 0.5 * k, p.y, p.z - 0.5 * k], [p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], 0.05 * k, 0x7fb4d6, 5); b.beam([p.x + 0.5 * k, p.y + 1.3 * k, p.z - 0.5 * k], [p.x, p.y + 1.3 * k, p.z - 0.4 * k], 0.05 * k, 0x7fb4d6, 5); },
   (c) => { const p = c.lay.holdPos, b = c.b, k = c.k; b.box(p.x, p.y, p.z, 1.0 * k, 0.5 * k, 1.7 * k, 0x2c2440); for (const dz of [-0.5, 0, 0.5]) { b.layer('glow').cyl(p.x, p.y + 0.5 * k, p.z + dz * k, 0.24 * k, 0.24 * k, 0.9 * k, 0x7de8ff, 7).layer('main'); b.cyl(p.x, p.y + 1.4 * k, p.z + dz * k, 0.28 * k, 0.2 * k, 0.14 * k, 0xd0d6da, 7); b.cyl(p.x, p.y + 0.5 * k, p.z + dz * k, 0.29 * k, 0.29 * k, 0.08 * k, 0xd0d6da, 7); } c.parts.lights.push({ x: p.x, y: p.y + 1.0 * k, z: p.z, color: 0x7de8ff, range: 6 }); },
 ];
+// Phase F: on the big boats the hold is the main hatch, so the cold gear grows round it where you can see it:
+// ice crates, then a compressor piped into the coaming, then a blast freezer with frost on the hatch, then cryo tanks.
+function holdBig(c, lvl) {
+  const h = c.lay.hatch, b = c.b; if (!h || lvl < 3) return false;
+  const s = Math.max(h.w, h.l) / 1.8, y = h.y, side = h.x + h.w / 2 + 0.55 * s, z = h.z;
+  const pipe = (x0, z0, x1, z1, col = 0x7fb4d6) => { b.beam([x0, y + 0.45 * s, z0], [x1, y + 0.45 * s, z1], 0.06 * s, col, 5); };
+  if (lvl === 3) { for (const [dz, dy] of [[-0.45, 0], [0.45, 0], [0, 0.5]]) b.box(side, y + dy * s, z + dz * s, 0.7 * s, 0.5 * s, 0.7 * s, 0xf2f6f8, { top: 0.9 }); (c.obstacles ??= []).push({ x0: side - 0.4 * s, x1: side + 0.4 * s, z0: z - 0.85 * s, z1: z + 0.85 * s }); return true; }
+  // a compressor unit beside the hatch, bigger each step
+  const cw = (0.6 + (lvl - 4) * 0.25) * s, ch = (0.8 + (lvl - 4) * 0.35) * s, cl = (1.0 + (lvl - 4) * 0.3) * s;
+  b.box(side + cw * 0.1, y, z, cw, ch, cl, lvl >= 6 ? 0x2c2440 : 0xdfe6ea);
+  b.box(side + cw * 0.1, y + ch, z, cw * 1.05, 0.06 * s, cl * 1.05, lvl >= 6 ? 0x5a4a8a : 0x2f7fb8);
+  b.cyl(side + cw * 0.1, y + ch + 0.03 * s, z - cl * 0.2, 0.22 * s, 0.22 * s, 0.08 * s, 0x5a646c, 10);
+  for (const dz of lvl >= 5 ? [-0.35, 0, 0.35] : [-0.3, 0.3]) pipe(side - cw * 0.4, z + dz * s * 1.4, h.x + h.w / 2, z + dz * s * 1.4, lvl >= 6 ? 0x7de8ff : 0x7fb4d6);
+  if (lvl >= 5) { // frost round the coaming
+    for (const sg of [1, -1]) { b.box(h.x, y + 0.17, h.z + sg * (h.l / 2), h.w * 1.02, 0.05, 0.14, 0xf4fbff); b.box(h.x + sg * (h.w / 2), y + 0.17, h.z, 0.14, 0.05, h.l, 0xf4fbff); }
+  }
+  (c.obstacles ??= []).push({ x0: side - cw * 0.45, x1: side + cw * 0.65, z0: z - cl * 0.55 - (lvl === 3 ? 0.4 * s : 0), z1: z + cl * 0.55 });
+  if (lvl >= 6) { for (const dz of [-0.5, 0.5]) { b.layer('glow').cyl(side + cw * 0.1, y + ch, z + dz * s, 0.18 * s, 0.18 * s, 0.7 * s, 0x7de8ff, 8).layer('main'); b.cyl(side + cw * 0.1, y + ch + 0.7 * s, z + dz * s, 0.22 * s, 0.16 * s, 0.1 * s, 0xd0d6da, 8); } c.parts.lights.push({ x: side, y: y + ch + 0.4 * s, z, color: 0x7de8ff, range: 7 }); }
+  return true;
+}
 function holdObstacle(c, lvl) {
   const p = c.lay.holdPos, k = c.k;
   const hw = [0.25, 0.35, 0.35, 0.4 * k, 0.45 * k, 0.5 * k, 0.55 * k][lvl], hl = [0.25, 0.6, 0.65, 0.6 * k, 0.7 * k, 0.8 * k, 0.9 * k][lvl];
@@ -363,10 +383,10 @@ const SONAR = [
   null,
   (c) => { const p = c.lay.sonarPos, b = c.b; b.push().move(p.x, p.y + 0.16, p.z).rotZ(Math.PI / 2); b.cyl(0, -0.1, 0, 0.14, 0.14, 0.2, 0xd9c79a, 7); b.cyl(0, -0.13, 0, 0.19, 0.19, 0.03, WOOD, 7); b.cyl(0, 0.1, 0, 0.19, 0.19, 0.03, WOOD, 7); b.pop(); b.box(p.x, p.y, p.z, 0.1, 0.08, 0.26, WOOD); b.sphere(p.x + 0.12, p.y - 0.15, p.z, 0.07, 0x7d8891, 4); },
   (c) => { const p = c.lay.sonarPos, b = c.b; b.box(p.x, p.y, p.z, 0.08, 0.22, 0.08, IRON); b.box(p.x, p.y + 0.22, p.z, 0.4, 0.3, 0.12, 0x2a2a2e); b.layer('glow').box(p.x, p.y + 0.26, p.z - 0.065, 0.32, 0.22, 0.01, 0x6affb0).layer('main'); const s = c.lay.stern; b.beam([s.x + 0.4, c.ship.free, s.z + 0.1], [s.x + 0.4, -0.3, s.z - 0.1], 0.03, 0xc9d2d8, 4); },
-  (c) => { SONAR[2](c); const r = roofSpot(c, -0.25, -0.2), b = c.b, k = c.k; b.cyl(r.x, r.y, r.z, 0.3 * k, 0.26 * k, 0.16 * k, 0xcfd6da, 8); b.sphere(r.x, r.y + 0.16 * k, r.z, 0.3 * k, 0xf5f7f8, 7, 0.26 * k, 0.3 * k); },
-  (c) => { SONAR[3](c); const r = roofSpot(c, 0.25, 0.1), b = c.b, k = c.k; b.cyl(r.x, r.y, r.z, 0.09 * k, 0.07 * k, 0.9 * k, 0xe8e4d8, 6); b.box(r.x, r.y + 0.45 * k, r.z, 0.5 * k, 0.05, 0.05, 0xe8e4d8); c.parts.radarAt = { x: r.x, y: r.y + 0.92 * k, z: r.z }; },
+  (c) => { SONAR[2](c); const r = roofSpot(c, -0.25, -0.2), b = c.b, k = c.kk ?? c.k; b.cyl(r.x, r.y, r.z, 0.3 * k, 0.26 * k, 0.16 * k, 0xcfd6da, 8); b.sphere(r.x, r.y + 0.16 * k, r.z, 0.3 * k, 0xf5f7f8, 7, 0.26 * k, 0.3 * k); },
+  (c) => { SONAR[3](c); const r = roofSpot(c, 0.25, 0.1), b = c.b, k = c.kk ?? c.k; b.cyl(r.x, r.y, r.z, 0.09 * k, 0.07 * k, 0.9 * k, 0xe8e4d8, 6); b.box(r.x, r.y + 0.45 * k, r.z, 0.5 * k, 0.05, 0.05, 0xe8e4d8); c.parts.radarAt = { x: r.x, y: r.y + 0.92 * k, z: r.z }; },
   (c) => {
-    SONAR[4](c); const b = c.b, k = c.k, r = roofSpot(c, 0, -0.38);
+    SONAR[4](c); const b = c.b, k = c.kk ?? c.k, r = roofSpot(c, 0, -0.38);
     b.cyl(r.x, r.y, r.z, 0.1 * k, 0.1 * k, 0.5 * k, 0xcfd6da, 6);
     b.push().move(r.x, r.y + 0.75 * k, r.z).rotX(-0.7); b.cyl(0, -0.1 * k, 0, 0.12 * k, 0.6 * k, 0.26 * k, 0xf5f7f8, 9, { noTop: true }); b.beam([0, -0.1 * k, 0], [0, 0.4 * k, 0], 0.025, IRON, 4); b.pop();
     for (const dx of [-0.42, 0.42]) { const q = roofSpot(c, dx, 0.36); b.beam([q.x, q.y, q.z], [q.x, q.y + 1.5 * k, q.z], 0.02, 0x2a2a2e, 3); b.layer('glow').sphere(q.x, q.y + 1.5 * k, q.z, 0.06 * k, 0xff5a5a, 4).layer('main'); }
@@ -386,13 +406,29 @@ export function addUpgradeModels(c) {
   KEEL[up.keel ?? 0]?.(c);
   ENGINE[up.engine ?? 0]?.(c);
   NETGEAR[up.net ?? 0]?.(c);
-  HOLD[up.hold ?? 0]?.(c);
-  holdObstacle(c, up.hold ?? 0);
+  if (!holdBig(c, up.hold ?? 0)) { HOLD[up.hold ?? 0]?.(c); holdObstacle(c, up.hold ?? 0); }
   LIGHTS[up.lights ?? 0]?.(c);
   SONAR[up.sonar ?? 0]?.(c);
   // rod holder tube
   const rp = c.lay.rodPos;
   c.b.cyl(rp.x + 0.25 * rp.side, c.deckY, rp.z - 0.9, 0.06, 0.06, 0.3, 0x5a646c, 5);
+  tackleBox(c, up.lure ?? 0, up.line ?? 0);
+}
+
+// Phase F: the bait and line you have bought sit in a tackle box by the rod holder. It grows with the lures:
+// a tin, a wooden box, a two-tray box, then a lit cabinet, and the lid shows the colour of your best lure
+// and a spool of your line on top.
+function tackleBox(c, lure, line) {
+  const rp = c.lay.rodPos, st = c.lay.stern, b = c.b, y = c.deckY;
+  const x = st ? st.x - rp.side * c.ship.B * 0.28 : rp.x + 0.25 * rp.side, z = st ? st.z + 0.7 * c.k : rp.z - 0.35;
+  const lc = UPGRADE_BY_ID.lure.tiers[lure]?.col ?? 0xd9777a, sc = UPGRADE_BY_ID.line.tiers[line]?.col ?? 0xdff3ff;
+  const sz = [0.26, 0.3, 0.36, 0.42, 0.48, 0.54, 0.6, 0.66, 0.72][Math.min(8, lure)] * c.k;
+  const body = lure < 2 ? 0x8c9aa3 : lure < 4 ? 0x9a6b42 : lure < 6 ? 0x2f6f8f : 0x2a2a32;
+  b.box(x, y, z, sz * 1.4, sz * 0.55, sz, body);
+  b.box(x, y + sz * 0.55, z, sz * 1.44, sz * 0.08, sz * 1.04, shade(body, 0.8));
+  if (lure >= 2) b.box(x + sz * 0.3, y + sz * 0.63, z, sz * 0.5, sz * 0.12, sz * 0.6, lc);        // the best lure on the lid
+  if (lure >= 6) b.layer('glow').box(x - sz * 0.3, y + sz * 0.63, z, sz * 0.3, sz * 0.1, sz * 0.3, lc).layer('main');
+  b.push().move(x - sz * 0.35, y + sz * 0.7, z).rotZ(Math.PI / 2); b.cyl(0, -sz * 0.12, 0, sz * 0.18, sz * 0.18, sz * 0.24, sc, 8); b.pop();   // spool of line
 }
 
 // A fishing rod pointing along +Y from the grip at the origin. Tip is at userData.tip.

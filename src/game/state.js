@@ -401,7 +401,7 @@ export function syncShipUp(s = G.s) {
     const { base, max } = hullBounds(id, tier, s);
     let v = bu[id];
     if (v == null) v = base;
-    v = clamp(Math.max(base, v), base, max);
+    v = id === 'armor' ? builtInArmor(tier, s) : clamp(Math.max(base, v), base, max);   // plating is built in (phase F)
     bu[id] = v;
     s.up[id] = v;
   }
@@ -477,11 +477,19 @@ export function buyShip(id) {
 // Phase E (plan): nets and harpoons come with the boat instead of being sold. Once Otis has his loft back
 // (quest 18) every boat carries the best net her class can take; once he hands out harpoons (quest 24) the
 // same for the harpoon on her bow. A lent harpoon better than the boat's own stays until the boat outgrows it.
+// Built-in plating: the best her class can carry, but never the scaly Leviathan plating, which hid the
+// Explorer's white and the Bane's black under green.
+export const builtInArmor = (tier, s = G.s) => Math.min(7, hullBounds('armor', tier, s).max);
 export function fitBoatGear(s = G.s) {
   const tier = SHIP_BY_ID[s.ship]?.tier ?? 1;
   const best = (id) => UPGRADE_BY_ID[id].tiers.reduce((b, t, i) => (i > 0 && (t.ship ?? 1) <= tier ? i : b), 0);
   if (s.done?.q18) s.up.net = best('net');
   if (s.done?.q24) s.up.harpoon = Math.max(best('harpoon'), s.up.harpoon ?? 0);
+  // Phase F (plan, 11 Dec): hull plating is no longer an upgrade. Each boat is built with the plating her class
+  // can carry, and it shows on her: the ice, shark and monster boats wear it as part of the hull.
+  const armor = builtInArmor(tier, s);
+  s.up.armor = armor;
+  if (s.boatUp?.[s.ship]) s.boatUp[s.ship].armor = armor;
 }
 // Sync per-boat hull fittings (including dinghy oars vs skiff+ built-in engine).
 export function fitEngine(s = G.s) {

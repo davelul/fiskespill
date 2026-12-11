@@ -305,7 +305,7 @@ export class Quests {
     if (r.money) { s.money += r.money; s.stats.earned += r.money; got.push(`<span class="money">${fmtMoney(r.money)}</span>`); }
     if (r.rod) s.rod = true;
     if (r.boat) s.boat = true;
-    if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; fitEngine(s); }
+    if (r.ship) { s.ship = r.ship; s.hp = 1; s.boat = true; fitEngine(s); fitBoatGear(s); }
     if (r.hull != null) s.hull = r.hull;
     if (r.relic && !s.relics.includes(r.relic)) s.relics.push(r.relic);
     if (r.crew) this._joinCrew(r.crew);
