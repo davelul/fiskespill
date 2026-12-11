@@ -10,9 +10,6 @@
 //   opts     { when: day|night|dawn|dusk, weather: clear|rain|storm|fog|snow,
 //              hostile: true, colC: 0x......, big: true }
 // Rows are grouped by zone, then method (rod, net, harpoon), then rarity.
-// Phase D (11 Dec 2026): the near seas keep simple fish. Their legendaries and mythics swam further out (the
-// zone number on those rows is where they live now, not the block they are written in); mythics are only in
-// the four outer seas.
 
 const ROWS = [
   // ───────────────────────── Zone 1 · Sunny Cove ─────────────────────────
@@ -36,8 +33,8 @@ const ROWS = [
   ['Short-Snouted Seahorse', 1, 2, 'r', 'horse', 0.01, 0.03, 0xe6b93a, 0x9a6a1c, 'spots', {}, 'Holds on to seagrass, and to grudges.'],
   ['Thornback Ray', 1, 3, 'r', 'ray', 2, 14, 0x9c8456, 0xe9dcb4, 'spots', {}, 'A prickly kite that glides over the harbour sand.'],
   ['Conger Eel', 1, 3, 'r', 'eel', 5, 40, 0x3d4654, 0xb9c2cc, 'belly', { when: 'night' }, 'Lives in the old wreck. Pays no rent.'],
-  ['Old Harbourmaster', 3, 4, 'r', 'fish', 8, 16, 0x1f6f8f, 0xf0b429, 'tips', { when: 'dawn', colC: 0xd94f30 }, 'An ancient wrasse, older than the lighthouse. Allegedly.'],
-  ['Golden Wishfish', 7, 5, 'r', 'deep', 1, 3, 0xffc928, 0xfff4b8, 'glow', { when: 'dusk', weather: 'clear', colC: 0xff7a1a }, 'Catch it at sunset and make a wish. Results may vary.'],
+  ['Old Harbourmaster', 1, 4, 'r', 'fish', 8, 16, 0x1f6f8f, 0xf0b429, 'tips', { when: 'dawn', colC: 0xd94f30 }, 'An ancient wrasse, older than the lighthouse. Allegedly.'],
+  ['Golden Wishfish', 1, 5, 'r', 'deep', 1, 3, 0xffc928, 0xfff4b8, 'glow', { when: 'dusk', weather: 'clear', colC: 0xff7a1a }, 'Catch it at sunset and make a wish. Results may vary.'],
   ['European Sprat', 1, 0, 'n', 'slim', 0.01, 0.03, 0xa9c4d6, 0xeef5f9, 'belly', {}, 'Small, shiny, and never alone.'],
   ['Brown Shrimp', 1, 0, 'n', 'shrimp', 0.002, 0.008, 0xb59b78, 0x7c6444, 'spots', {}, 'Sand-coloured and proud of its camouflage.'],
   ['Shore Crab', 1, 0, 'n', 'crab', 0.03, 0.12, 0x4f7a3a, 0xc9a23c, 'belly', {}, 'Sidesteps every question you ask it.'],
@@ -64,8 +61,8 @@ const ROWS = [
   ['Smooth-Hound', 2, 2, 'r', 'shark', 3, 12, 0x8e9499, 0xf0f0ea, 'spots', {}, 'A gentle little shark with a taste for crab.'],
   ['Meagre', 2, 3, 'r', 'fish', 10, 50, 0xb7bcc2, 0xe8c65a, 'tips', { when: 'dusk' }, 'Drums loudly underwater. Ironically, quite large.'],
   ['Angelshark', 2, 3, 'r', 'ray', 15, 35, 0xa89674, 0x6b5a3e, 'spots', { when: 'night' }, 'A flat shark hiding in sand. Not especially angelic.'],
-  ['Gullwing Ray', 4, 4, 'r', 'ray', 20, 45, 0xf4f6f8, 0x3a4a5c, 'tips', { when: 'day', weather: 'clear' }, 'Leaps clear of the water to fly with the gulls.'],
-  ['Mirage Flounder', 8, 5, 'r', 'flat', 6, 14, 0xf2d9a0, 0x7ff0e0, 'glow', { weather: 'fog', colC: 0xff9ecb }, 'Shimmers like a sandbar that is not really there.'],
+  ['Gullwing Ray', 2, 4, 'r', 'ray', 20, 45, 0xf4f6f8, 0x3a4a5c, 'tips', { when: 'day', weather: 'clear' }, 'Leaps clear of the water to fly with the gulls.'],
+  ['Mirage Flounder', 2, 5, 'r', 'flat', 6, 14, 0xf2d9a0, 0x7ff0e0, 'glow', { weather: 'fog', colC: 0xff9ecb }, 'Shimmers like a sandbar that is not really there.'],
   ['Lesser Sandeel', 2, 0, 'n', 'eel', 0.01, 0.04, 0xb8c9a0, 0xeaf2e0, 'belly', {}, 'Dives into the sand headfirst when startled. Relatable.'],
   ['Common Prawn', 2, 0, 'n', 'shrimp', 0.003, 0.01, 0xd9c8b8, 0xa8482e, 'stripes', {}, 'See-through with pinstripes. Very formal.'],
   ['Common Cockle', 2, 0, 'n', 'shell', 0.01, 0.04, 0xe8dcc0, 0xb08a58, 'stripes', {}, 'Heart-shaped, and can jump. Honestly.'],
@@ -93,7 +90,7 @@ const ROWS = [
   ['Humphead Wrasse', 3, 3, 'r', 'deep', 30, 180, 0x2f8f9a, 0x7fd9c0, 'tiger', {}, 'Huge, gentle, and wears a bump like a top hat.'],
   ['Giant Moray', 3, 3, 'r', 'eel', 10, 30, 0x8a6a2f, 0x2f2414, 'spots', { when: 'night' }, 'Smiles from its cave. It is not a friendly smile.'],
   ['Opal Empress Angelfish', 3, 4, 'r', 'deep', 2, 6, 0xe9f2ff, 0xff7ad1, 'glow', { when: 'dawn', colC: 0x6af0e0 }, 'Scales like opals. Holds court at sunrise only.'],
-  ['Prism Seadragon', 8, 5, 'r', 'horse', 2, 6, 0xff5fa2, 0x5ff0ff, 'glow', { weather: 'rain', colC: 0xfff05f }, 'Appears where a rainbow touches the reef.'],
+  ['Prism Seadragon', 3, 5, 'r', 'horse', 2, 6, 0xff5fa2, 0x5ff0ff, 'glow', { weather: 'rain', colC: 0xfff05f }, 'Appears where a rainbow touches the reef.'],
   ['Blue-Green Chromis', 3, 0, 'n', 'deep', 0.005, 0.02, 0x4fd9c2, 0xbff5e6, 'belly', {}, 'A glittering cloud of them hovers over every coral.'],
   ['Banded Coral Shrimp', 3, 0, 'n', 'shrimp', 0.003, 0.01, 0xf5f5f5, 0xd91f2f, 'stripes', {}, 'Runs a cleaning station in a barber-pole uniform.'],
   ['Sally Lightfoot Crab', 3, 0, 'n', 'crab', 0.05, 0.2, 0xe8432a, 0x3fa8e0, 'belly', {}, 'Tiptoes over rocks faster than you can blink.'],
@@ -134,7 +131,7 @@ const ROWS = [
   ['Giant Pacific Octopus', 4, 2, 'h', 'octo', 40, 90, 0xc9402f, 0xf0b8a0, 'spots', { big: true }, 'Eight arms, nine brains, three hearts, no patience.'],
   ['Salmon Shark', 4, 3, 'h', 'shark', 150, 450, 0x3f4a55, 0xe9ecee, 'belly', { hostile: true }, 'Warm-blooded, fast, and furious about your hull.'],
   ['Kelpwrack Serpent', 4, 4, 'h', 'serpent', 900, 2000, 0x2f5a2f, 0xa8c94a, 'tiger', { hostile: true, big: true, weather: 'fog' }, 'You thought it was kelp. The kelp thought otherwise.'],
-  ['Old Mossback', 9, 5, 'h', 'levi', 3000, 6000, 0x3a4a2a, 0x7fd96a, 'spots', { hostile: true, big: true, colC: 0xd9c94a }, 'A lingcod so ancient that a forest grows on its back.'],
+  ['Old Mossback', 4, 5, 'h', 'levi', 3000, 6000, 0x3a4a2a, 0x7fd96a, 'spots', { hostile: true, big: true, colC: 0xd9c94a }, 'A lingcod so ancient that a forest grows on its back.'],
 
   // ───────────────────────── Zone 5 · The Open Blue ─────────────────────────
   ['Skipjack Tuna', 5, 0, 'r', 'fish', 2, 10, 0x2a3f8a, 0xd9e4f0, 'bands', {}, 'Small tuna, big schools, bigger hurry.'],
@@ -154,7 +151,7 @@ const ROWS = [
   ['Atlantic Sailfish', 5, 3, 'r', 'bill', 25, 60, 0x1f3a8a, 0x7ab8f0, 'spots', { weather: 'clear' }, 'Raises its sail and the whole ocean takes notice.'],
   ['Ocean Sunfish', 5, 3, 'r', 'deep', 250, 1500, 0x9aa0a8, 0xd9dde0, 'spots', {}, 'Half a fish, sunbathing. Somehow weighs a tonne.'],
   ['Giant Bluefin Tuna', 5, 4, 'r', 'fish', 200, 650, 0x16264f, 0xc9d0d9, 'tips', { when: 'dawn', colC: 0xf2d21f }, 'A silver-blue freight train. Hold on tight.'],
-  ['Sunforged Marlin', 6, 5, 'r', 'bill', 500, 1100, 0xffb81f, 0xfff0a0, 'glow', { when: 'day', weather: 'clear', colC: 0xff5a1f }, 'Its bill glows like metal fresh from the forge.'],
+  ['Sunforged Marlin', 5, 5, 'r', 'bill', 500, 1100, 0xffb81f, 0xfff0a0, 'glow', { when: 'day', weather: 'clear', colC: 0xff5a1f }, 'Its bill glows like metal fresh from the forge.'],
   ['Atlantic Saury', 5, 0, 'n', 'slim', 0.05, 0.2, 0x3a7ab8, 0xe4eef5, 'belly', {}, 'Skitters over the surface when chased.'],
   ['Pelagic Red Crab', 5, 0, 'n', 'crab', 0.01, 0.03, 0xe8301f, 0xf79a7a, 'plain', {}, 'Tiny and scarlet. Turns whole seas red when it swarms.'],
   ['By-The-Wind Sailor', 5, 0, 'n', 'jelly', 0.005, 0.02, 0x2a4ae0, 0xc9e0ff, 'tips', {}, 'A blue raft with a sail and no say in its route.'],
@@ -294,7 +291,7 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^
 
 // What you can catch inside the harbour since the Howl: tiddlers off the quay wall, worth half a sea fish,
 // and the one old fish that never left. Everything else lives out past the pier head.
-export const HARBOUR_FISH = new Set(['rock_goby', 'sand_smelt', 'shanny', 'corkwing_wrasse', 'tompot_blenny']);
+export const HARBOUR_FISH = new Set(['rock_goby', 'sand_smelt', 'shanny', 'corkwing_wrasse', 'tompot_blenny', 'old_harbourmaster']);
 export const harbourFish = (id) => HARBOUR_FISH.has(id);
 
 export const RARITY_NAMES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];

@@ -85,8 +85,8 @@ are rings (0, 1, 2.5, 4.5, 7 km); past `OUTER_R` (10 km) the world splits by com
 north, 6 Storm Reach east, 9 the Maw south, 8 the Trench west (`zoneInfo` in `zones.js`). **North is straight
 up the screen**, world direction (-x, -z); use `bearing`, `atBearing` and `compassName` in `util.js`. Every
 fixed place in `landmarks.js` is set by bearing and distance and sits in the same zone as before. Boats are 50 %
-faster on open water (`pace` in `ship.js`). The M chart covers 20.8 km in 200 m squares. Near seas have no
-legendary or mythic fish; mythics live only in zones 6-9 (`mythicStatus` handles several per zone). Saves are
+faster on open water (`pace` in `ship.js`). The M chart covers 20.8 km in 200 m squares. Every sea keeps at
+least one legendary and one mythic fish (Petter, 11 Dec 2026; `mythicStatus` can handle several per zone). Saves are
 v3 (older ones are not carried over).
 
 ## 3. Deploying
