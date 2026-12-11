@@ -25,9 +25,10 @@ function poolFor(zone) {
   return POOL[zone] ??= FISH.filter((f) => f.zone === zone && POT_SHAPES.has(f.shape) && f.method !== 'harpoon' && f.rarity <= 3 && !f.hostile);
 }
 
-function potFloat() {
+export function potFloat(col = 0xf26a2e, flag = 0xffd24a, k = 1) {
   const b = new Builder();
-  b.sphere(0, 0.1, 0, 0.75, 0xf26a2e, 8, 0.55, 0.75);
+  b.scale(k);
+  b.sphere(0, 0.1, 0, 0.75, col, 8, 0.55, 0.75);
   b.cyl(0, 0.5, 0, 0.12, 0.08, 0.14, 0xf4efe2, 8);
   b.cyl(0, 0.3, 0, 0.07, 0.05, 2.6, 0x3a3226, 5);
   b.at(0.05, 2.15, 0, () => b.prism([[0, 0], [1.0, 0.3], [0, 0.6]], -0.03, 0.06, 0xffd24a));
