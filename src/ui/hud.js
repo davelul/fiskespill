@@ -53,9 +53,6 @@ export class Hud {
     this.g = game;
     const ui = root();
     this.el = h('div', { id: 'hud' });
-    // the Saltwhistle light, seen from far off: a warm glow on the edge of the screen in its direction
-    this.lhEl = h('div', { id: 'lh-glow', class: 'hidden' }, h('i'));
-    this.el.append(this.lhEl);
     ui.append(this.el);
     this.money = h('span', { id: 'money' }, '$0');
     this.streakEl = h('span', { id: 'streak', class: 'hidden' });
@@ -384,28 +381,8 @@ export class Hud {
     }
     this._throttle();
     this._minigames();
-    this._lighthouse();
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = 0.066; this._minimap(); }
-  }
-
-  // The lighthouse is how you find home before you have a compass, and it stays useful after. When it is off the
-  // screen, a glow sits on the edge of the screen where it would be, fading out by about 1.6 km (brighter at night).
-  _lighthouse() {
-    const g = this.g, lh = g.harbor.places?.lighthouse, el = this.lhEl;
-    const d = lh ? Math.hypot(lh.x - g.ship.x, lh.z - g.ship.z) : 0;
-    const show = !!lh && g.mode === 'sea' && !g.sinking && d < 9000 && !g.panels.open;
-    if (!show) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
-    const v = (this._lhV ??= new (g.gfx.target.constructor)()).set(lh.x, 14, lh.z);
-    const z = this.uiScale ?? 1, p = g.gfx.worldToScreen(v, this._lhP ??= { x: 0, y: 0 });
-    p.x /= z; p.y /= z;
-    const W = innerWidth / z, H = innerHeight / z, m = 76;
-    if (p.x > 0 && p.x < W && p.y > 0 && p.y < H) { el.classList.add('hidden'); return; }   // in view: you can see it
-    const cx = W / 2, cy = H / 2, dx = p.x - cx, dy = p.y - cy;
-    const t = Math.min((W / 2 - m) / Math.max(1e-3, Math.abs(dx)), (H / 2 - m) / Math.max(1e-3, Math.abs(dy)));
-    el.classList.remove('hidden');
-    el.style.transform = `translate(${cx + dx * t}px, ${cy + dy * t}px)`;
-    el.style.opacity = (clamp(1 - (d - 250) / 1350, 0.15, 1) * (0.6 + 0.4 * (g.weather.night ?? 0))).toFixed(2);
   }
 
   _throttle() {

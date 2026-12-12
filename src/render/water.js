@@ -183,10 +183,8 @@ uniform vec3 uAmbient;
 uniform vec3 uSkyCol;
 uniform vec3 uViewDir;
 uniform float uNight;
-// The glitter path (default look): the sun or moon as a stylized eye sees it. xz is the eye's ground point (the middle
-// of the view), y its height, w on/off; uPathDir is the light with its height held low enough to lay a path.
+// The eye the lighthouse beam's glints are seen from: xz the middle of the view, y its height.
 uniform vec4 uEye;
-uniform vec3 uPathDir;
 uniform vec4 uBeam;        // Saltwhistle Light's sweep: x, z of the lamp, the beam's bearing, how bright
 uniform vec2 uWind;
 // Patterns that run with the wind (ripples, whitecaps, cloud shadows) are drawn in the wind's own frame:
@@ -1053,34 +1051,6 @@ void main() {
     col += specCol * (specEnergy * ripBoost * vis * mix(0.80, 0.52, uNight) * (0.7 + 0.6 * uTune.x));
   }
 
-  // --- The glitter path: sun by day, moon by night. Seen from a stylized eye above the middle of the view, the light
-  // breaks into a path of bright facets that runs out toward the sun or moon and moves with the waves. Close in it is
-  // single sparks (fixed metre cells, never the pixel grid); far out they merge into a sheen on the wave faces. ---
-  if (sPaint > 0.5 && uEye.w > 0.001) {
-    vec3 Ve = normalize(vec3(uEye.x - wp.x, uEye.y, uEye.z - wp.y));
-    vec3 Hp = normalize(Ve + uPathDir);
-    vec2 az = normalize(uPathDir.xz + vec2(1e-4));
-    float pvis = (1.0 - cloud * 0.6) * (1.0 - clamp(foam * 1.3, 0.0, 1.0)) * mix(0.35, 1.0, shadow) * (1.0 - uIce * 0.3) * uEye.w;
-    if (pvis > 0.01) {
-      vec3 Np = normalize(mix(Nmac, Nhi, 0.35));
-      float lod = smoothstep(0.07, 0.2, uPix);
-      float gl = 0.0;
-      if (lod < 0.999) {
-        vec3 gs = cellSteps(uPix * 4.0, 0.07);
-        gl = facetGlint(wp, gs.x, Np, Hp, az, uPix / gs.x);
-        if (gs.z > 0.001) gl = mix(gl, facetGlint(wp + 0.37 * gs.y, gs.y, Np, Hp, az, uPix / gs.y), gs.z);
-      }
-      // the sheen: where the wave faces as a whole lean the light at the eye, broad and soft, under the sparks
-      float nh = max(dot(Nmac, Hp), 0.0);
-      float sheen = pow(nh, 900.0) * 0.5 + pow(nh, 140.0) * 0.08 + pow(nh, 28.0) * 0.007;
-      // gold toward sunset (not the pink of the sky), white at noon, silver under the moon
-      float lowP = 1.0 - smoothstep(0.16, 0.56, sDir.y);
-      float warm = clamp((uSunCol.r - uSunCol.b) / max(uSunCol.r, 1e-3) * 1.6, 0.0, 1.0);
-      vec3 sunP = dot(uSunCol, vec3(0.333)) * mix(vec3(1.0, 0.98, 0.92), vec3(1.34, 0.98, 0.46), max(warm, lowP));
-      vec3 pathCol = mix(sunP * mix(1.6, 2.4, lowP), vec3(0.72, 0.86, 1.25) * 0.95, uNight);
-      col += pathCol * (gl * (1.0 - lod) * 2.6 + sheen * (1.0 + lod * 1.4)) * pvis;
-    }
-  }
   // --- Saltwhistle Light's beam sweeping the water: a pale lane under each shaft, glittering where it passes ---
   if (sPaint > 0.5 && uBeam.w > 0.001) {
     vec2 bv = wp - uBeam.xy, bd = vec2(sin(uBeam.z), cos(uBeam.z));
@@ -1509,7 +1479,6 @@ export class Sea {
         uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
         uCalm: { value: new THREE.Vector4(0, 0, -1, -1) },
         uEye: { value: new THREE.Vector4(0, 0, 10, 0) },
-        uPathDir: { value: new THREE.Vector3(0, 0.5, 0.86) },
         uBeam: { value: new THREE.Vector4(0, 0, 0, 0) },
         uDeep: { value: new THREE.Color(0x14507a) },
         uMid: { value: new THREE.Color(0x1f7fa8) },
@@ -1880,17 +1849,10 @@ export class Sea {
     u.uCoastC.value.set(cx, cz, W, 1);
   }
 
-  // The glitter path's eye: above the middle of the view (x, z), so high that a flat sea would show the sun or moon's
-  // image about 0.42 of the view's height out toward it. The light's height is held between 3 and 34 degrees for the
-  // path (a noon sun or a high moon still lays one, broader). Called every frame after the weather has set the sun.
-  // How bright the path is (w): a clear sky only, strongest with the sun low, a little less at noon and under the moon.
-  setEye(x, z, viewH, sky) {
-    const u = this.uniforms, sd = u.uSunDir.value, pd = u.uPathDir.value;
-    const elR = Math.asin(clamp(sd.y, -1, 1)), el = clamp(elR, 0.05, 0.6), hl = Math.hypot(sd.x, sd.z) || 1;
-    pd.set(sd.x / hl * Math.cos(el), Math.sin(el), sd.z / hl * Math.cos(el));
-    const clear = Math.pow(clamp(1 - sky.cloud * 1.15, 0, 1), 1.3) * (1 - sky.fog * 0.85) * (1 - clamp(sky.rain, 0, 1) * 0.7);
-    const w = clear * lerp(1, 0.5, smoothstep(0.55, 1.1, elR)) * lerp(1, 0.85, sky.night);
-    u.uEye.value.set(x, Math.max(1.5, viewH * 0.42 * Math.tan(el)), z, u.uStyle.value >= 5.5 ? w : 0);
+  // The eye the lighthouse beam's glints are seen from: above the middle of the view (x, z), at a height that
+  // grows with the view. Called every frame.
+  setEye(x, z, viewH) {
+    this.uniforms.uEye.value.set(x, Math.max(1.5, viewH * 0.42 * Math.tan(0.4)), z, 0);
   }
 
   setIsles(list) {

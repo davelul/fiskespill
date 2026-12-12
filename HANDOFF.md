@@ -74,8 +74,8 @@ game is mainly single-player, and new work is not tested in co-op.
 
 Phase A (navigation, 11 Dec 2026): no minimap at sea and no M chart until Amos's harbour chart (quest 12,
 `hasChart()` in `state.js`); Mayor Brine's pocket compass (quest 7, `hasCompass()`) draws a compass rose with a
-gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. The Saltwhistle Light glows on
-the edge of the screen when it is out of view (`hud._lighthouse`, up to 9 km). Quest places are never drawn on
+gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. There is NO screen-edge glow toward
+the Saltwhistle Light (removed 12 Dec on Petter's order); you find town by the light itself and the compass. Quest places are never drawn on
 the minimap or chart (only rescue calls); the tracker says where they are (`quests._where`, "About 300 m north
 of Saltwhistle") and the gold marker shows in the world. Sonar tiers: any sonar shows schools and monsters, 180 m
 (Sonar Dome) epic/legendary fish and coloured shadows, 260 m mythic sightings.
@@ -368,7 +368,7 @@ Havløft (the sea's visual lift, 11 Dec 2026, Petter approved the plan; preview 
 - **Shelf and colour.** Depth comes from the coast distance: each sea's shelf in `data/zones.js` `SHELF` (rock width, beach width, extra open depth), scaled by bulk. Shallows show a sandy or rocky bed, then a turquoise band (`mix(uLight, uMid)`), then the sea's own deep colour. The harbour basin blends into the sea over ~30 m (`openC`).
 - **Caustics** are the zero lines of two warped noise fields (no Voronoi tiles), at least a pixel wide, fading out when zoomed away.
 - **Surf.** A wash that runs up with each crest and drains back, a lace behind it, and crests breaking on the shoal (wide off a beach, narrow round a rock). Whitecaps leave a short tail on the crest's back (same drifting field).
-- **Glitter path.** `Sea.setEye` puts a stylized eye above the middle of the view so the sun or moon (height held 3-34°) lays a path of facets toward it: `facetGlint` cells in fixed metres (`cellSteps`), each facet rocking smoothly (no re-rolls), merging into a sheen when zoomed out. Gold at sunset, silver under the moon, only under a clear sky (`uEye.w`). The Saltwhistle Light's sweep lights a lane on the water (`uBeam`, set in models/harbor.js).
+- **No glitter path.** A sun/moon glitter path was built and REMOVED on 12 Dec (Petter: it follows you around and reads as neither sun nor moon). Don't bring it back. The Saltwhistle Light's sweep lights a lane on the water (`uBeam`, set in models/harbor.js; `Sea.setEye` only places the eye for its glints).
 - **Surface.** `WARP` 6.5 (shared JS/GLSL) bends crest lines more; the fine grain is weaker and fades when zoomed out.
 - **Fog** in the post pass is drifting world-anchored banks that thicken up the view, not a ring; the middle (the boat) stays clear.
 - Draw time in swiftshader went down ~18 % (the isle loop is gone); a coast redraw costs about a quarter of a frame there.

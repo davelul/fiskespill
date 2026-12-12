@@ -45,7 +45,7 @@ import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, lose
 import { ZONES, zoneBlend, zonePalette, zoneAir } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
-const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null }, _sky = { cloud: 0, fog: 0, rain: 0, night: 0 };
+const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null };
 
 class Game {
   constructor() {
@@ -786,8 +786,7 @@ class Game {
     sea.uniforms.uPix.value = this.gfx.texel;
     sea.uniforms.uViewDir.value.copy(this.gfx.viewDir);
     weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'), zoneAir(info));
-    _sky.cloud = weather.p.cloud; _sky.fog = weather.p.fog; _sky.rain = weather.rainNow; _sky.night = weather.night;
-    sea.setEye(this.gfx.target.x, this.gfx.target.z, this.gfx.viewH, _sky);
+    sea.setEye(this.gfx.target.x, this.gfx.target.z, this.gfx.viewH);
     const u = this.gfx.post.uniforms;
     this.flashHold = Math.max(0, this.flashHold - dtReal * 1.6);
     u.uFlash.value = Math.max(u.uFlash.value, this.flashHold);
