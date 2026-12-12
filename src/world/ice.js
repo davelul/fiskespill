@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { Builder, SURF } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
+import { markCoast } from '../render/water.js';
 import { PLACES } from './landmarks.js';
 import { zoneInfo } from '../data/zones.js';
 import { G, addCargo, saveGame } from '../game/state.js';
@@ -86,7 +87,7 @@ export class PackIce {
       im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; im.userData.noWalkBlock = true;
       own.forEach((sl, k) => { sl.im = im; sl.k = k; const l = 0.96 + rnd() * 0.06; im.setColorAt(k, _c.setRGB(l * (0.96 + rnd() * 0.04), l, Math.min(1, l * 1.02))); });
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      this.g.scene.add(im);
+      this.g.scene.add(markCoast(im));
       return im;
     });
     const f = { ...def, x: p.x, z: p.z, slabs, ims, dirty: true, near: false };
@@ -126,6 +127,7 @@ export class PackIce {
     sl.alive = false;
     const k = this.active.indexOf(sl.c); if (k >= 0) this.active.splice(k, 1);
     this._place(sl, 0, 0, 0); sl.im.instanceMatrix.needsUpdate = true;
+    this.g.sea.coastDirty = true;   // the sea's coast map loses the slab's edge
     const fx = this.g.fx;
     fx.splash(sl.x, 0.3, sl.z, 10, 2.6, 0xeaf6ff, 0.2);
     fx.spark(sl.x, 0.5, sl.z, 0xffffff, 5, 2.2);
@@ -169,7 +171,7 @@ export class PackIce {
     for (const f of this.fields) {
       const dShip = Math.hypot(ship.x - f.x, ship.z - f.z), dCam = Math.hypot(at.x - f.x, at.z - f.z);
       // sailed well away: the trail freezes over again
-      if (dShip > f.R + 320 && dCam > f.R + 320 && f.slabs.some((s) => !s.alive)) { for (const s of f.slabs) s.alive = true; f.dirty = true; }
+      if (dShip > f.R + 320 && dCam > f.R + 320 && f.slabs.some((s) => !s.alive)) { for (const s of f.slabs) s.alive = true; f.dirty = true; g.sea.coastDirty = true; }
       const vis = dCam < f.R + 260;
       for (const im of f.ims) im.visible = vis;
       if (gather && sea && dShip < f.R + 30) for (const s of f.slabs) if (s.alive && Math.abs(s.x - ship.x) < 22 && Math.abs(s.z - ship.z) < 22) this.active.push(s.c);

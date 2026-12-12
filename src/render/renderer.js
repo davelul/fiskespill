@@ -214,13 +214,17 @@ void main() {
     col += uRayCol * band * uRays * (0.35 + 0.65 * vUv.y) * (0.25 + 1.5 * clamp(l, 0.0, 1.0));
   }
 
-  // Fog: thicker toward the screen edges, with slow rolling banks and warm lantern scattering.
+  // Fog: banks of it, anchored to the world and drifting slowly, that close in thicker with distance (up the view is
+  // farther off than down it). The clear water round the boat is ragged and changes as the banks roll by, so it never
+  // reads as a ring; warm lanterns scatter through it.
   if (uFog > 0.01) {
-    vec2 c = (vUv - vec2(0.5, 0.46)) * vec2(uRes.x / uRes.y, 1.25);
-    float r = length(c);
-    vec2 w = vUv * vec2(uRes.x / uRes.y, 1.0) * 2.2 + uScroll * 2.0;
-    float bank = vnoise(w + vec2(uTime * 0.03, 0.0)) * 0.6 + vnoise(w * 2.3 - vec2(uTime * 0.02, uTime * 0.015)) * 0.4;
-    float f = uFog * (0.3 + 0.7 * smoothstep(0.12, 0.62 - uFog * 0.25, r)) + uFog * (bank - 0.45) * 0.7;
+    vec2 c = (vUv - vec2(0.5, 0.5)) * vec2(uRes.x / uRes.y, 1.0);
+    float r = length(vec2(c.x, c.y * (c.y > 0.0 ? 1.35 : 1.05)));
+    vec2 w = vUv * vec2(uRes.x / uRes.y, 1.0) * 1.6 + uScroll * 1.45;
+    float bank = vnoise(w + vec2(uTime * 0.03, 0.0)) * 0.55 + vnoise(w * 2.1 - vec2(uTime * 0.02, uTime * 0.015)) * 0.3 + vnoise(w * 4.7 + vec2(0.0, uTime * 0.04)) * 0.15;
+    float big = vnoise(w * 0.45 - vec2(uTime * 0.012, -uTime * 0.008) + 7.0);
+    float rr = r + (bank - 0.5) * 0.42 * smoothstep(0.04, 0.2, r) + (big - 0.5) * 0.2;   // the boat itself stays clear
+    float f = uFog * (0.14 + 0.86 * smoothstep(0.12, 0.64 - uFog * 0.22, rr)) + uFog * (bank - 0.45) * 0.4;
     f = clamp(f, 0.0, 0.97);
     f = floor(f * 24.0 + bayer4(gl_FragCoord.xy)) / 24.0;
     col = mix(col, uFogCol, f);

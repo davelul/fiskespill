@@ -6,13 +6,20 @@ import { clamp, lerp, noise2, bearing } from '../util.js';
 
 const pal = (deep, mid, light, shallow, foam = 0xf4fbff) => ({
   deep: new THREE.Color(deep), mid: new THREE.Color(mid), light: new THREE.Color(light), shallow: new THREE.Color(shallow), foam: new THREE.Color(foam),
-  tide: new THREE.Color(deep), tideK: 0,
+  tide: new THREE.Color(deep), tideK: 0, shelf: [8, 30, 11],
 });
 // Phase I: each sea's own colour, which comes up in broad drifting patches in its open water (see the sea shader's
 // uTide), and how strongly. Sunny Cove keeps the harbour's look; the further out, the stranger the water.
 const TIDE = {   // a hue, not a shade: the shader matches its brightness to the water's
   1: [0x20b0a8, 0.3], 2: [0x6fae8e, 0.45], 3: [0x20d0e0, 0.5], 4: [0x6a7a3a, 0.5], 5: [0x3a3ad0, 0.45],
   6: [0x7a8a8a, 0.45], 7: [0xa0d0e8, 0.4], 8: [0x1a6a8a, 0.35], 9: [0x8a2a6a, 0.4],
+};
+
+// Each sea's shelf (the sea's coast map, render/water.js): how far out from rock and from a beach the water stays
+// shallow, in metres, and how much deeper its open water runs. Wide pale shelves at home, sheer drops far out.
+const SHELF = {
+  1: [8, 17, 11], 2: [9, 20, 10], 3: [10, 18, 11], 4: [9, 18, 12], 5: [6, 12, 14],
+  6: [7, 12, 13], 7: [5, 14, 12], 8: [5, 8, 16], 9: [5, 8, 16],
 };
 
 // weather weights: clear, cloudy, fog, rain, storm, snow
@@ -45,6 +52,7 @@ const AIR = {
 };
 for (const z of ZONES) if (z) z.air = { ...AIR[z.id], fogCol: new THREE.Color(AIR[z.id].fog) };
 for (const z of ZONES) if (z && TIDE[z.id]) { z.pal.tide.setHex(TIDE[z.id][0]); z.pal.tideK = TIDE[z.id][1]; }
+for (const z of ZONES) if (z && SHELF[z.id]) z.pal.shelf = SHELF[z.id];
 const _air = { tint: [1, 1, 1], sat: 0, haze: 0, fogCol: new THREE.Color(), dim: 1 };
 export function zoneAir(info) {
   const a = info.zone.air, b = info.k > 0 ? info.next.air : info.prev.air, k = info.k > 0 ? info.k : info.kPrev;
@@ -106,13 +114,14 @@ export function zoneBlend(info, key) {
   return a;
 }
 
-const _p = pal(0, 0, 0, 0);
+const _p = pal(0, 0, 0, 0); _p.shelf = [8, 30, 11];
 export function zonePalette(info) {
   const a = info.zone.pal;
   const b = info.k > 0 ? info.next.pal : info.prev.pal;
   const k = info.k > 0 ? info.k : info.kPrev;
   for (const key of ['deep', 'mid', 'light', 'shallow', 'foam', 'tide']) _p[key].copy(a[key]).lerp(b[key], k);
   _p.tideK = lerp(a.tideK, b.tideK, k);
+  for (let i = 0; i < 3; i++) _p.shelf[i] = lerp(a.shelf[i], b.shelf[i], k);
   return _p;
 }
 

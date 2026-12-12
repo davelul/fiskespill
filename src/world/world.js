@@ -9,6 +9,7 @@ import { G, speciesIn, hourMatches, weatherMatches, mythicStatus } from '../game
 import { bus } from '../game/bus.js';
 import { makeRng, hash2, rand, pick, weightedPick, TAU, angDiff, clamp, lerp } from '../util.js';
 import { disposeObject } from '../render/builder.js';
+import { markCoast } from '../render/water.js';
 
 const CHUNK = 120;
 const RANGE = 2; // chunks each side
@@ -190,6 +191,8 @@ export class World {
       for (const i of this.harbor.isles) isl.push({ x: i.x, z: i.z, r: i.r, beach: i.beach ?? 1, d: Math.hypot(i.x - bx, i.z - bz) - i.r });
       const scanProps = (props) => {
         for (const p of props) {
+          // the sea's coast map sees what stands solid in the water (rocks, isles, wrecks, reefs, floes), not kelp or weed
+          if (p.group && !p.group.userData.coast) { p.group.userData.coast = true; if (p.r > 0 || p.box || p.isle != null) { markCoast(p.group, !!p.float); this.sea.coastDirty = true; } }
           if (p.r > 0) col.push(p);
           if (p.box) boxes.push(p.box);
           if (p.drag > 0) dr.push(p);
