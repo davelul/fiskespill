@@ -265,8 +265,8 @@ export class Town {
       const bx = p.x - (faceX ? 0.75 : 0), bz = p.z - (faceX ? 0 : 0.75);
       m.position.set(bx, this.gy(p.x, p.z), bz);
       this.group.add(m);
-      const front = id === 'market' || id === 'tackle' ? shopfront(id, p, m.position.y) : null;
-      if (front) this.group.add(front.group);
+      const front = shopfront(id, p, m.position.y);
+      this.group.add(front.group);
       this.boards[id] = { m, x: bx, z: bz, front };
     }
 
@@ -498,7 +498,7 @@ export class Town {
     this.rev = q?.rev ?? -1;
     for (const [id, board] of Object.entries(this.boards)) {
       board.m.visible = !s.open[id];
-      board.front?.setOpen(!!s.open[id]);
+      board.front.setOpen(!!s.open[id], s.stage);
     }
     this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
     this.harbor.setSushiTier?.(s.sushi?.tier ?? 0);
@@ -531,17 +531,17 @@ export class Town {
     const s = G.s, g = this.g, q = g.quests, out = [];
     for (const [id, n] of Object.entries(this.npcs)) {
       if (!n.here) continue;
-      // Leave a small neutral strip between these two traders and their counters.
-      const r = id === 'nell' || id === 'otis' ? 2 : 2.3;
+      // Leave a small neutral strip between conversations and nearby doors.
+      const r = id === 'meg' || id === 'brine' ? 1.85 : id === 'nell' || id === 'otis' ? 2 : 2.3;
       out.push({ x: n.x, z: n.z, r, person: n, label: `Talk to ${n.d.short}`,
         act: () => { this.talkTo = id; q.talk(id); } });
     }
     for (const id in SHOPS) {
       const p = this.harbor.places[id], open = !!s.open[id];
       const front = this.boards[id].front;
-      const label = open ? (id === 'market' ? 'Sell catch' : id === 'tackle' ? 'Buy gear' : `Enter ${SHOPS[id].name}`)
-        : front ? 'Read notice' : `Look at ${SHOPS[id].name}`;
-      out.push({ x: p.x, z: p.z, r: 2.1, shop: id, front, pri: front ? 0 : 0.5, label,
+      const label = open ? SHOPS[id].action : 'Read notice';
+      const r = id === 'office' || id === 'shipyard' ? 1.85 : 2.1;
+      out.push({ x: p.x, z: p.z, r, shop: id, front, label,
         act: () => { if (open) g.openShop(id); else { audio.play('error', { volume: 0.5 }); g.hud.showHint(SHOPS[id].closed, 6); } } });
     }
     if ((s.stage ?? 0) >= 1 && this.harbor.places.sushi) {

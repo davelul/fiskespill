@@ -760,7 +760,7 @@ class Game {
       this.town.update(dt, input, this.time);
       this.landing.update(dt);
       this.quests.update(dt);
-      this.harbor.update(dt, this.time, { sea, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
+      this.harbor.update(dt, this.time, { sea, hour: s.time, night: weather.night, windDir: weather.windDir, wind: weather.wind, fog: weather.p.fog, ashore: this.ashore && !this.town.site, dist: distHome, at });
       this.life.update(dt, this.time);
       this.landmarks.update(dt, this.time);
       this.isles.update(dt, this.time);

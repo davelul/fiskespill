@@ -220,6 +220,11 @@ function fishMarketNew(b, bg, ctx, H) {
     } else {
       b.with(SURF.METAL, () => b.quad([-w * 0.49, y0, z0], [w * 0.49, y0, z0], [w * 0.49, y1, z1], [-w * 0.49, y1, z1], slate));
     }
+    // Copper glazing bars divide the vault into smaller panes.
+    b.box(0, y0 - 0.03, z0, w * 0.94, 0.09, 0.09, 0x46776d);
+    for (const rx of [-4.7, -1.55, 1.55, 4.7]) {
+      b.beam([rx, y0 + 0.025, z0], [rx, y1 + 0.025, z1], 0.052, 0x396158, 4);
+    }
     // Iron arch ribs along the vault
     for (const rx of [-w * 0.47, -w * 0.23, 0, w * 0.23, w * 0.47]) {
       b.beam([rx, y0 + 0.04, z0], [rx, y1 + 0.04, z1], 0.09, iron, 4);
@@ -229,15 +234,19 @@ function fishMarketNew(b, bg, ctx, H) {
   b.with(SURF.METAL, () => {
     for (const sx of [-1, 1]) b.box(sx * (w * 0.47), archY, 0, 0.22, archR * 0.85, d * 0.72, slate);
   });
-  b.box(0, archY + archR - 0.1, 0, 2.2, 1.0, 2.2, slate);
+  b.box(0, archY + archR - 0.2, 0, 2.2, 0.36, 2.2, slate);
+  for (const sx of [-0.94, 0.94]) for (const sz of [-0.94, 0.94]) {
+    b.box(sx, archY + archR + 0.15, sz, 0.16, 0.8, 0.16, 0x295950);
+  }
+  b.box(0, archY + archR + 0.7, 0, 2.25, 0.21, 2.25, C.brass);
   b.layer('window').box(0, archY + archR + 0.15, 0, 1.8, 0.55, 1.85, 0xfff0c8).layer('main');
   b.with(SURF.METAL, () => b.cyl(0, archY + archR + 0.9, 0, 1.55, 0, 1.1, 0x3b7a72, 4, { phase: PI / 4 }));
   b.box(0, archY + archR + 2.0, 0, 0.06, 0.95, 0.06, C.brass);
-  b.push().move(0, archY + archR + 2.95, 0).rotY(0.45); H.fishShape(b, 1.25, C.brass, 0.07); b.pop();
+  b.push().move(0, archY + archR + 2.95, 0).rotY(0.45); H.fishShape(b, 1.92, C.brass, 0.1, 0xda842e); b.pop();
 
-  // Sleek dark-steel & glass cantilevered waterfront arcade canopy over marble seafood stalls
-  b.with(SURF.METAL, () => b.box(0, 3.35, d / 2 + 1.45, w + 0.4, 0.16, 2.9, slate));
-  b.layer('window').quad([-w / 2 + 0.3, 3.44, d / 2 + 0.3], [w / 2 - 0.3, 3.44, d / 2 + 0.3], [w / 2 - 0.3, 3.44, d / 2 + 2.6], [-w / 2 + 0.3, 3.44, d / 2 + 2.6], 0xcceeff).layer('main');
+  // Keep Nell's red sailcloth when the timber stalls move into the new market.
+  H.awning(b, -6.92, 6.92, 4.1, 4.2, 3.39, 7.17, 0xbc3926, 0xffebc8, 0.82, 0.32);
+  b.box(0, 3.26, 7.02, 13.84, 0.12, 0.14, C.brass);
   for (const x of [-6.3, -2.4, 2.4, 6.3]) {
     b.with(SURF.METAL, () => b.cyl(x, 0.0, d / 2 + 2.65, 0.12, 0.11, 3.35, iron, 6, { noBottom: true }));
     b.beam([x, 3.25, d / 2 + 0.1], [x, 3.38, d / 2 + 2.7], 0.07, iron, 4);
@@ -318,13 +327,12 @@ function harbourOfficeNew(b, bg, ctx, H) {
   bg.layer('glow');
   for (const [fx, fz, ry] of [[0, 2.08, 0], [0, -2.08, PI], [2.08, 0, HP], [-2.08, 0, -HP]]) {
     b.push().move(fx, 10.35, fz).rotY(ry);
-    b.push().rotX(HP); b.cyl(0, 0, 0, 1.12, 1.12, 0.1, C.brass, 12); b.pop();
-    b.box(0, 0.14, 0.14, 0.1, 0.72, 0.04, navy);
-    b.box(0.28, 0, 0.14, 0.56, 0.09, 0.04, navy);
+    b.push().rotX(HP); b.cyl(0, -0.02, 0, 1.33, 1.32, 0.08, C.brass, 24); b.pop();
+    H.clockFace(b, 0, 0, 0, 1.11);
     b.pop();
-    const gp = H.wp(b, fx * 1.03, 10.35, fz * 1.03);
+    const gp = H.wp(b, fx, 10.35, fz);
     bg.push().move(gp.x, gp.y, gp.z).rotY(ry).rotX(HP);
-    bg.cyl(0, 0, 0, 0.96, 0.96, 0.04, 0xfff2c6, 12);
+    bg.cyl(0, 0.124, 0, 1.08, 1.08, 0.009, 0xffedbb, 16);
     bg.pop();
   }
   // Ornate Copper Lantern Cupola & Dome (y = 12.5..16.5)
@@ -373,12 +381,24 @@ function shipyardNew(b, bg, ctx, H) {
   }
   // Industrial arched steel truss monitor roof with glowing clerestory glass band!
   b.push().move(0, Hw, 0);
-  H.gable(b, w + 0.2, 2.6, d + 0.2, 0x2c3b48, 0.35, 5, steel, iron, SURF.METAL, SURF.METAL);
+  H.gable(b, w + 0.2, 2.6, d + 0.2, 0x396c6c, 0.35, 5, steel, iron, SURF.METAL, SURF.METAL);
   b.pop();
+  // Riveted copper roof seams, cream trusses and high, folding wooden doors.
+  for (const s of [-1, 1]) {
+    for (const z of [-4.6, -2.3, 0, 2.3, 4.6]) {
+      b.beam([s * 1.7, Hw + 2.18, z], [s * 6.9, Hw + 0.065, z], 0.105, 0x24484e, 5);
+    }
+    b.beam([0, Hw + 2.66, 5.58], [s * 6.94, Hw - 0.11, 5.58], 0.16, 0xeccf94, 4);
+    b.beam([s * 2.65, Hw + 1.48, 5.53], [s * 4.3, Hw - 0.03, 5.53], 0.118, 0xeccf94, 4);
+    b.box(s * 5.17, 0.33, 5.49, 2.04, 5.04, 0.17, 0x256263);
+    for (const y of [0.41, 2.8, 5.16]) b.box(s * 5.17, y, 5.6, 2.04, 0.14, 0.11, 0xffdfab);
+    for (const i of [0, 1]) b.beam([s * 4.23, 0.51 + i * 2.37, 5.61], [s * 6.13, 2.85 + i * 2.37, 5.61], 0.115, 0xffdfab, 4);
+  }
+  b.box(0, Hw - 0.13, 5.56, 13.57, 0.19, 0.14, 0xeccf94);
   // Clerestory roof lantern running the full ridge
   b.with(SURF.METAL, () => b.box(0, Hw + 2.2, 0, 3.6, 1.35, d - 1.2, 0x23303b));
   b.layer('window').box(0, Hw + 2.45, 0, 3.72, 0.72, d - 1.8, 0xffe4a0).layer('main');
-  b.with(SURF.METAL, () => b.box(0, Hw + 3.55, 0, 4.1, 0.22, d - 0.8, 0x1e2830));
+  b.with(SURF.METAL, () => b.box(0, Hw + 3.55, 0, 4.1, 0.22, d - 0.8, 0x376763));
 
   // Cantilevered Glass Marine-Engineering Control Booth on upper west corner (facing the slipway & quay)
   b.with(SURF.METAL, () => b.box(-w / 2 - 0.65, 3.9, 2.8, 2.2, 2.35, 3.2, 0x263848));
@@ -511,7 +531,7 @@ function tackleShopNew(b, bg, ctx, H) {
       H.win(b, x, 5.45, 0, 1.05, 1.35, { trim: cream });
     }
   });
-  // Sleek dark-emerald steel canopy with brass gooseneck spotlights
+  H.awning(b, -4.45, 4.45, 3.96, 4.2, 3.56, 6.3, 0x19725e, 0xffebc8, 0.81, 0.3);
   b.with(SURF.METAL, () => b.box(0, 3.38, d / 2 + 1.0, w + 0.3, 0.16, 2.0, 0x1e4d3a));
   bg.layer('glow');
   for (const x of [-2.7, 0, 2.7]) {
@@ -532,46 +552,9 @@ function tackleShopNew(b, bg, ctx, H) {
   ctx.extraLights.push({ x: 7.5, y: QY + 3.8, z: 45.5, color: 0x9effc8, range: 12, power: 0.9 });
 }
 
-// 2F) GRAND PLAZA FOUNTAIN + RENOVATED QUAY PROMENADE BORDER (Stage 3–5)
-function fountainAndPromenadeNew(b, bg, ctx, H) {
-  const { C, Q, QY } = H;
-  // Grand 3-Tier Illuminated Marble & Turquoise Fountain at (7, QY, 7) with Compass Rose Plaza medallion!
-  b.push().move(7, QY, 7);
-  b.surf(SURF.MASON, 1.0);
-  b.cyl(0, 0.01, 0, 5.2, 5.2, 0.06, 0x424d58, 16, { noBottom: true });
-  b.cyl(0, 0.04, 0, 4.4, 4.4, 0.06, 0xd8d0be, 16, { noBottom: true });
-  // Brass compass points inlaid in the plaza floor
-  for (let i = 0; i < 8; i++) {
-    const a = i * PI / 4;
-    b.push().rotY(a);
-    b.box(0, 0.08, 3.6, i % 2 ? 0.16 : 0.28, 0.04, 1.5, C.brass);
-    b.pop();
-  }
-  // 3-tier marble fountain basins
-  b.cyl(0, 0.06, 0, 3.1, 3.1, 0.22, 0xeee8da, 12, { noBottom: true });
-  b.cyl(0, 0.28, 0, 2.55, 2.55, 0.68, 0xdad2be, 12, { noBottom: true, topColor: 0xf7f3e8 });
-  b.surf(0);
-  b.cyl(0, 0.86, 0, 2.22, 2.22, 0.12, 0x4fd2e8, 12, { noBottom: true });
-  b.with(SURF.MASON, () => {
-    b.cyl(0, 0.35, 0, 0.72, 0.56, 1.75, 0xeae3d2, 8);
-    b.cyl(0, 2.05, 0, 1.35, 0.72, 0.26, 0xf7f3e8, 10);
-    b.cyl(0, 2.3, 0, 0.42, 0.34, 1.15, 0xeae3d2, 8);
-    b.cyl(0, 3.4, 0, 0.78, 0.42, 0.18, 0xf7f3e8, 8);
-  });
-  b.cyl(0, 2.24, 0, 1.15, 1.15, 0.1, 0x5ce0f4, 10);
-  b.push().move(0, 4.35, 0).rotY(PI / 4).rotZ(0.88); H.fishShape(b, 2.2, C.brass, 0.36, 0xc89a38); b.pop();
-  // Illuminated turquoise fountain jets & underwater ring glow!
-  bg.layer('glow');
-  for (let i = 0; i < 6; i++) {
-    const a = i * PI / 3;
-    const jp = H.wp(b, Math.cos(a) * 1.45, 1.05, Math.sin(a) * 1.45);
-    bg.sphere(jp.x, jp.y, jp.z, 0.11, 0x6af0ff, 5);
-  }
-  const topG = H.wp(b, 0, 3.65, 0);
-  bg.sphere(topG.x, topG.y, topG.z, 0.16, 0x8ef8ff, 6);
-  bg.layer('main');
-  b.pop();
-
+// 2F) RENOVATED QUAY PROMENADE BORDER (Stage 3–5)
+function promenadeNew(b, bg, H) {
+  const { QY } = H;
   // Polished dark-slate & warm-sandstone architectural promenade edging along the entire harbour quay!
   b.surf(SURF.MASON, 1.0);
   // North quay promenade border (x = 13..56, z = 12.1..14.05) — skip slipway x = 46..54
@@ -600,7 +583,7 @@ export function buildRenovatedShops(b, bg, ctx, H) {
   shipyardNew(b, bg, ctx, H);
   tavernNew(b, bg, ctx, H);
   tackleShopNew(b, bg, ctx, H);
-  fountainAndPromenadeNew(b, bg, ctx, H);
+  promenadeNew(b, bg, H);
 }
 
 // ---------------------------------------------------------------------------

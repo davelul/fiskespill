@@ -196,11 +196,11 @@ export const PICKUPS = {
 
 
 export const SHOPS = {
-  market: { name: 'the fish market', closed: 'The scales are covered. Speak to Nell by the west stall about reopening the market.' },
-  shipyard: { name: 'the shipyard', closed: 'Meg is not taking work. There is no timber, and nobody has a boat to mend.' },
-  tackle: { name: 'the Tackle Shop', closed: '“Once Nell has stocked the market, I’ll open up. — O.T.”' },
-  tavern: { name: 'the Rusty Anchor', closed: 'The door is on the latch. Through the window you can see one pot and a very long queue.' },
-  office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
+  market: { action: 'Sell catch', name: 'the fish market', closed: 'The scales are covered. Speak to Nell by the west stall about reopening the market.' },
+  shipyard: { action: 'Shipyard', name: 'the shipyard', closed: 'Meg is not taking work. There is no timber, and nobody has a boat to mend.' },
+  tackle: { action: 'Buy gear', name: 'the Tackle Shop', closed: '“Once Nell has stocked the market, I’ll open up. — O.T.”' },
+  tavern: { action: 'Rusty Anchor', name: 'the Rusty Anchor', closed: 'The door is on the latch. Through the window you can see one pot and a very long queue.' },
+  office: { action: 'Harbour office', name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };
 
 export const CHAPTERS = { 1: 'Empty Nets', 2: 'A Boat Worth the Name', 3: 'Across the Reef', 4: 'Deep Green', 5: 'Blue Water', 6: 'Cold Truths', 7: 'The Maw' };

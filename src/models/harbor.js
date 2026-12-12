@@ -13,6 +13,8 @@ import { shade, mixHex, lerp, clamp, smoothstep, noise2, makeRng, angDiff } from
 import { buildBoat, makeFlag, waveFlag } from './boat.js';
 import { buildCharacter, OUTFITS } from './character.js';
 import { SHIP_BY_ID } from '../data/ships.js';
+import { villageGreen, raiseFrames, gardenStairs, quayWalk, innGarden, harbourLights, lanternFair } from './streets.js';
+import { townSquare } from './square.js';
 import { buildNorthRoadsStage2, buildNorthRoadsStage3, buildRenovatedShops, buildRenovatedHarbour, buildNorthStage3, buildGrandHotel, buildNorthStage5 } from './renovation.js';
 
 const PI = Math.PI, HP = Math.PI / 2;
@@ -832,12 +834,43 @@ function fishMarket(b, ctx) {
   b.pop();
 }
 
+// A single set of hands moves up to the new tower when the office is rebuilt.
+function harbourClock(parent) {
+  const b = new Builder();
+  b.box(0, -0.16, 0, 0.145, 1, 0.04, 0x172937);
+  const hands = new THREE.InstancedMesh(b.geometry('main'), MAT.main, 8);
+  hands.frustumCulled = false;
+  parent.add(hands);
+  const frame = new THREE.Matrix4(), hand = new THREE.Matrix4(), length = new THREE.Vector3();
+  let lastMinute = -1, wasGrand;
+  return (hour, grand) => {
+    const minute = Math.floor(hour * 60);
+    if (minute === lastMinute && grand === wasGrand) return;
+    lastMinute = minute;
+    wasGrand = grand;
+    hands.count = grand ? 8 : 6;
+    const r = grand ? 1.11 : 0.82, d = grand ? 2.28 : 2.49;
+    for (let i = 0; i < hands.count; i++) {
+      const a = (Math.floor(i / 2) - 1) * HP;
+      frame.makeRotationY(a).setPosition(33.5 + d * Math.sin(a), QY + (grand ? 10.35 : 6.85), 3.5 + d * Math.cos(a));
+      const angle = -2 * PI * (minute % (i % 2 ? 60 : 720)) / (i % 2 ? 60 : 720);
+      hand.makeRotationZ(angle).scale(length.set(r * (i % 2 ? 0.75 : 1), r * (i % 2 ? 0.94 : 0.65), 1));
+      hands.setMatrixAt(i, frame.multiply(hand));
+    }
+    hands.instanceMatrix.needsUpdate = true;
+  };
+}
+
 function clockFace(b, x, y, z, r = 0.8) {
   b.push().move(x, y, z).rotX(HP);
   b.cyl(0, 0, 0, r + 0.12, r + 0.12, 0.08, 0x34506b, 10); b.cyl(0, 0.08, 0, r, r, 0.04, 0xfbf7ea, 10);
   b.pop();
-  for (let i = 0; i < 4; i++) { const a = i * HP; b.box(x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.82 - 0.06, z + 0.14, 0.1, 0.12, 0.02, 0x34506b); }
-  b.box(x, y - 0.03, z + 0.15, 0.09, r * 0.72, 0.03, C.iron); b.box(x + r * 0.26, y - 0.04, z + 0.15, r * 0.52, 0.09, 0.03, C.iron);
+  for (let i = 0; i < 12; i++) {
+    b.push().move(x, y, z).rotZ(i * PI / 6);
+    b.box(0, r * 0.8, 0.15, i % 3 ? 0.05 : 0.1, r * 0.14, 0.026, 0x264456);
+    b.pop();
+  }
+  b.sphere(x, y, z + 0.22, r * 0.095, C.brass, 6);
 }
 
 function harbourOffice(b, ctx) {
@@ -1176,22 +1209,8 @@ function windmill(b, ctx) {
   b.pop();
 }
 
-function fountain(b, ctx, x, z) {
-  b.push().move(x, QY, z);
-  b.surf(SURF.MASON);
-  b.cyl(0, 0, 0, 2.7, 2.7, 0.16, C.cap, 10, { noBottom: true }); b.cyl(0, 0.16, 0, 2.15, 2.15, 0.6, C.stoneC, 10, { noBottom: true, topColor: C.cap });
-  b.surf(0);
-  b.cyl(0, 0.68, 0, 1.85, 1.85, 0.1, 0x5fc4d8, 10, { noBottom: true });
-  b.with(SURF.MASON, () => { b.cyl(0, 0.3, 0, 0.6, 0.45, 1.5, C.stoneA, 6); b.cyl(0, 1.8, 0, 0.9, 0.5, 0.2, C.cap, 8); });
-  b.cyl(0, 1.9, 0, 0.72, 0.72, 0.1, 0x5fc4d8, 8);
-  b.push().move(0, 2.85, 0).rotY(PI / 4).rotZ(0.95); b.with(SURF.SCALE, () => fishShape(b, 1.9, 0x4fa89a, 0.34, 0x3f8f86), 2.5); b.pop();
-  b.cyl(0, 2.0, 0, 0.14, 0.1, 0.5, 0x4fa89a, 5);
-  for (let i = 0; i < 4; i++) { const a = i * HP + 0.4; b.box(Math.cos(a) * 0.95, 0.78, Math.sin(a) * 0.95, 0.1, 1.1, 0.1, 0xd8f2f8, { top: 0.4 }); }
-  b.pop();
-}
-
 // The fisher on the plaza (town stage 5): bronze gone green, on a granite plinth, a great fish held over her head.
-const STATUE = { x: 1.7, z: 4.6 };
+const STATUE = { x: 7.97, z: 1.1 };
 function statue(b, x, z) {
   const br = 0x5f8f7a, br2 = 0x4a7564, gr = 0x8a8a84;
   b.push().move(x, QY, z).rotY(PI * 0.25);
@@ -1199,12 +1218,14 @@ function statue(b, x, z) {
   b.box(0, 0.75, 0.61, 0.8, 0.28, 0.02, 0xc9a24a);                                   // a brass plate
   const y = 1.74;
   b.box(-0.17, y, 0, 0.22, 0.9, 0.26, br2); b.box(0.17, y, 0, 0.22, 0.9, 0.26, br2);   // legs, boots
-  b.box(0, y + 0.9, 0, 0.62, 0.86, 0.36, br);                                         // coat
-  b.box(0, y + 1.76, 0, 0.36, 0.36, 0.36, br);                                        // head
-  b.box(0, y + 2.1, 0, 0.58, 0.08, 0.58, br2); b.box(0, y + 2.18, -0.04, 0.38, 0.16, 0.38, br2); // sou'wester
+  b.cyl(0, y + 0.76, 0, 0.45, 0.34, 0.87, br, 8);
+  b.cyl(0, y + 1.08, 0, 0.44, 0.43, 0.12, br2, 8);
+  b.cyl(0, y + 1.63, 0, 0.34, 0.23, 0.17, br2, 8);
+  b.sphere(0, y + 1.94, 0, 0.24, br, 7, 0.29, 0.23);
+  b.cyl(0, y + 2.1, 0, 0.38, 0.23, 0.14, br2, 8); b.cyl(0, y + 2.22, -0.04, 0.24, 0.19, 0.13, br, 8);
   for (const s of [-1, 1]) b.beam([s * 0.34, y + 1.62, 0], [s * 0.5, y + 2.6, 0.05], 0.09, br, 5);   // arms up
   b.push().move(0, y + 2.78, 0.05).rotZ(0.12);
-  b.with(SURF.SCALE, () => fishShape(b, 1.9, br, 0.42, br2), 2.5);
+  b.with(SURF.SCALE, () => fishShape(b, 1.9, C.brass, 0.42, 0xcd8432), 2.5);
   b.pop();
   b.pop();
 }
@@ -1743,13 +1764,15 @@ function powerGrid(b, bushPts) {
   link(bushPts, pT_E, 0.35);
   link(pT_E, pT_M, 0.55);
   link(pT_M, pT_C, 0.55);
-  link(pT_C, pT_W, 0.55);
+  const corner = utilityPole(b, -5, T2, -5, PI * 0.25, 5.8);
+  link(pT_C, corner, 0.46);
+  link(corner, pT_W, 0.46);
   link(pT_W, pT_S, 0.55);
   // lower quay feeders
   link(pT_E, pRow, 0.5);
   link(pT_M, pMkt, 0.35);
   link(pMkt, pIce, 0.48);
-  link(pIce, pTav, 0.55);
+  link(pT_W, pTav, 0.4);
   link(pTav, pTak, 0.65);
 }
 
@@ -2410,7 +2433,7 @@ export function buildHarbor() {
   roundTree(b, -1.2, QY, -1.2, 1.15, 2);
   b.with(SURF.MASON, () => b.cyl(-1.2, QY, -1.2, 1.5, 1.5, 0.34, C.cap, 8, { noBottom: true, topColor: 0x6e5a40 }));
   bench(b, 12.6, QY, 5.6, -HP); bench(b, 5.6, QY, 12.6, PI); bench(b, 9.8, QY, 12.8, PI, 0xc4573a); bench(b, 34.2, QY, 12.15, PI, 0x34506b);
-  planter(b, 12.9, QY, 12.9, 2); planter(b, -3.1, QY, 8.5, 0); planter(b, 8.5, QY, -3.1, 5); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
+  planter(b, 12.9, QY, 12.9, 2); planter(b, 15, QY, 4.6, 1); planter(b, 4.6, QY, 15.2, 3);
   roundTree(b, 3.6, T2, -10.2, 0.82, 2);
   // street lamps
   // the ten along the edge of the basin are the quay lamps of "Lamps Before Dark"
@@ -2456,6 +2479,7 @@ export function buildHarbor() {
   // perched gulls
   ctx.gullSpots.forEach((p, i) => { if (i % 3 !== 2) gull(b, p.x, p.y, p.z, i * 1.7); });
   scatter(b, g, rng);
+  villageGreen(b, { roundTree, terrainH });
 
   const ground = g.build({ castShadow: false });
   const town = b.build();
@@ -2472,7 +2496,10 @@ export function buildHarbor() {
   };
 
   // Shared primitive bundle passed cleanly into src/models/renovation.js
-  const H = { C, Q, QY, T2, PIER, J1, J2, J3, terrainH, stoneWall, win, door, gable, dormer, chimney, awning, lampPost, bollard, piling, crate, barrel, planter, bench, fishCrate, fishShape, anchorIcon, neonSign, festoonLights, townhouse, roundTree, wp, side, shade, mixHex, clamp, lerp };
+  const H = { C, Q, QY, T2, clockFace, PIER, J1, J2, J3, terrainH, stoneWall, win, door, gable, dormer, chimney, awning, lampPost, bollard, piling, crate, barrel, planter, bench, fishCrate, fishShape, anchorIcon, neonSign, festoonLights, townhouse, roundTree, wp, side, shade, mixHex, clamp, lerp };
+
+  const square = townSquare(town, group, H);
+  const clock = harbourClock(group);
 
   // --- Stage 0–2 Rustic Waterfront Core (COMPLETELY REPLACED at Stage 3+ by brand-new flagship buildings & modern marina!) ---
   const bOld = new Builder(), bOldG = new Builder();
@@ -2485,7 +2512,6 @@ export function buildHarbor() {
   shipyardShed(bOld, ctxOld);
   tackleShop(bOld, ctxOld);
   tavern(bOld, ctxOld);
-  fountain(bOld, ctxOld, 7, 7);
   const oldCore = bOld.build(); oldCore.visible = true; town.add(oldCore);
   if (typeof document !== 'undefined') for (const sg of ctxOld.signs) oldCore.add(signMesh(sg));
   emitLampGlows(bOldG, ctxOld.lamps);
@@ -2512,7 +2538,12 @@ export function buildHarbor() {
   const stage0Plots3 = bP3.build(); stage0Plots3.visible = false; town.add(stage0Plots3);
 
   // --- Stage 1: Plaza & quay market stalls open up when the town wakes ---
+  const frames = new Builder();
+  for (const i of [2, 3]) raiseFrames(frames, H, xs[i], ws[i]);
+  const stage1Frames = frames.build();
+  town.add(stage1Frames);
   const b1 = new Builder();
+  quayWalk(b1, H);
   stall(b1, 11.2, 0.2, 0, C.red, C.white, 0);
   stall(b1, 0.2, 11.2, HP, 0x2f7fb8, C.white, 1);
   stall(b1, 9.1, 30.5, HP, 0xf2c230, C.white, 2);
@@ -2527,12 +2558,14 @@ export function buildHarbor() {
   for (const i of [2, 3]) buildTerracePair(b2b, ctx2, i);
   townhouse(b2b, ctx2, { x: -23.5, y: terrainH(-23.5, 16.5) + 0.55, z: 16.5, rot: HP, w: 5.4, d: 4.5, floors: 1, fh: 2.6, wall: 0x7fae6e, roof: 0x8c3a30, door: 0xf2c230, shut: 0xf4efe2, boxes: true, seed: 8, gable: 'side', rh: 2.2, dormers: false });
   buildNorthRoadsStage2(b2b, ctx2, H);
+  gardenStairs(b2b, H, STAIRS);
   const stage2j = b2b.build(); stage2j.visible = false; town.add(stage2j);
   emitLampGlows(b2g, ctx2.lamps);
   const stage2Glow = b2g.build({ castShadow: false }); stage2Glow.visible = false; group.add(stage2Glow);
 
   // Stage 2 ONLY rustic shop accents & rustic J3 (replaced at Stage 3+ by brand-new flagship shops & marina T-head jetties!)
   const b2Old = new Builder(), ctx2Old = { ...ctx, signs: [], lamps: [], smoke: [], doorLamps: [], gullSpots: [] };
+  raiseFrames(b2Old, H, xs[4], ws[4]);
   shopUpgradesStage2(b2Old, ctx2Old);
   b2Old.push().move(J3.x0, 0, J3.z).rotY(HP); jetty(b2Old, ctx2Old, J3.x1 - J3.x0, 2); b2Old.pop();
   const stage2OldOnly = b2Old.build(); stage2OldOnly.visible = false; town.add(stage2OldOnly);
@@ -2564,6 +2597,7 @@ export function buildHarbor() {
   buildRenovatedHarbour(b3, b3g, ctx3, H);
   buildNorthRoadsStage3(b3, ctx3, H);
   buildNorthStage3(b3, b3g, ctx3, H);
+  innGarden(b3, H);
   const stage3 = b3.build(); stage3.visible = false; town.add(stage3);
   if (typeof document !== 'undefined') for (const sg of ctx3.signs) stage3.add(signMesh(sg));
   addNeons(stage3, ctx3.neonSigns);
@@ -2593,6 +2627,7 @@ export function buildHarbor() {
   floodMast(b4, b4g, ctx4, 70.1, QY, 11.8, -0.9, 9.2);
   floodMast(b4, b4g, ctx4, 32.5, QY, 57.2, 0.7, 9.0);
   floodMast(b4, b4g, ctx4, 67.4, QY, 32.0, -HP, 9.2);
+  harbourLights(b4, b4g, H);
   const stage4 = b4.build(); stage4.visible = false; town.add(stage4);
   if (typeof document !== 'undefined') for (const sg of ctx4.signs) stage4.add(signMesh(sg));
   addNeons(stage4, ctx4.neonSigns);
@@ -2620,17 +2655,12 @@ export function buildHarbor() {
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], c = pts[i + 1];
         if (Math.hypot(a.x - c.x, a.z - c.z) < 14) {
-          bunting(b5, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.5);
           festoonLights(b5, b5g, [a.x, a.y - 0.22, a.z], [c.x, c.y - 0.22, c.z], 0.42, 0.95);
         }
       }
     };
     along(ctx.lamps.filter((p) => Math.abs(p.z - Q) < 3.5 && p.x > Q - 2 && p.x < 46).sort((a, c) => a.x - c.x));
     along(ctx.lamps.filter((p) => Math.abs(p.x - Q) < 3.5 && p.z > Q - 2 && p.z < 60).sort((a, c) => a.z - c.z));
-    for (const p of ctx.lamps) if (Math.hypot(p.x - 7, p.z - 7) < 12) {
-      bunting(b5, [7, QY + 4.3, 7], [p.x, p.y - 0.36, p.z], 0.7);
-      festoonLights(b5, b5g, [7, QY + 4.45, 7], [p.x, p.y - 0.22, p.z], 0.58, 0.9);
-    }
     const mLamps = ctx4.lamps.slice().sort((a, c) => a.z - c.z);
     for (let i = 0; i + 1 < mLamps.length; i++) festoonLights(b5, b5g, [mLamps[i].x, mLamps[i].y - 0.22, mLamps[i].z], [mLamps[i + 1].x, mLamps[i + 1].y - 0.22, mLamps[i + 1].z], 0.5, 1.0);
     // Festival lanterns along the redesigned pier arches
@@ -2642,6 +2672,7 @@ export function buildHarbor() {
     statue(b5, STATUE.x, STATUE.z);
     buildNorthStage5(b5, b5g, ctx5, H);
   }
+  lanternFair(b5, b5g, H);
   const stage5 = b5.build(); stage5.visible = false; town.add(stage5);
   if (typeof document !== 'undefined') for (const sg of ctx5.signs) stage5.add(signMesh(sg));
   addNeons(stage5, ctx5.neonSigns);
@@ -2928,7 +2959,7 @@ export function buildHarbor() {
   person(mk(O.angler, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }), { x: 64.5, y: QY, z: 34.5, face: -HP, pose: 'fish', st: 4 });
   person(mk(O.merchant, { coat: 0x5c3a5e, hat: 'captain', hatCol: 0x22323f }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[-6.5, 44, 2.5], [-6.5, 32, 1], [-6.5, 18, 2], [-6.5, 32, 0]] });
   person(mk(O.deckhand, { coat: 0xb5443a, hat: 'bandana', hatCol: 0xf4efe2 }), { x: 65.2, y: QY, z: 20.5, face: -HP, pose: 'haul', st: 4 });
-  person(mk(O.cook, { coat: 0xe08a6a, hat: 'none', hair: 0x6a4428 }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[5.6, 5.2, 2], [11.2, 6.4, 1.5], [11.6, 13.8, 2], [6.4, 11.4, 1.5]] });
+  person(mk(O.cook, { coat: 0xe08a6a, hat: 'none', hair: 0x6a4428 }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[4.45, 3.65, 2], [8, 2.95, 0], [10.9, 4.9, 1], [11.2, 8.4, 0], [8.7, 11.1, 1], [4.8, 10.9, 0], [2.9, 8, 1], [3, 5.8, 0]] });
   // Stage 5: capital of the coast — festival crowd cheering across the plaza, quays, pier, breakwater & north ridge
   person(mk(O.cook, { coat: 0xd94a6a, hat: 'none', hair: 0x8a5a30 }), { x: 10.4, z: 3.6, face: -0.6, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.deckhand, { coat: 0x3a8f5a }), { x: 3.4, z: 10.2, face: PI * 0.8, pose: 'cheer', st: 5 });
@@ -2985,6 +3016,8 @@ export function buildHarbor() {
     if (!group.visible) return;
     if (!ashore && dist > 220) return;
 
+    square.update(t);
+    clock(env.hour ?? 12, ROW.on);
     const dusk = night > 0.2;
     for (let i = 0; i < flames.length; i++) flames[i].visible = flameOn[i] && dusk;
     oldCoreGlow.visible = !ROW.on && dusk;
@@ -3151,7 +3184,6 @@ export function buildHarbor() {
   const b2 = new Builder();
   for (let i = 0; i + 1 < pierLamps.length; i++) { const a = pierLamps[i], c = pierLamps[i + 1]; bunting(b2, [a.x, a.y - 0.36, a.z], [c.x, c.y - 0.36, c.z], 0.45); }
   bunting(b2, [13.2, QY + 3.16, 13.2], [20, QY + 3.16, 12.9]); bunting(b2, [13.2, QY + 3.16, 13.2], [12.9, QY + 3.16, 20]);
-  bunting(b2, [13.2, QY + 3.16, 13.2], [13, QY + 3.16, -2.8], 0.52); bunting(b2, [13.2, QY + 3.16, 13.2], [-2.8, QY + 3.16, 13], 0.52);
   bunting(b2, [12.9, QY + 3.16, 20], [6.4, QY + 5.6, 20], 0.5); bunting(b2, [12.9, QY + 3.16, 28], [6.4, QY + 5.6, 26.5], 0.5);
   bunting(b2, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b2, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
   bunting(b2, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);
@@ -3197,10 +3229,12 @@ export function buildHarbor() {
   // Which street lamps burn (lit(i, lamp) -> bool; all of them by default) and how lively the town is.
   function setStage(n = 9, lit = null) {
     curStage = n;
+    square.setStage(Math.min(n, 5));
     lights.length = 0;
     if (stage1On !== n >= 1) { stage1On = stage1.visible = n >= 1; townRev++; }
     stage2.visible = n >= 2;
     stage0Plots2.visible = n < 2;
+    stage1Frames.visible = n === 1;
     stage0Plots3.visible = n < 3;
     const showOld = n < 3;
     if (oldCore.visible !== showOld) { oldCore.visible = showOld; townRev++; }

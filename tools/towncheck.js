@@ -15,7 +15,7 @@ async function check() {
   g._dock(true);
   g._ashore();
   const report = [];
-  for (const [shop, person] of [['market', 'nell'], ['tackle', 'otis']]) {
+  for (const [shop, person] of [['market', 'nell'], ['tackle', 'otis'], ['office', 'brine'], ['shipyard', 'meg'], ['tavern', 'molly']]) {
     const p = g.harbor.places[shop], n = t.npcs[person];
     s.open[shop] = false;
     t.refresh();
@@ -38,7 +38,30 @@ async function check() {
     expect(sampled > 100, 'Too little walking space at ' + shop);
     report.push(shop + ' · ' + sampled + ' positions without overlap');
   }
-  s.open.office = true;
+  // Visit the rebuilt town and then a fresh village without reloading. Both
+  // the attached signs and the walk grid must move back with the buildings.
+  const heights = Object.fromEntries(Object.entries(t.boards).map(([id, board]) => [id, board.front.anchor.y]));
+  for (const stage of [3, 4, 5, 0, 1, 2]) {
+    s.stage = stage;
+    g.quests.rev++;
+    T.tick(3);
+    for (const [id, board] of Object.entries(t.boards)) {
+      const p = g.harbor.places[id];
+      T.tp(p.x + 0.45, p.z + 0.45);
+      expect(t.near?.shop === id && t.near.label === STORY.SHOPS[id].action, 'Counter ' + id + ' at stage ' + stage);
+      expect((board.front.anchor.y > heights[id]) === (stage >= 3), 'Sign height ' + id + ' at stage ' + stage);
+      if (stage === 3) {
+        T.press('KeyE');
+        expect(g.panels.harbor && g.panels.tab === id, 'Opened wrong shop at ' + id);
+        g.panels.closeHarbor();
+      }
+    }
+    for (const z of [-3.6, -1, 1, 2.66]) {
+      expect(t.canStand(4, z, t.gy(4, z)) && t.canStand(z, 4, t.gy(z, 4)), 'Blocked staircase at stage ' + stage);
+    }
+    expect(!t.canStand(7, 7, t.gy(7, 7)), 'Walkable fountain at stage ' + stage);
+  }
+  report.push('All five shop signs, counters and both stairways at stages 0–5');
   T.give(12, 4);
   s.hold.forEach(h => { h.ld = 'm'; });
   delete s.hold.at(-1).ld;
@@ -111,6 +134,6 @@ async function check() {
     await p.goto(process.argv[2] || 'http://127.0.0.1:3000/');
     await p.waitForFunction(() => window.game?.panels.titleEl);
     await require('./testkit.js')(p);
-    console.log(await p.evaluate(check), 'Sales and tackle checks passed.');
+    console.log(await p.evaluate(check), 'Town and counter checks passed.');
   } finally { await b.close(); }
 })();

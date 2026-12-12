@@ -836,7 +836,7 @@ export class Life {
     H.crabs = Array.from({ length: 4 }, (_, i) => ({ m: add(crabMesh()), x: 47.6 + i * 1.5, z: 11.5 + (i % 2) * 1.6, tx: 0, tz: 0, t: rand(1, 4), go: false, h: rand(TAU) }));
     for (const cb of H.crabs) { cb.tx = cb.x; cb.tz = cb.z; }
     // pigeons around the fountain
-    H.pigeons = Array.from({ length: 6 }, (_, i) => { const a = i * 1.05 + rand(0.4), r = rand(2.6, 4.4); return { m: add(pigeonMesh(i)), x: 7 + Math.cos(a) * r, z: 7 + Math.sin(a) * r, tx: 0, tz: 0, t: rand(1, 5), go: false, h: rand(TAU), ph: rand(10) }; });
+    H.pigeons = Array.from({ length: 6 }, (_, i) => { const a = i * 1.05 + rand(0.4), r = rand(3.45, 4.4); return { m: add(pigeonMesh(i)), x: 7 + Math.cos(a) * r, z: 7 + Math.sin(a) * r, tx: 0, tz: 0, t: rand(1, 5), go: false, h: rand(TAU), ph: rand(10) }; });
     for (const pg of H.pigeons) { pg.tx = pg.x; pg.tz = pg.z; }
     // a child flying a kite on the green behind the church
     { const ch = buildCharacter({ ...OUTFITS.deckhand, coat: 0xe8782e }, 0.72);
@@ -916,7 +916,7 @@ export class Life {
       pg.m.visible = dayK;
       if (!dayK) continue;
       pg.t -= dt;
-      if (pg.t <= 0) { pg.t = rand(2, 7); pg.go = true; const a = rand(TAU), r = rand(2.5, 4.6); pg.tx = 7 + Math.cos(a) * r; pg.tz = 7 + Math.sin(a) * r; pg.h = Math.atan2(pg.tx - pg.x, pg.tz - pg.z); }
+      if (pg.t <= 0) { pg.t = rand(2, 7); pg.go = true; const a = Math.atan2(pg.z - 7, pg.x - 7) + rand(-0.74, 0.74), r = rand(3.45, 4.6); pg.tx = 7 + Math.cos(a) * r; pg.tz = 7 + Math.sin(a) * r; pg.h = Math.atan2(pg.tx - pg.x, pg.tz - pg.z); }
       let hop = 0;
       if (pg.go) { const dx = pg.tx - pg.x, dz = pg.tz - pg.z, d = Math.hypot(dx, dz), st = 1.1 * dt; if (d <= st) { pg.x = pg.tx; pg.z = pg.tz; pg.go = false; } else { pg.x += dx / d * st; pg.z += dz / d * st; hop = Math.abs(Math.sin(t * 16 + pg.ph)) * 0.05; } }
       pg.m.position.set(pg.x, gY(pg.x, pg.z) + hop, pg.z);
