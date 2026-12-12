@@ -21,16 +21,17 @@
 <main>
   <h1>Saltwhistle · Workwear</h1>
   <div class="controls" id="options">
+    <select id="cast" aria-label="Group">
+      <option>Quay regulars</option><option>Harbour and lighthouse</option>
+      <option>Up the steps</option><option>Working waterfront</option><option>Festival crowd</option>
+    </select>
     <button data-look="classic">Original</button>
     <button data-look="angular">A · Angular</button>
     <button data-look="faceted" aria-pressed="true">B · Faceted</button>
-    <select id="subject" aria-label="Character">
-      <option value="-1">All four</option><option value="0">Skipper</option>
-      <option value="1">Nell</option><option value="2">Otis</option><option value="3">Meg</option>
-    </select>
+    <select id="subject" aria-label="Character"></select>
     <select id="action" aria-label="Motion">
       <option value="idle">At work</option><option value="greet">Wave</option>
-      <option value="walk">Walk</option><option value="cast">Cast</option>
+      <option value="walk">Walk</option><option value="cheer">Cheer</option><option value="sit">Sit</option><option value="cast">Cast</option>
     </select>
     <button id="reset">Reset view</button>
   </div>
@@ -39,6 +40,7 @@
 </main>
 <script type="module">
 import * as THREE from 'three';
+import { disposeObject } from '../src/render/builder.js';
 import { NPCS } from '../src/data/story.js';
 import { buildCharacter, OUTFITS } from '../src/models/character.js';
 
@@ -58,16 +60,37 @@ scene.add(sun);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ color: 0xa5beba }));
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
-const looks = {};
-for (const style of ['classic', 'angular', 'faceted']) {
-  looks[style] = [OUTFITS.player, NPCS.nell.outfit, NPCS.otis.outfit, NPCS.meg.outfit].map((o, i) => {
-    const c = buildCharacter(o, 1, style);
+const cast = document.getElementById('cast');
+const local = (short, role, change, scale = 1) => ({
+  short, scale, outfit: { ...OUTFITS[role], ...change, trade: scale < 1 ? 'child' : 'resident' },
+});
+const rows = [
+  [{ short: 'Skipper', outfit: OUTFITS.player }, NPCS.nell, NPCS.otis, NPCS.meg],
+  [NPCS.brine, NPCS.tobias, NPCS.wren, NPCS.amos],
+  [NPCS.molly, NPCS.pip, NPCS.kenji, local('Cook', 'cook')],
+  [local('Docker', 'deckhand', { coat: 0x2f6f8f, hatCol: 0xf2c230 }),
+    local('Engineer', 'engineer', { hat: 'bandana' }), local('Merchant', 'merchant'),
+    local('Angler', 'angler', { coat: 0x3f8f8a, hatCol: 0xf4efe2 })],
+  [local('Guest', 'cook', { coat: 0xd94a6a, hat: 'none', hair: 0x8a5a30 }),
+    local('Child', 'player', { coat: 0x2f7fb8 }, 0.72), local('Sailor', 'navigator'),
+    local('Regular', 'harpooner', { coat: 0x34506b })],
+];
+let look = 'faceted', angle = -0.32, elevation = 0.22, time = 0, chars = [];
+function rebuild() {
+  for (const c of chars) disposeObject(c.group);
+  chars = rows[cast.selectedIndex].map(({ outfit, scale }, i) => {
+    const c = buildCharacter(outfit, scale, look);
     c.phase = i * 0.3;
     scene.add(c.group);
     return c;
   });
 }
-let look = 'faceted', angle = -0.32, elevation = 0.22, time = 0;
+cast.onchange = () => {
+  const names = rows[cast.selectedIndex].map((d, i) => new Option(d.short, i));
+  subject.replaceChildren(new Option('All four', -1), ...names);
+  rebuild();
+};
+cast.onchange();
 function render(dt) {
   const pick = +subject.value;
   time += dt;
@@ -75,8 +98,8 @@ function render(dt) {
   cam.updateProjectionMatrix();
   cam.position.set(0, 0.94 + 10 * Math.sin(elevation), 10 * Math.cos(elevation));
   cam.lookAt(0, 0.94, 0);
-  for (const [key, chars] of Object.entries(looks)) chars.forEach((c, i) => {
-    c.group.visible = key === look && (pick < 0 || i === pick);
+  chars.forEach((c, i) => {
+    c.group.visible = pick < 0 || i === pick;
     c.group.position.x = pick < 0 ? (i - 1.5) * 1.45 : 0;
     c.group.rotation.y = angle;
     c.gesture = action.value === 'greet' ? Math.max(0, 0.95 - time % 2.4) : 0;
@@ -88,6 +111,7 @@ function render(dt) {
 }
 for (const btn of document.querySelectorAll('[data-look]')) btn.onclick = () => {
   look = btn.dataset.look;
+  rebuild();
   for (const b of document.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', String(b === btn));
 };
 document.getElementById('reset').onclick = () => { angle = -0.32; elevation = 0.22; };

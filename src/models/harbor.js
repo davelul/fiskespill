@@ -2161,6 +2161,9 @@ function harborArch(b, bg, ctx) {
 // 2 = 2-Story Omakase Hall, 3 = 3-Story Grand Sushi Pavilion!
 // ---------------------------------------------------------------------------
 const SUSHI_AT = { x: 9.5, y: T2, z: -12.0 };
+const sushiDepth = tier => tier === 3 ? 6.2 : tier === 2 ? 5.8 : 5.2;
+const stools = [-2, -1.13, -2.87];
+const stoolZ = tier => sushiDepth(tier) / 2 + 1.56;
 function chochinLantern(b, bg, x, y, z, col = 0xff4c58) {
   b.cyl(x, y + 0.26, z, 0.04, 0.04, 0.16, C.iron, 5);
   b.cyl(x, y + 0.21, z, 0.12, 0.12, 0.05, 0x1a1e24, 6);
@@ -2189,7 +2192,7 @@ function buildSushiLot(b, ctx) {
 }
 function buildSushiTier(tier, b, bg, ctx) {
   const w = tier === 3 ? 7.6 : tier === 2 ? 7.2 : 6.6;
-  const d = tier === 3 ? 6.2 : tier === 2 ? 5.8 : 5.2;
+  const d = sushiDepth(tier);
   const cedar = 0xb57c4c, plaster = 0xf4ece0, darkW = 0x2b2420, crimson = 0xc83846, slate = 0x25323e;
   const H1 = 3.25, H2 = 2.95, H3 = 2.85;
   b.push().move(SUSHI_AT.x, SUSHI_AT.y, SUSHI_AT.z);
@@ -2205,12 +2208,12 @@ function buildSushiTier(tier, b, bg, ctx) {
   // crimson noren split-curtains over the entrance
   for (let i = -1; i <= 1; i++) b.box(i * 0.48, 2.05, d / 2 + 0.22, 0.42, 0.68, 0.04, crimson);
   for (const sg of [-1, 1]) side(b, sg, w / 2, () => { win(b, 0, 1.85, 0, 1.8, 1.45, { trim: darkW }); });
-  // outdoor cedar sushi bar counter + 4 stools on the terrace front
+  // outdoor cedar sushi bar counter + 3 stools on the terrace front
   b.with(SURF.WOOD, () => {
     b.box(-2.0, 0.25, d / 2 + 0.85, 2.2, 0.95, 0.55, cedar, { noBottom: true });
     b.box(-2.0, 1.2, d / 2 + 0.85, 2.35, 0.08, 0.68, 0xe8d0a8);
   });
-  for (let i = 0; i < 3; i++) b.cyl(-2.75 + i * 0.75, 0.25, d / 2 + 1.42, 0.18, 0.2, 0.58, darkW, 6, { topColor: crimson });
+  for (const x of stools) b.cyl(x, 0.25, stoolZ(tier), 0.18, 0.2, 0.58, darkW, 6, { topColor: crimson });
   // bamboo & cherry-blossom planters flanking the doorway
   planter(b, 2.55, 0.25, d / 2 + 0.9, 2, darkW);
   if (tier >= 2) roundTree(b, 3.85, 0.25, d / 2 + 0.75, 0.72, 2); // blooming sakura tree!
@@ -2917,7 +2920,8 @@ export function buildHarbor() {
   // townsfolk (grows from 4 quiet souls at Stage 0 to ~40 bustling residents by Stage 5)
   const people = [];
   const person = (outfit, o) => {
-    const ch = buildCharacter(outfit, o.s ?? 1);
+    // Even children borrowing the skipper's oilskins get their own silhouette.
+    const ch = buildCharacter({ ...outfit, trade: o.s < 1 ? 'child' : 'resident' }, o.s ?? 1);
     ch.group.position.set(o.x, o.y ?? groundY(o.x, o.z), o.z); ch.group.rotation.y = o.face ?? 0;
     group.add(ch.group);
     const p = { ch, pose: o.pose ?? 'idle', path: o.path ?? null, i: 0, t: 0, wait: 0, speed: o.speed ?? 1.2, alt: o.alt ?? null, clock: o.x, st: o.st ?? 0 };
@@ -2954,7 +2958,7 @@ export function buildHarbor() {
   person(mk(O.harpooner, { coat: 0x8c3a30 }), { x: 8.6, y: QY, z: 22.8, face: -0.9, pose: 'idle', alt: 'cheer', st: 3 });
   person(mk(O.merchant, { coat: 0x7fae6e, hatCol: 0x2f5f6a }), { x: 0, z: 0, st: 3, speed: 1.15, path: [[14, -6.4, 1.5], [29, -6.4, 1], [44, -6.4, 2.5], [29, -6.4, 0]] });
   // Stage 4: modern industrial harbour — dry dock crew, breakwater strollers, mole angler, Maritime Exchange patrons
-  person(mk(O.engineer, { coat: 0xe0a83a, hat: 'cap', hatCol: 0x2c3e50 }), { x: 45.8, y: QY, z: 8.8, face: HP, pose: 'haul', st: 4 });
+  person(mk(O.engineer, { coat: 0xe0a83a, hat: 'cap', hatCol: 0x2c3e50 }), { x: 43.28, y: QY, z: 9.15, face: HP, pose: 'haul', st: 4 });
   person(mk(O.deckhand, { coat: 0x34506b, hatCol: 0xe8502e }), { x: 0, z: 0, st: 4, speed: 1.1, path: [[65.4, 15, 1.5], [65.4, 26, 2], [65.4, 38, 3], [65.4, 26, 0]] });
   person(mk(O.angler, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }), { x: 64.5, y: QY, z: 34.5, face: -HP, pose: 'fish', st: 4 });
   person(mk(O.merchant, { coat: 0x5c3a5e, hat: 'captain', hatCol: 0x22323f }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[-6.5, 44, 2.5], [-6.5, 32, 1], [-6.5, 18, 2], [-6.5, 32, 0]] });
@@ -2965,7 +2969,7 @@ export function buildHarbor() {
   person(mk(O.deckhand, { coat: 0x3a8f5a }), { x: 3.4, z: 10.2, face: PI * 0.8, pose: 'cheer', st: 5 });
   person(mk(O.merchant, { coat: 0x6a4a9a, hatCol: 0xf2c230 }), { x: 27.2, z: 12.4, face: PI, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.angler, { coat: 0xe8a030 }), { x: 33.4, z: 12.6, face: PI, pose: 'cheer', st: 5 });
-  person(mk(O.player, { coat: 0x2f7fb8, hatCol: 0xf2c230 }), { x: 12.4, z: 22.4, face: HP, pose: 'cheer', s: 0.72, st: 5 });
+  person(mk(O.player, { coat: 0x2f7fb8, hatCol: 0xf2c230 }), { x: 12.46, z: 24.85, face: HP, pose: 'cheer', s: 0.72, st: 5 });
   person(mk(O.engineer, { coat: 0xb5443a, hat: 'bandana', hatCol: 0xf4efe2 }), { x: 12.2, z: 27.6, face: HP, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.navigator, { coat: 0x2f8f5a, hat: 'bucket', hatCol: 0xf2c230 }), { x: 65.4, y: QY, z: 40.5, face: -0.6, pose: 'idle', alt: 'cheer', st: 5 });
   person(mk(O.player, { coat: 0xf08ab0, hatCol: 0xf4efe2 }), { x: 39.2, z: 16.5, face: 0.2, pose: 'cheer', s: 0.72, st: 5 });
@@ -2974,12 +2978,17 @@ export function buildHarbor() {
   person(mk(O.cook, { coat: 0xd9822b, hat: 'none', hair: 0x4a3020 }), { x: -7.5, y: terrainH(-7.5, -18.5) + 0.68, z: -18.5, face: 0.3, pose: 'idle', alt: 'cheer', st: 3 });
   person(mk(O.navigator, { coat: 0x7a2f3a, hat: 'captain', hatCol: 0x22323f }), { x: -11.4, y: terrainH(-11.4, -29.8) + 0.14, z: -29.8, face: 0.2, pose: 'idle', st: 4 });
   person(mk(O.merchant, { coat: 0xf2c230, hatCol: 0x2f5f8a }), { x: 0, z: 0, st: 4, speed: 1.05, path: [[14.4, -7.2, 1.5], [14.0, -18.5, 1.5], [6.0, -24.0, 2], [-6.5, -25.5, 2], [6.0, -24.0, 1], [14.0, -18.5, 1]] });
-  // Sushi Bar outdoor diners (shown once player owns Saltwhistle Sushi!)
+  // Each expansion seats one more diner. The counter moves with the facade.
   const sushiDiners = [
-    { ch: person(mk(O.merchant, { coat: 0xe8506e, hat: 'none', hair: 0x222228 }), { x: 7.5, y: T2, z: -7.9, face: PI, pose: 'idle', st: 99 }), minT: 1 },
-    { ch: person(mk(O.deckhand, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }), { x: 11.4, y: T2, z: -7.8, face: -2.6, pose: 'idle', alt: 'cheer', st: 99 }), minT: 2 },
-    { ch: person(mk(O.cook, { coat: 0xf2c230, hat: 'none', hair: 0x5a3a24 }), { x: 9.8, y: T2, z: -6.8, face: PI, pose: 'cheer', st: 99 }), minT: 3 },
-  ];
+    mk(O.merchant, { coat: 0xe8506e, hat: 'none', hair: 0x222228 }),
+    mk(O.deckhand, { coat: 0x2f7fb8, hatCol: 0xf4efe2 }),
+    mk(O.cook, { coat: 0xf2c230, hat: 'none', hair: 0x5a3a24 }),
+  ].map((outfit, i) => {
+    const ch = person(outfit, { x: SUSHI_AT.x + stools[i], y: T2 + 0.55, z: SUSHI_AT.z, face: PI, pose: 'sit', st: 99 });
+    ch.animate(0.1, 'sit');
+    ch.group.getObjectByName('shadow').visible = false;
+    return ch;
+  });
   // Stage 0 regulars: kid on pier head, tavern regular (st 1), bench sitter
   person(mk(O.player, { coat: 0xe8502e, hatCol: 0xe8502e }), { x: 41.3, z: 61.6, face: HP * 0.8, pose: 'idle', alt: 'cheer', s: 0.72 });
   if (ctx.seats.length) { const s = ctx.seats[0], tbl = ctx.seats[1]; person(mk(O.harpooner, { coat: 0x34506b }), { x: s.x, z: s.z, y: QY, face: Math.atan2(tbl.x - s.x, tbl.z - s.z), pose: 'sit', st: 1 }); }
@@ -3214,7 +3223,10 @@ export function buildHarbor() {
       if (sushiMeshes[i].visible !== show) { sushiMeshes[i].visible = show; townRev++; }
       if (i > 0 && sushiGlows[i] && !show) sushiGlows[i].visible = false;
     }
-    for (const d of sushiDiners) d.ch.group.visible = sushiTier >= d.minT;
+    sushiDiners.forEach((ch, i) => {
+      ch.group.visible = i < sushiTier;
+      ch.group.position.z = SUSHI_AT.z + stoolZ(sushiTier);
+    });
     const hasL = lights.includes(sushiLight);
     if (sushiTier >= 1 && !hasL) lights.push(sushiLight);
     else if (sushiTier < 1 && hasL) lights.splice(lights.indexOf(sushiLight), 1);

@@ -1,5 +1,6 @@
-// Hand-cut silhouettes for the quay pilot. All pieces are baked into the existing
+// Hand-cut silhouettes for Saltwhistle. All pieces are baked into the existing
 // animated parts. Dimensions below are in metres in that joint's local frame.
+import { townClothes } from './townClothes.js';
 import { shade } from '../util.js';
 
 const brass = 0xffc55a, ink = 0x242336, linen = 0xffe9bf, red = 0xc84432;
@@ -7,8 +8,10 @@ const brass = 0xffc55a, ink = 0x242336, linen = 0xffe9bf, red = 0xc84432;
 export function workwear(o, angular) {
   const { trade, coat, skin, hatCol, boots } = o;
   const skipper = trade === 'skipper', nell = trade === 'nell', meg = trade === 'meg', otis = trade === 'otis';
-  const hair = o.hair ?? o.beard ?? 0x583126;
-  const trim = skipper ? 0x244461 : nell ? 0x144365 : meg ? 0x453745 : 0x6f412b;
+  const local = !skipper && !nell && !meg && !otis;
+  const wardrobe = local ? townClothes(o, cut) : null;
+  const hair = wardrobe?.hair ?? o.hair ?? o.beard ?? 0x583126;
+  const trim = wardrobe?.trim ?? (skipper ? 0x244461 : nell ? 0x144365 : meg ? 0x453745 : 0x6f412b);
   const sleeve = nell ? linen : coat;
   const corners = angular ? 0.92 : 0.52;
 
@@ -27,11 +30,12 @@ export function workwear(o, angular) {
   }
 
   function body(b) {
-    const width = otis ? 0.57 : nell ? 0.5 : 0.48;
+    const width = wardrobe?.width ?? (otis ? 0.57 : nell ? 0.5 : 0.48);
     cut(b, 0, -0.06, 0, width, 0.38, 0.35, coat, 0.9, 1.13);
     cut(b, 0, 0.315, 0, width, 0.24, 0.35, coat, 1.09, 0.9);
     cut(b, 0, 0.55, 0, width, 0.095, 0.35, coat, 0.74, 1.09);
     cut(b, 0, -0.075, 0, width * 1.14, 0.05, 0.406, shade(coat, 0.77));
+    if (wardrobe) return wardrobe.jacket(b);
     if (nell || meg) {
       // A long sailcloth apron and a shorter shipwright's leather bib.
       const start = nell ? -0.1 : 0.16;
@@ -80,7 +84,7 @@ export function workwear(o, angular) {
   }
 
   function head(b) {
-    const w = otis ? 0.457 : 0.428;
+    const w = wardrobe?.headWidth ?? (otis ? 0.457 : 0.428);
     cut(b,0,-0.012,0.018,w,0.133,0.39,skin,1,angular ? 0.94 : 0.73);
     cut(b,0,0.12,0.018,w,0.23,0.39,skin,0.95);
     cut(b,0,0.34,0.01,w,0.069,0.39,skin,0.64,0.95);
@@ -93,12 +97,14 @@ export function workwear(o, angular) {
     }
     cut(b,0,0.103,0.223,0.067,0.057,0.06,shade(skin,0.95),0.65);
     for (const s of [-1,1]) b.beam([0,0.061,0.201],[s*0.049,0.074,0.207],0.009,0x8f4536,4);
-    cut(b,0,0.09,-0.113,w+0.025,0.273,0.235,hair,1,0.78);
-    cut(b,0,0.278,0.008,w+0.027,0.161,0.427,hair,0.78);
+    const covered = wardrobe && o.hat !== 'none' && trade !== 'kenji';
+    cut(b,0,0.09,-0.113,w+0.025,covered ? 0.211 : 0.273,0.235,hair,1,0.78);
+    if (!covered) cut(b,0,0.278,0.008,w+0.027,0.161,0.427,hair,0.78);
     for (const s of [-1,1]) {
-      cut(b,s*0.188,0.165,0.082,0.074,0.176,0.157,hair,1.13,0.67);
+      cut(b,s*0.188,0.165,0.082,0.074,covered ? 0.132 : 0.176,0.157,hair,1.13,0.67);
       if (nell || meg) b.sphere(s*0.222,0.103,0.032,0.022,brass,6,0.038);
     }
+    if (wardrobe) return wardrobe.hat(b);
     if (skipper) {
       // Deep rear flap, sloping brim, navy band, brass badge.
       cut(b,0,0.163,-0.192,0.493,0.17,0.147,0xe99819,0.83);
@@ -160,5 +166,5 @@ export function workwear(o, angular) {
       b.sphere(0,-0.331,0.228,0.062,red,7,0.056,0.068);
     }
   }
-  return { body, head, upper, lower, prop: nell || otis ? prop : null };
+  return { body, head, upper, lower, prop: nell || otis ? prop : wardrobe?.prop };
 }

@@ -100,6 +100,26 @@ async function check() {
   g.panels.closeHarbor();
   T.tick(3);
   expect(g.hud.prompt.classList.contains('local'), 'Missing counter prompt after exit');
+  // Check both sides of the terrace as the counter extends towards the street.
+  const { portraitThumb } = await import('/src/ui/thumbs.js');
+  for (const [id, n] of Object.entries(t.npcs)) {
+    expect(n.d.outfit.trade, 'Missing town outfit for ' + id);
+    const img = new Image();
+    img.src = portraitThumb(id, n.d.outfit);
+    await img.decode();
+    expect(img.naturalWidth > 0, 'Missing portrait for ' + id);
+  }
+  for (const tier of [1, 2, 3, 0]) {
+    s.sushi.tier = tier;
+    g.quests.rev++;
+    T.tick(3);
+    const chef = t.npcs.kenji, door = g.harbor.places.sushi;
+    T.tp(chef.x + 0.4, chef.z + 1);
+    expect(t.near?.person === chef, 'Cannot talk to Bertie at tier ' + tier);
+    T.tp(door.x, door.z + 0.6);
+    expect(t.near?.label.includes(tier ? 'Saltwhistle Sushi' : 'Waterfront Lot'), 'Restaurant entrance at tier ' + tier);
+  }
+  report.push(Object.keys(t.npcs).length + ' town portraits and all four restaurant states');
   // Hand in an offshore catch, then sell three species and speak to Nell again.
   const { harbourFish } = await import('/src/data/fish.js');
   Object.assign(s, { stage: 0, open: {}, done: { q1: 1, q2: 1, q3: 1, q4: 1 },

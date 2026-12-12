@@ -9,6 +9,7 @@ import { MAT } from '../render/materials.js';
 import { buildBoat, waveFlag, strokeOars } from '../models/boat.js';
 import { buildRod } from '../models/boatparts.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
+import { NPCS } from '../data/story.js';
 import { SHIP_BY_ID } from '../data/ships.js';
 import { holdUsed } from '../game/state.js';
 import { audio } from '../audio/audio.js';
@@ -182,7 +183,7 @@ function butterfly(col) {
 }
 
 // Closed paths the harbour's water birds paddle round (world metres, inside the basin, clear of jetties and moorings).
-const KITE = [-2.5, -20];
+const KITE = NPCS.pip.at;
 const DUCK_LOOP = [[17, 18], [22, 18.5], [23.6, 24], [20, 28.5], [16.6, 27], [16, 21]];
 const SWAN_LOOP = [[27, 42.5], [28, 48], [30.5, 52.5], [27.5, 56], [24, 53.5], [24.5, 46]];   // clear of the basin's buoys and moorings
 function loopLen(P) { let L = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); } return L; }
@@ -839,7 +840,7 @@ export class Life {
     H.pigeons = Array.from({ length: 6 }, (_, i) => { const a = i * 1.05 + rand(0.4), r = rand(3.45, 4.4); return { m: add(pigeonMesh(i)), x: 7 + Math.cos(a) * r, z: 7 + Math.sin(a) * r, tx: 0, tz: 0, t: rand(1, 5), go: false, h: rand(TAU), ph: rand(10) }; });
     for (const pg of H.pigeons) { pg.tx = pg.x; pg.tz = pg.z; }
     // a child flying a kite on the green behind the church
-    { const ch = buildCharacter({ ...OUTFITS.deckhand, coat: 0xe8782e }, 0.72);
+    { const ch = buildCharacter(NPCS.pip.outfit, NPCS.pip.scale);
       const line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), MAT.rope); line.frustumCulled = false;
       H.kite = { ch, m: add(kiteMesh()), line, x: KITE[0], z: KITE[1], kx: 0, kz: 0, k: 0 };
       add(ch.group); add(line); }

@@ -40,7 +40,7 @@
 export const NPCS = {
   brine: {
     name: 'Mayor Henrietta Brine', short: 'Mayor Brine', where: 'at the harbour office', at: [36.4, 8.2], face: 0.9,
-    outfit: { coat: 0x7a2f3a, pants: 0x2a2a2e, skin: 0xf0c8a0, hat: 'captain', hatCol: 0x22323f, hair: 0x9a9a9a, boots: 0x2a2a2e },
+    outfit: { trade: 'brine', coat: 0x7a2f3a, pants: 0x2a2a2e, skin: 0xf0c8a0, hat: 'captain', hatCol: 0x22323f, hair: 0x9a9a9a, boots: 0x2a2a2e },
     chat: [
       ['Three weeks of empty nets. I have started counting turnips in my sleep.', 'Mind the gaps in the pier. We lost the carpenter\'s apprentice to one. He is fine. He is just very wet.'],
       ['Lights on the quay, fish on the slab. I may even open the good ledger.', 'Whatever the Howl stirred up out there, it has not gone anywhere. Keep your eyes open past the headland.'],
@@ -48,7 +48,7 @@ export const NPCS = {
   },
   tobias: {
     name: 'Old Tobias Saltbeard', short: 'Old Tobias', where: 'at the end of the long pier', at: [36.2, 65.3], face: 0.15, pose: 'fish', rod: true,
-    outfit: { coat: 0x4a6a5a, pants: 0x6e5a40, skin: 0xe6b58c, hat: 'bucket', hatCol: 0xd9c79a, boots: 0x4a3a2a, beard: 0xf0f0ea },
+    outfit: { trade: 'tobias', coat: 0x4a6a5a, pants: 0x6e5a40, skin: 0xe6b58c, hat: 'bucket', hatCol: 0xd9c79a, boots: 0x4a3a2a, beard: 0xf0f0ea },
     chat: [
       ['Patience. The sea has plenty. It just is not in a giving mood.', 'Sixty years on this pier. The fish and I have an understanding. Lately they have stopped returning my letters.'],
       ['Golden light at sunset brings up strange fish. I am not saying more than that.', 'She still floats, then? Good. A boat likes to be used.'],
@@ -64,7 +64,7 @@ export const NPCS = {
   },
   molly: {
     name: 'Molly Fairweather', short: 'Molly', where: 'at the Rusty Anchor', at: [12.0, 22.6], face: 1.5708,
-    outfit: { coat: 0xf5f5f0, pants: 0x7a3a3a, skin: 0xf0c8a0, hat: 'none', hair: 0xb5532a, boots: 0x4a3a2a },
+    outfit: { trade: 'molly', coat: 0xf5f5f0, pants: 0x7a3a3a, skin: 0xf0c8a0, hat: 'none', hair: 0xb5532a, boots: 0x4a3a2a },
     chat: [
       ['One pot, forty mouths. I am a cook, not a magician. Though lately it is hard to tell.', 'If you see a fish, any fish, you send it my way.'],
       ['Soup is on. There is a bed upstairs whenever you want the hour to change.', 'Sailors are drifting back in. Give it time and you can hire a hand or two here.'],
@@ -88,7 +88,7 @@ export const NPCS = {
   },
   amos: {
     name: 'Amos Reed', short: 'Amos', where: 'at the lighthouse', at: [-13.6, 62.2], face: 1.2,
-    outfit: { coat: 0x22323f, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0x34506b, boots: 0x2a2a2e, beard: 0xd8d8d8 },
+    outfit: { trade: 'amos', coat: 0x22323f, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0x34506b, boots: 0x2a2a2e, beard: 0xd8d8d8 },
     chat: [
       ['I keep the big light burning. It is the only one left.', 'The night of the Howl I heard something answer the wind. Low. From under the water. I have told nobody else.'],
       ['Lamps are lit. Boats can find us again.', 'Further out the water changes colour. So do the things in it. Go careful.'],
@@ -96,7 +96,7 @@ export const NPCS = {
   },
   pip: {
     name: 'Pip', short: 'Pip', where: 'on the green behind the church', at: [-2.5, -20], face: 2.4, scale: 0.72, kite: true,
-    outfit: { coat: 0xe8782e, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xc0392b, boots: 0x2a2a2e },
+    outfit: { trade: 'pip', coat: 0xe8782e, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xc0392b, boots: 0x2a2a2e },
     chat: [
       ['The kite only goes up when the wind is from the sea. I have written that down.', 'Do you think fish can see the kite? I think they can.'],
       ['I found a crab with one big claw and one small claw. I called him Lopsided Steve.', 'When I grow up I am going to have a boat AND a kite. At the same time.'],
@@ -113,7 +113,7 @@ export const NPCS = {
   },
   wren: {
     name: 'Dr. Edith Wren', short: 'Dr. Wren', where: 'at Coral Quay', port: 'coral', moves: 'q19', townWhere: 'on the long pier', at: [39.6, 33.2], face: 3.6,
-    outfit: { coat: 0x6f8f5a, pants: 0xd9c79a, skin: 0xf0c8a0, hat: 'bucket', hatCol: 0x7a6a40, hair: 0xd8d8d8, boots: 0x4a3a2a },
+    outfit: { trade: 'wren', coat: 0x6f8f5a, pants: 0xd9c79a, skin: 0xf0c8a0, hat: 'bucket', hatCol: 0x7a6a40, hair: 0xd8d8d8, boots: 0x4a3a2a },
     chat: [
       ['Everything out here is a little further from home than it ought to be. Fish, birds, turtles. Me.', 'If you see something you cannot name, write it down. Then bring it to me and I will pretend I can name it.'],
       ['The turtles are back in the Gardens. A small thing. I wrote it down twice.', 'I have a desk, a lamp and a view of the sea. Science has been done with less.'],
@@ -155,8 +155,8 @@ export const NPCS = {
     ],
   },
   kenji: {
-    name: 'Chef Bertie Kipper', short: 'Chef Bertie', where: 'on the upper terrace', at: [6.8, -7.2], face: 0.25, minStage: 1,
-    outfit: { coat: 0xf7f5ef, pants: 0x1e242c, skin: 0xf0cba4, hat: 'bandana', hatCol: 0xc83a48, hair: 0x1e1e24, boots: 0x24262c },
+    name: 'Chef Bertie Kipper', short: 'Chef Bertie', where: 'on the upper terrace', at: [5.52, -7.2], face: 0.25, minStage: 1,
+    outfit: { trade: 'kenji', coat: 0xf7f5ef, pants: 0x1e242c, skin: 0xf0cba4, hat: 'bandana', hatCol: 0xc83a48, hair: 0x1e1e24, boots: 0x24262c },
     chat: [
       ['Look at this view over the basin. Cold northern fish, warm cedar, neon on the rain — Saltwhistle is begging for a sushi bar.', 'Give me a counter and fresh catch from your hold, and we will have sailors lining up down the stairs.'],
       ['Best sashimi on the whole coast! Keep the kitchen stocked with rare catches and watch the register sing.', 'Do not forget your daily bento before you sail — a sharp angler never fishes hungry.'],
