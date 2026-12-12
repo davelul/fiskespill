@@ -2897,13 +2897,13 @@ export function buildHarbor() {
   const O = OUTFITS;
   const mk = (base, over) => ({ ...base, ...over });
   // Stage 0 & 1 walkers and market folk
-  person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, st: 1, speed: 1.25, path: [[17, 11.6, 1.5], [30, 11.2, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
+  person(mk(O.deckhand, { coat: 0xe8782e }), { x: 0, z: 0, st: 1, speed: 1.25, path: [[17, 11.8, 1.5], [30, 11.8, 0], [36.5, 10.6, 0], [40.2, 12.5, 0], [40.4, 30, 0], [40.2, 55.5, 3], [40.0, 30, 0], [40.2, 12.5, 0], [30, 11.6, 0]] });
   person(O.merchant, { x: 0, z: 0, speed: 1.05, path: [[11.2, 17, 2], [11.4, 29, 0], [11.0, 42, 3], [11.2, 51, 2], [11.5, 42, 0], [11.1, 29, 0]] });
   person(mk(O.angler, { coat: 0x3f8f8a, hatCol: 0xf4efe2 }), { x: 0, z: 0, st: 1, speed: 1.15, path: [[11, 9.5, 2], [10.6, 4.5, 0], [4, 2.8, 0], [4, -4.6, 0], [5, -6.2, 0], [30, -6.2, 2.5], [44, -6, 3], [30, -6.4, 0], [5, -6.2, 0], [4, -4.6, 0], [4, 2.8, 0], [10.6, 4.5, 0]] });
   person(mk(O.deckhand, { hatCol: 0x2f7fb8, coat: 0x34506b }), { x: 0, z: 0, speed: 1.3, path: [[11.5, 36.3, 1.5], [17.2, 35.95, 0], [19.2, 35.9, 0], [21.4, 36.15, 0], [26.2, 36.05, 4], [21.4, 36.15, 0], [19.2, 35.9, 0], [17.2, 35.95, 0], [11.5, 36.3, 0], [11.2, 46, 2.5]] });
   person(mk(O.engineer, { coat: 0x5a8f4a }), { x: 0, z: 0, st: 1, speed: 1.2, path: [[42.6, 10.6, 2], [36, 9.5, 0], [26, 12.0, 0], [26.02, 17.5, 0], [26.02, 24.8, 4], [26.02, 17.5, 0], [26, 12.0, 0], [36, 9.5, 0]] });
   person(O.cook, { x: 18.2, z: 6.3, face: 0, pose: 'idle', st: 1 });
-  person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0x5a4030 }), { x: 22.3, z: 9.3, face: PI, st: 1 });
+  person(mk(O.merchant, { coat: 0xb5443a, hat: 'none', hair: 0x5a4030 }), { x: 26.3, z: 8.5, face: PI, st: 1 });
   person(mk(O.merchant, { coat: 0xe0a83a, hatCol: 0x8c3a30 }), { x: 11.2, z: -0.8, face: 0, st: 1 });
   // Stage 2: growing fishing town — Meg's slip hands, J3 angler, terrace & pier residents
   person(mk(O.engineer, { coat: 0xd9822b, hat: 'bandana', hatCol: 0x34506b }), { x: 45.2, z: 13.5, face: HP, pose: 'haul', st: 2 });

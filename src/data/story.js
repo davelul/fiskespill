@@ -71,7 +71,7 @@ export const NPCS = {
     ],
   },
   nell: {
-    name: 'Nell Gullsworth', short: 'Nell', where: 'at the fish market', at: [20.6, 11.4], face: 0.3,
+    name: 'Nell Gullsworth', short: 'Nell', where: 'at the fish market', at: [18.5, 9.4], face: 0.67,
     outfit: { coat: 0x2f7fb8, pants: 0x3a3f4a, skin: 0xd9a070, hat: 'none', hair: 0xd9d2c0, boots: 0x2a2a2e },
     chat: [
       ['Empty slab. Empty scales. I have named the flies.', 'Used to be you could not hear yourself think for the shouting on this quay.'],
@@ -79,7 +79,7 @@ export const NPCS = {
     ],
   },
   otis: {
-    name: 'Otis Tidewell', short: 'Otis', where: 'at the Tackle Shop', at: [12.0, 43.4], face: 1.5708,
+    name: 'Otis Tidewell', short: 'Otis', where: 'at the Tackle Shop', at: [9.4, 42.0], face: 1.1,
     outfit: { coat: 0x5a8f4a, pants: 0x4a3a2a, skin: 0xc98f62, hat: 'cap', hatCol: 0x34506b, boots: 0x2a2a2e, beard: 0x5a4030 },
     chat: [
       ['No fish, no fishers. No fishers, no shop. It is not complicated.', 'I have hooks older than the mayor in there. Nobody to sell them to.'],
@@ -196,9 +196,9 @@ export const PICKUPS = {
 
 
 export const SHOPS = {
-  market: { name: 'the fish market', closed: 'The slab is bare and the scales are covered. Nell has nothing to sell.' },
+  market: { name: 'the fish market', closed: 'The scales are covered. Speak to Nell by the west stall about reopening the market.' },
   shipyard: { name: 'the shipyard', closed: 'Meg is not taking work. There is no timber, and nobody has a boat to mend.' },
-  tackle: { name: 'the Tackle Shop', closed: 'Boarded up. A note on the door reads: "No fish, no fishers, no shop. — O.T."' },
+  tackle: { name: 'the Tackle Shop', closed: '“Once Nell has stocked the market, I’ll open up. — O.T.”' },
   tavern: { name: 'the Rusty Anchor', closed: 'The door is on the latch. Through the window you can see one pot and a very long queue.' },
   office: { name: 'the harbour office', closed: 'Locked. The notice board outside has nothing on it but an old tide table.' },
 };

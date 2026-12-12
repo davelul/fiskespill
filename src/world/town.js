@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Builder, SURF, disposeObject } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { buildCharacter, OUTFITS } from '../models/character.js';
+import { shopfront } from '../models/shopfront.js';
 import { buildRod } from '../models/boatparts.js';
 import { G } from '../game/state.js';
 import { NPCS, PICKUPS, SHOPS, npcAt } from '../data/story.js';
@@ -264,7 +265,9 @@ export class Town {
       const bx = p.x - (faceX ? 0.75 : 0), bz = p.z - (faceX ? 0 : 0.75);
       m.position.set(bx, this.gy(p.x, p.z), bz);
       this.group.add(m);
-      this.boards[id] = { m, x: bx, z: bz };
+      const front = id === 'market' || id === 'tackle' ? shopfront(id, p, m.position.y) : null;
+      if (front) this.group.add(front.group);
+      this.boards[id] = { m, x: bx, z: bz, front };
     }
 
     this.near = null; this.talkTo = null; this.speaker = null; this.stepT = 0; this.rev = -1;
@@ -383,7 +386,7 @@ export class Town {
     if (Math.abs(hNow - y0) > STEP + 0.18) return false;
     if (!this.site) {
       for (const id in this.boards) { const b = this.boards[id]; if (b.m.visible && Math.hypot(x - b.x, z - b.z) < 0.78) return false; }
-      for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.46) return false; }
+      for (const id in this.npcs) { const n = this.npcs[id]; if (n.here !== false && Math.hypot(x - n.x, z - n.z) < 0.69) return false; }
     } else if (this._port()) {
       for (const id in this._port().people) { const p = this._port().people[id]; if (p.ch.group.visible && Math.hypot(x - p.x, z - p.z) < 0.46) return false; }
     }
@@ -493,7 +496,10 @@ export class Town {
   refresh() {
     const s = G.s, q = this.g.quests;
     this.rev = q?.rev ?? -1;
-    for (const id in this.boards) this.boards[id].m.visible = !s.open[id];
+    for (const [id, board] of Object.entries(this.boards)) {
+      board.m.visible = !s.open[id];
+      board.front?.setOpen(!!s.open[id]);
+    }
     this.harbor.setStage(s.stage, s.stage >= 1 ? null : (i) => !!s.lamps[i]);
     this.harbor.setSushiTier?.(s.sushi?.tier ?? 0);
     this.harbor.setHull(s.hull ?? 0.08);
@@ -523,10 +529,19 @@ export class Town {
   // ---------------------------------------------------------------------------
   _spots() {
     const s = G.s, g = this.g, q = g.quests, out = [];
-    for (const id in this.npcs) { const n = this.npcs[id]; if (!n.here) continue; out.push({ x: n.x, z: n.z, r: 2.3, label: `Talk to ${n.d.short}`, act: () => { this.talkTo = id; q.talk(id); } }); }
+    for (const [id, n] of Object.entries(this.npcs)) {
+      if (!n.here) continue;
+      // Leave a small neutral strip between these two traders and their counters.
+      const r = id === 'nell' || id === 'otis' ? 2 : 2.3;
+      out.push({ x: n.x, z: n.z, r, person: n, label: `Talk to ${n.d.short}`,
+        act: () => { this.talkTo = id; q.talk(id); } });
+    }
     for (const id in SHOPS) {
       const p = this.harbor.places[id], open = !!s.open[id];
-      out.push({ x: p.x, z: p.z, r: 2.1, pri: 0.5, label: open ? (id === 'market' ? 'Sell your catch at the fish market' : `Enter ${SHOPS[id].name}`) : `Look at ${SHOPS[id].name}`,
+      const front = this.boards[id].front;
+      const label = open ? (id === 'market' ? 'Sell catch' : id === 'tackle' ? 'Buy gear' : `Enter ${SHOPS[id].name}`)
+        : front ? 'Read notice' : `Look at ${SHOPS[id].name}`;
+      out.push({ x: p.x, z: p.z, r: 2.1, shop: id, front, pri: front ? 0 : 0.5, label,
         act: () => { if (open) g.openShop(id); else { audio.play('error', { volume: 0.5 }); g.hud.showHint(SHOPS[id].closed, 6); } } });
     }
     if ((s.stage ?? 0) >= 1 && this.harbor.places.sushi) {
@@ -561,10 +576,11 @@ export class Town {
     if (nearTown) {
       for (const id in this.npcs) {
         const n = this.npcs[id], talking = homeAshore && this.talkTo === id;
-        const want = talking ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
+        const greet = homeAshore && !g.dialogue.open && !g.panels.open && !n.d.rod && Math.hypot(pl.x - n.x, pl.z - n.z) < 3.6;
+        const want = talking || greet ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
         n.face += angDiff(n.face, want) * Math.min(1, dt * 6);
         n.ch.group.rotation.y = n.face;
-        n.ch.animate(dt, talking ? 'idle' : n.pose);
+        n.ch.animate(dt, talking || greet ? 'idle' : n.pose);
         if (n.mark) {
           n.mark.visible = !g.dialogue.open;
           n.mark.position.y = n.y + 2.35 + Math.sin(t * 2.6 + n.x) * 0.1;
@@ -627,12 +643,21 @@ export class Town {
     this.basket.visible = G.s.hold.some((h) => h.bk) && !this.handRod.visible;
 
     // ---- what is within reach ----
+    const previous = this.near;
     this.near = null;
     if (!busy && pl.mode === 'walk' && (!g.fishing.active || g.fishing.state === 'ready')) {
       let best = 9;
       const pickBest = (sp, d) => {
         if (sp.when && !sp.when()) return;
-        if (d < sp.r && d + (sp.pri ?? 0) < best) { best = d + (sp.pri ?? 0); this.near = sp; }
+        if (d >= sp.r) return;
+        let score = d + (sp.pri ?? 0);
+        // Favour the person/counter ahead in close calls. Preserve quest and cargo priorities.
+        if (sp.person || sp.shop) {
+          const forward = (sp.x - pl.x) * Math.sin(pl.face) + (sp.z - pl.z) * Math.cos(pl.face);
+          score -= 0.22 * forward / Math.max(0.5, d);
+          if (sp === previous) score -= 0.16;
+        }
+        if (score < best) { best = score; this.near = sp; }
       };
       if (!this.site) {
         for (const sp of this.spots) pickBest(sp, Math.hypot(sp.x - pl.x, sp.z - pl.z));

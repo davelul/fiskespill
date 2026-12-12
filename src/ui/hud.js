@@ -89,6 +89,8 @@ export class Hud {
       tool('journal', 'J', 'book', 'Journal'),
       tool('chart', 'M', 'map', 'Chart'),
       tool('hold', 'TAB', 'crate', 'Hold')));
+    this.speech = h('div', { class: 'town-speech' });
+    this.el.append(this.speech);
     this.prompt = h('div', { id: 'prompt', class: 'frame hidden' });
     this.hint = h('div', { id: 'hint' });
     this.banner = h('div', { id: 'banner' });
@@ -559,7 +561,44 @@ export class Hud {
     c.fillText(cruise ? 'F helm' : 'W / S', W - 10, 142);
   }
 
-  setPrompt(html) {
+  // A local E replaces the speech bubble. Never draw one over a quest marker.
+  townCues() {
+    const g = this.g, town = g.town, near = town.near;
+    const visible = g.mode === 'town' && !town.site && !g.panels.open && !g.dialogue.open && !g.fishing.active && town.pl.mode === 'walk';
+    this.speech.hidden = !visible;
+    if (!visible) return;
+    const v = this.cuePos ??= g.gfx.target.clone();
+    for (const n of Object.values(town.npcs)) {
+      const d = Math.hypot(n.x - town.pl.x, n.z - town.pl.z);
+      const show = n.here && !n.mark && d < 9 && near?.person !== n;
+      if (!show && !n.cue) continue;
+      if (!n.cue) {
+        n.cue = h('span', { 'aria-hidden': 'true' }, '•••');
+        this.speech.append(n.cue);
+      }
+      n.cue.hidden = !show;
+      if (show) {
+        this._anchor(n.cue, v.set(n.x, n.y + 2.1, n.z));
+        n.cue.style.opacity = Math.min(1, (9 - d) / 2).toFixed(2);
+      }
+    }
+  }
+
+  _anchor(el, point) {
+    const p = this.g.gfx.worldToScreen(point, this.cueScreen ??= {}), z = this.uiScale ?? 1;
+    el.style.left = Math.round(p.x / z) + 'px';
+    el.style.top = Math.round(p.y / z) + 'px';
+  }
+
+  setPrompt(html, target = null) {
+    const n = target?.person, front = target?.front;
+    if (n || front) {
+      this.prompt.classList.add('local');
+      this._anchor(this.prompt, n ? (this.cuePos ??= this.g.gfx.target.clone()).set(n.x, n.y + (n.mark ? 3.35 : 2.14), n.z) : front.anchor);
+    } else if (this.prompt.classList.contains('local')) {
+      this.prompt.classList.remove('local');
+      this.prompt.style.left = this.prompt.style.top = '';
+    }
     if (html === this._prompt) return;
     this._prompt = html;
     this.prompt.classList.toggle('hidden', !html);

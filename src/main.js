@@ -930,6 +930,7 @@ class Game {
   // Context prompt at the bottom of the screen.
   _prompts() {
     const ship = this.ship, hud = this.hud, f = this.fishing, hn = this.hunt;
+    hud.townCues();
     if (this.panels.open || this.sinking || this.dialogue.open) { hud.setPrompt(''); return; }
     if (f.active && !this.nets.mg) {
       let tip = '';
@@ -943,7 +944,7 @@ class Game {
       return;
     }
     if (this.mode === 'town') {
-      hud.setPrompt(this.town.near ? `<kbd>E</kbd> ${this.town.near.label}` : '');
+      hud.setPrompt(this.town.near ? `<kbd>E</kbd> ${this.town.near.label}` : '', this.town.near);
       return;
     }
     if (this.mode !== 'sea') { hud.setPrompt(''); return; }

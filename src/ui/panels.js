@@ -240,6 +240,8 @@ export class Panels {
     el.innerHTML = '';
     // one counter at a time: you walked up to this door
     const SHOP = { market: ['fish', 'Fish Market'], shipyard: ['anchor', 'Carver\'s Shipyard'], tackle: ['hook', 'Tidewell\'s Tackle Shop'], tavern: ['mug', 'The Rusty Anchor'], office: ['scroll', 'Harbour Office'], sushi: ['pot', 'Saltwhistle Sushi'], coral: ['lemon', 'Coral Quay'], iron: ['ingot', 'Ironholm'], frost: ['ice', 'Frostfang Station'], lantern: ['bulb', 'The Last Lantern'], wick: ['map', 'Wick\'s Stall'], orla: ['map', 'Orla\'s Curios'] }[this.tab];
+    el.classList.toggle('counter', this.tab === 'market' || this.tab === 'tackle');
+    el.dataset.shop = this.tab;
     const port = ['coral', 'iron', 'frost', 'lantern'].includes(this.tab) && g.mode === 'sea';
     el.append(h('div', { class: 'head' }, h('h2', {}, icon(SHOP[0]), ' ', SHOP[1]), h('span', { class: 'purse' }, icon('coin'), fmtMoney(s.money))));
     const body = h('div', { class: 'body' });
@@ -281,19 +283,40 @@ export class Panels {
       body.append(h('div', { class: 'note empty' }, 'Nothing on the slab.', h('br'), 'Nell looks at you expectantly.'));
       return;
     }
-    const total = groups.reduce((a, gr) => a + gr.val, 0);
-    const keep = groups.filter((gr) => wanted.has(gr.sp.id));
-    body.append(h('div', { class: 'actions' },
-      this._btn(`Sell everything · ${fmtMoney(total)}`, () => this._sell(slab.slice()), 'gold'),
-      keep.length ? this._btn(`Sell all but contract fish · ${fmtMoney(total - keep.reduce((a, gr) => a + gr.val, 0))}`, () => this._sell(slab.filter((it) => !wanted.has(it.id)))) : null));
+    // Default to keeping every species on the order board. The opt-in lasts one transaction.
+    const free = slab.filter(it => !wanted.has(it.id));
+    const reserved = slab.length - free.length;
+    const include = h('input', { type: 'checkbox' });
+    const count = h('b'), value = h('span', { class: 'money' });
+    const selected = () => include.checked ? slab : free;
+    const sell = this._btn('Sell catch', () => this._sell(selected().slice()), 'gold');
+    const quote = () => {
+      const items = selected();
+      count.textContent = items.length + ' fish';
+      value.textContent = fmtMoney(items.reduce((a, it) => a + salePrice(it), 0));
+      sell.disabled = !items.length;
+    };
+    include.addEventListener('change', quote);
+    quote();
+    body.append(h('div', { class: 'quote' },
+      h('div', {}, h('div', { class: 'lv' }, 'Ready to sell'), count),
+      value, sell),
+      ...(reserved ? [h('label', { class: 'reserve' }, include, `Include ${reserved} fish set aside for orders`)] : []));
+    body.append(h('div', { class: 'sec' }, 'On the slab'));
+    groups.sort((a, b) => Number(wanted.has(a.sp.id)) - Number(wanted.has(b.sp.id)));
     for (const gr of groups) {
       const dm = demandMult(gr.sp.id);
+      const sellGroup = this._btn('Sell', () => this._sell(gr.items), 'small');
+      if (wanted.has(gr.sp.id)) {
+        sellGroup.disabled = true;
+        include.addEventListener('change', () => { sellGroup.disabled = !include.checked; });
+      }
       body.append(h('div', { class: 'fishrow' },
         loadFishThumb(h('img', { class: 'px' }), gr.sp.id),
         h('span', { class: 'n' }, h('b', { class: rarClass(gr.sp.rarity) }, `${gr.items.length > 1 ? gr.items.length + '× ' : ''}${gr.sp.name}`), dm > 1 ? h('span', { class: 'hot' }, `Hot ×${dm}`) : null, wanted.has(gr.sp.id) ? h('span', { class: 'hot order' }, icon('scroll'), 'Order') : null),
         h('span', { class: 'w' }, fmtWeight(gr.kg)),
         h('span', { class: 'v money' }, fmtMoney(gr.val)),
-        this._btn('Sell', () => this._sell(gr.items), 'small')));
+        sellGroup));
     }
   }
 
@@ -667,10 +690,11 @@ export class Panels {
       ? (o.stepsTotal > 0 ? h('span', { class: 'pips' }, Array.from({ length: o.stepsTotal }, (_, i) => h('i', { class: i < o.stepsDone ? 'on' : '' }))) : null)
       : h('span', { class: 'pips' }, tr.tiers.slice(1).map((_, i) => h('i', { class: i < lvl ? 'on' : '' })));
     const hullTag = o.perBoat ? h('span', { class: 'hull-tag' }, o.stepsTotal ? `${o.stepsDone}/${o.stepsTotal} THIS HULL` : 'STOCK ONLY') : null;
+    const shopping = this.tab === 'tackle' && !o.maxed;
     const mid = h('div', { class: 'mid' },
       h('div', { class: 'lv' }, tr.name.toUpperCase(), pips, hullTag),
-      h('div', { class: 't' }, o.cur.name),
-      h('div', { class: 'd' }, tierStats(id, o.cur)));
+      h('div', { class: 't' }, shopping ? o.next.name : o.cur.name),
+      h('div', { class: 'd' }, shopping ? 'Equipped · ' + o.cur.name : tierStats(id, o.cur)));
     const right = h('div', { class: 'right' });
     if (o.maxed) right.append(h('div', { class: 'lv ok' }, 'FULLY UPGRADED'));
     else if (o.hullMaxed) {
@@ -678,7 +702,10 @@ export class Panels {
       if (o.needShip) right.append(h('div', { class: 'req' }, `Next tier on ${o.needShip.name}`));
     } else {
       const deltas = tierDeltas(id, o.cur, o.next);
-      mid.append(
+      if (shopping) {
+        mid.append(h('div', { class: 'gains' }, deltas.join('  ·  ')));
+        if (id === 'lure') mid.append(h('div', { class: 'd' }, o.next.desc));
+      } else mid.append(
         h('div', { class: 'next' }, icon('up'), ` ${o.next.name}`, deltas.map((d) => h('span', { class: 'delta' }, d))),
         h('div', { class: 'd' }, o.next.desc));
       if (o.needShip) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, `Needs ${o.needShip.name}`));
@@ -687,7 +714,7 @@ export class Panels {
       else if (id === 'net' && !G.s.done.q18 && !this.g.quests.finished) right.append(h('div', { class: 'money', style: { opacity: 0.6 } }, fmtMoney(o.next.price)), h('div', { class: 'req' }, 'The net loft is shut. Otis is working on it.'));
       else {
         if (o.half) right.append(h('div', { class: 'req', style: { textAlign: 'right' } }, 'Half price, as promised'));
-        right.append(this._btn(fmtMoney(o.price), () => {
+        right.append(this._btn((shopping ? 'Buy · ' : '') + fmtMoney(o.price), () => {
           if (buyUpgrade(id)) {
             audio.play('buy'); audio.play('equip', { delay: 0.25 });
             this.g.onBoatChanged();
@@ -698,20 +725,35 @@ export class Panels {
             this._refresh();
           }
         }, 'gold', !o.afford));
+        if (shopping) right.append(this._balance(o.price));
       }
     }
     return h('div', { class: 'item', title: tr.blurb }, h('div', { class: 'ico' }, icon(tr.icon)), mid, right);
   }
 
+  _balance(price) {
+    const after = G.s.money - price;
+    return h('div', { class: after >= 0 ? 'd' : 'req' }, fmtMoney(Math.abs(after)) + (after >= 0 ? ' left' : ' short'));
+  }
+
   _tackle(body) {
-    body.append(h('div', { class: 'note' }, '"If it swims, we sell something to catch it." Captain\'s gear carries over to every boat you own, and shows up right on deck.'));
-    for (const id of ['rod', 'line', 'lure']) body.append(this._upgradeRow(id));
-    // a spade for buried treasure (phase G)
-    const SPADE = 150, has = !!G.s.flags.spade;
-    body.append(h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('spade')),
-      h('div', { class: 'mid' }, h('div', { class: 't' }, 'Spade'), h('div', { class: 'd' }, has ? 'In your kit. For where the X is.' : 'For digging where a treasure map puts its X. Every chest ever found was found with one.')),
-      h('div', { class: 'right' }, has ? h('div', { class: 'lv ok' }, 'OWNED') : this._btn(`Buy · ${fmtMoney(SPADE)}`, () => { if (G.s.money < SPADE) { audio.play('error'); return; } G.s.money -= SPADE; G.s.flags.spade = true; audio.play('buy'); this._refresh(); }, 'gold', G.s.money < SPADE))));
-    // nets and harpoons come with the boat now (phase E)
+    body.append(h('div', { class: 'sec' }, 'Gear for all boats'));
+    const tracks = ['rod', 'line', 'lure'];
+    const available = tracks.filter(id => this._affordable([id]));
+    for (const id of available) body.append(this._upgradeRow(id));
+    const price = 150, has = G.s.flags.spade;
+    const spade = h('div', { class: 'item' }, h('div', { class: 'ico' }, icon('spade')),
+      h('div', { class: 'mid' }, h('div', { class: 't' }, 'Spade'), h('div', { class: 'd' }, 'Dig up treasure at the X on your map.')),
+      h('div', { class: 'right' }, has ? h('div', { class: 'lv ok' }, 'OWNED') : [
+        this._btn(`Buy · ${fmtMoney(price)}`, () => {
+          if (G.s.money < price || G.s.flags.spade) return;
+          G.s.money -= price; G.s.flags.spade = true; audio.play('buy'); this._refresh();
+        }, 'gold', G.s.money < price), this._balance(price)]));
+    const canDig = !has && G.s.money >= price;
+    if (canDig) body.append(spade);
+    for (const id of tracks) if (!available.includes(id)) body.append(this._upgradeRow(id));
+    if (!canDig) body.append(spade);
+    // Nets and harpoons are supplied by the boat.
     const gear = [G.s.up.net > 0 && UPGRADE_BY_ID.net.tiers[G.s.up.net].name, G.s.up.harpoon > 0 && UPGRADE_BY_ID.harpoon.tiers[G.s.up.harpoon].name].filter(Boolean);
     body.append(h('div', { class: 'note', style: { opacity: 0.8, margin: '8px 4px' } }, `Nets and harpoons come with your boat, sized to her class.${gear.length ? ` Aboard now: ${gear.join(' and ')}.` : ''}`));
   }

@@ -1,0 +1,83 @@
+// Run against a local static server with node tools/towncheck.js [url].
+// Uses an isolated browser context. No existing saves are read or written.
+const { chromium } = require('playwright');
+
+async function check() {
+  const g = game, t = g.town, s = G.s;
+  const expect = (ok, why) => { if (!ok) throw Error(why); };
+  const find = selector => document.querySelector('#harbor ' + selector);
+  T.manual();
+  g.panels.hideTitle(true);
+  g.hud.show(true);
+  Object.assign(s, { money: 970, ship: 'cutter', boat: true, rod: true, stage: 2, day: 16 });
+  Object.assign(s.up, { rod: 3, line: 3, lure: 2 });
+  g.onBoatChanged(true);
+  g._dock(true);
+  g._ashore();
+  const report = [];
+  for (const [shop, person] of [['market', 'nell'], ['tackle', 'otis']]) {
+    const p = g.harbor.places[shop], n = t.npcs[person];
+    s.open[shop] = false;
+    t.refresh();
+    T.tp(p.x + 0.3, p.z + 0.4);
+    expect(t.near?.shop === shop && t.near.label === 'Read notice', 'Missing notice at ' + shop);
+    T.press('KeyE');
+    expect(!g.panels.harbor && g.hud.hintT > 0, 'Closed counter ' + shop);
+    s.open[shop] = true;
+    t.refresh();
+    T.tp(n.x + 1.2, n.z + 0.4);
+    expect(t.near?.person === n && g.hud.prompt.textContent.includes(n.d.short), 'Talk to ' + person);
+    const trade = t.spots.find(a => a.shop === shop), talk = t.spots.find(a => a.person === n);
+    let sampled = 0;
+    for (let i = -21; i <= 21; i++) for (let j = -21; j <= 21; j++) {
+      const x = p.x + i / 10, z = p.z + j / 10;
+      if (Math.hypot(x - p.x, z - p.z) >= trade.r || !t.canStand(x, z, t.gy(x, z))) continue;
+      expect(Math.hypot(x - n.x, z - n.z) >= talk.r, 'Overlapping spots at ' + shop);
+      sampled++;
+    }
+    expect(sampled > 100, 'Too little walking space at ' + shop);
+    report.push(shop + ' · ' + sampled + ' positions without overlap');
+  }
+  s.open.office = true;
+  T.give(12, 4);
+  s.hold.forEach(h => { h.ld = 'm'; });
+  delete s.hold.at(-1).ld;
+  const keep = s.hold[0].id;
+  s.contracts = [{ id: keep, need: 5, have: 0, reward: 100 }];
+  T.tp(22.5, 11.1);
+  T.press('KeyE');
+  expect(g.panels.tab === 'market' && find('.reserve input') && !find('.reserve input').checked, 'Default order protection');
+  const free = ST.atMarket().filter(it => !s.contracts.some(c => c.id === it.id));
+  const payout = free.reduce((a, it) => a + ST.salePrice(it), 0);
+  find('.quote button').click();
+  expect(s.money === 970 + payout && s.hold.length === 12 - free.length, 'Incorrect sale');
+  expect(find('.quote button').disabled && find('.fishrow button').disabled, 'Order-only state');
+  find('.reserve input').click();
+  find('.quote button').click();
+  expect(s.hold.length === 1 && ST.aboard(s.hold[0]), 'Only sell landed catch');
+  g.panels.closeHarbor();
+  s.money = 970;
+  T.tp(8.2, 45.5);
+  T.press('KeyE');
+  expect(g.panels.tab === 'tackle' && find('.item .t').textContent === 'Feather Jig', 'Wrong upgrade');
+  expect(find('.item .right').textContent.includes('$30 left'), 'Incorrect balance preview');
+  find('.item button').click();
+  expect(s.money === 30 && s.up.lure === 3, 'Incorrect purchase');
+  find('.item .off')?.click();
+  expect(s.money === 30, 'Charged for unavailable gear');
+  g.panels.closeHarbor();
+  T.tick(3);
+  expect(g.hud.prompt.classList.contains('local'), 'Missing counter prompt after exit');
+  return report;
+}
+
+(async () => {
+  const b = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  try {
+    const p = await b.newPage();
+    await p.goto(process.argv[2] || 'http://127.0.0.1:3000/');
+    await p.waitForFunction(() => window.game?.panels.titleEl);
+    await require('./testkit.js')(p);
+    console.log(await p.evaluate(check), 'Sales and tackle checks passed.');
+  } finally { await b.close(); }
+})();
