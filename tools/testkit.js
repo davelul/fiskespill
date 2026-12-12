@@ -38,15 +38,31 @@ module.exports = async (page) => page.evaluate(async () => {
     const until = (fn, max = 3000) => { for (let i = 0; i < max; i++) { if (fn()) return true; T.tick(1); } return false; };
     if (!f.active) { g.pressed.push('Space'); g.keys.add('Space'); T.tick(1); g.keys.delete('Space'); T.tick(3); }
     log.push(f.state);
-    if (f.state !== 'ready') return log;
+    if (f.state !== 'ready' || !until(() => g.rig.pl.mode !== 'auto', 180)) return log;
     g.pressed.push('Space'); g.keys.add('Space'); T.tick(24); g.keys.delete('Space'); T.tick(2);
     log.push(f.state);
     if (!until(() => f.state === 'bite' || f.state === 'ready', 1200)) return log.concat('no bite');
     if (f.state !== 'bite') return log.concat('landed nowhere');
     g.pressed.push('Space'); g.keys.add('Space'); T.tick(1); g.keys.delete('Space');
     log.push(f.state);
-    for (let i = 0; i < 4000 && f.state === 'reel'; i++) { const m = f.mg; if (m.f > m.p) g.keys.add('Space'); else g.keys.delete('Space'); if (m.qte) g.pressed.push(m.qte.key === 'A' ? 'KeyA' : 'KeyD'); T.tick(1); }
-    g.keys.delete('Space');
+    // React through the same held / pressed keys as the player. A fight can
+    // move back to reel after a missed landing, so handle both in one loop.
+    for (let i = 0; i < 4000 && (f.state === 'reel' || f.state === 'gaff'); i++) {
+      const m = f.mg, held = g.keys.has('Space');
+      g.keys.delete('KeyA'); g.keys.delete('KeyD');
+      let reel = true;
+      if (f.state === 'gaff') reel = f.gaff.k >= 0.7;
+      else if (m.jump) reel = m.moodT >= 0.81 * m.moodDur;
+      else if (m.splashWin > 0) reel = true;
+      else if (m.next === 'jump' || m.next === 'dig') reel = false;
+      else if (m.mood === 'dig') reel = !held && m.time - m.lastPump > 0.32;
+      else if ((m.next ?? m.mood) === 'side') g.keys.add(m.dir === 1 ? 'KeyA' : 'KeyD');
+      else if (m.mood === 'run') reel = held && !m.straining;
+      if (reel && !held) g.pressed.push('Space');
+      if (reel) g.keys.add('Space'); else g.keys.delete('Space');
+      T.tick(1);
+    }
+    g.keys.delete('Space'); g.keys.delete('KeyA'); g.keys.delete('KeyD');
     until(() => f.state === 'ready' || f.state === 'idle', 200);
     // dismiss the catch card
     for (let i = 0; i < 90 && g.hud.cardOpen; i++) { if (i % 15 === 14) { g.pressed.push('Space'); g.keys.add('Space'); T.tick(1); g.keys.delete('Space'); } T.tick(1); }

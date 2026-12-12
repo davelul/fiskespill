@@ -200,6 +200,7 @@ export class Town {
       speed: 0, heading: 0, pl,
       model: { parts: { rodRest: { visible: false } } },
       lay: { rodPos: { x: 0, z: 0, side: 1 } },
+      get player() { return self.me; },
       get handRod() { return self.handRod; },
       get stats() { return game.ship.stats; },
       get x() { return pl.x; }, get z() { return pl.z; },

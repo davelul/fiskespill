@@ -93,11 +93,10 @@ export class Hud {
     this.hint = h('div', { id: 'hint' });
     this.banner = h('div', { id: 'banner' });
     this.toasts = h('div', { id: 'toasts' });
-    this.bite = h('div', { id: 'bite', class: 'hidden' }, '!');
     this.warn = h('div', { id: 'warn', class: 'hidden' });
     this.floaters = h('div', { id: 'floaters' });
     this.qpop = h('div', { id: 'qpop' });
-    this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.bite, this.warn, this.qpop);
+    this.el.append(this.prompt, this.hint, this.banner, this.toasts, this.floaters, this.warn, this.qpop);
 
     // marine engine throttle lever gauge (shown at sea on motorized boats)
     [this.thrCanvas, this.thrCtx] = hiCanvas(112, 152, 3);
@@ -105,15 +104,12 @@ export class Hud {
     this.crewPops = h('div', { id: 'crew-pops' });
     this.el.append(this.thrEl, this.crewPops);
 
-    // horizontal minigames (harpoon fight, net haul, cast power)
+    // horizontal minigames (harpoon fight, net haul, charge)
     [this.mghCanvas, this.mghCtx] = hiCanvas(420, 52, 3);
     this.mghT = h('div', { class: 't' }); this.mghS = h('div', { style: { fontSize: '14px', color: 'var(--dim)', minHeight: '18px' } });
     this.mgh = h('div', { id: 'mg-h', class: 'frame hidden' }, this.mghT, this.mghCanvas, this.mghS);
-    // diegetic in-world rod fight arc HUD (tracks the bobber/fish on the water)
-    [this.fightCanvas, this.fightCtx] = hiCanvas(176, 176, 3);
-    this.fightPill = h('div', { class: 'fpill' });
-    this.fightSub = h('div', { class: 'fsub' });
-    this.fightHud = h('div', { id: 'fight-hud', class: 'hidden' }, this.fightCanvas, this.fightPill, this.fightSub);
+    [this.fightCanvas, this.fightCtx] = hiCanvas(120, 60);
+    this.fightHud = h('div', { id: 'fight-hud', class: 'hidden' }, this.fightCanvas);
     this.el.append(this.mgh, this.fightHud);
     this.cardQueue = []; this.card = null; this.cardT = 0;
     this.hintT = 0; this.bannerT = 0; this.lastMoney = -1; this.mapT = 0; this.slow = 0;
@@ -123,8 +119,6 @@ export class Hud {
     bus.on('crewCatch', (c) => this.showCrewCatch(c));
     bus.on('netHaul', (r) => this.showHaul(r));
     bus.on('netIn', (f) => this.showCrewCatch({ sp: f.sp, kg: f.kg, label: `Into the net · ${f.n} / ${f.cap}` }, 2.8));
-    bus.on('bite', () => { this.biteT = 1.2; });
-    bus.on('fishState', (s) => { if (s !== 'bite') this.biteT = 0; });
   }
 
   show(v) { this.el.classList.toggle('hidden', !v); }
@@ -186,12 +180,11 @@ export class Hud {
     const { sp, kg, item } = c, r = RARITY[sp.rarity], sc = sizeClass(sp, kg), tags = [];
     if (c.isNew) tags.push(h('span', { class: 'tag new' }, 'NEW SPECIES'));
     else if (c.record) tags.push(h('span', { class: 'tag rec' }, 'NEW RECORD'));
-    if (sc === 2) tags.push(h('span', { class: 'tag big' }, 'TROPHY SIZE')); else if (sc === 1 && c.full) tags.push(h('span', { class: 'tag big' }, 'LARGE'));
+    else if (sc === 2) tags.push(h('span', { class: 'tag big' }, 'TROPHY SIZE'));
+    else if ((c.streak ?? 0) >= 2) tags.push(h('span', { class: 'tag streak' }, `STREAK ×${Math.min(6, c.streak)}`));
     if (c.grade === 'S') tags.push(h('span', { class: 'tag srank' }, '★ S-RANK +35%'));
     else if (c.grade === 'A' || c.clean) tags.push(h('span', { class: 'tag arank' }, 'A-RANK +20%'));
-    if (c.perfect && c.full) tags.push(h('span', { class: 'tag perf' }, 'PERFECT CAST'));
-    if ((c.streak ?? 0) >= 2) tags.push(h('span', { class: 'tag streak' }, `STREAK ×${Math.min(6, c.streak)}`));
-    if (!c.ok) tags.push(h('span', { class: 'tag bad' }, 'HOLD FULL — RELEASED'));
+    if (!c.ok) tags.splice(0, tags.length, h('span', { class: 'tag bad' }, 'HOLD FULL — RELEASED'));
     this.cLabel = h('div', { id: 'catch-label', class: c.full ? 'full' : '', style: { '--rc': r.color } },
       c.full ? h('div', { class: `rar ${rarClass(sp.rarity)}` }, r.name) : null,
       h('div', { class: `name ${rarClass(sp.rarity)}` }, sp.name),
@@ -389,14 +382,6 @@ export class Hud {
       fb.classList.toggle('hidden', !g.nets.out);
       if (g.nets.out && st.net) fb.firstChild.style.width = (g.nets.fill / st.net.cap) * 100 + '%';
     }
-    // bite marker
-    if (this.biteT > 0 && g.fishing.state === 'bite') {
-      const p = g.gfx.worldToScreen(g.fishing.bobber.position);
-      const z = this.uiScale ?? 1;
-      this.bite.style.left = p.x / z + 'px'; this.bite.style.top = p.y / z + 'px';
-      this.bite.classList.remove('hidden');
-    } else this.bite.classList.add('hidden');
-
     this._throttle();
     this._minigames();
     this._lighthouse();
@@ -581,173 +566,91 @@ export class Hud {
     if (html) this.prompt.innerHTML = html;
   }
 
-  // ---- diegetic in-world rod fight HUD -------------------------------------------
+  // One moving bead. The fish's distance and tail beats carry progress and fatigue.
   _fightHud() {
-    const g = this.g, fi = g.fishing, el = this.fightHud;
-    const show = (fi.state === 'reel' || fi.state === 'gaff') && !!fi.mg && !g.panels.open && !g.dialogue.open;
-    if (!show) {
-      if (!el.classList.contains('hidden')) el.classList.add('hidden');
-      return;
-    }
-    el.classList.remove('hidden');
-    const m = fi.mg, isGaff = fi.state === 'gaff';
-    const z = this.uiScale ?? 1;
-    const p = g.gfx.worldToScreen(fi.bobber.position, this._fhP ??= { x: 0, y: 0 });
-    const W = innerWidth / z, H = innerHeight / z;
-    const sx = clamp(p.x / z, 112, W - 112);
-    const sy = clamp(p.y / z - 8, 108, H - 156);
-    el.style.left = sx.toFixed(1) + 'px';
-    el.style.top = sy.toFixed(1) + 'px';
+    const g = this.g, f = g.fishing, el = this.fightHud;
+    const clear = !g.panels.open && !g.dialogue.open && !g.sinking && !g.nets.mg;
+    const focus = clear && (f.focused || f.state === 'aim' || f.state === 'flying');
+    this.el.classList.toggle('fishing', focus);
+    this.el.classList.toggle('trolling', focus && f.troll && f.state === 'waiting');
+    this.el.classList.toggle('at-risk', focus && !g.ashore && (g.ship.rough > 0.8 || G.s.hp < 0.4));
+    const show = clear && ['aim', 'bite', 'reel', 'gaff'].includes(f.state);
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
 
-    const c = this.fightCtx, S = 176, cx = 88, cy = 88, R = 64;
-    const now = performance.now() * 0.001;
-    const pulse = 0.5 + 0.5 * Math.sin(now * 9);
-    c.clearRect(0, 0, S, S);
+    const z = this.uiScale ?? 1, c = this.fightCtx;
+    const pos = f.state === 'aim' ? f.marker.position : f.fightShadow?.position ?? f.bobber.position;
+    const p = g.gfx.worldToScreen(pos, this._fhP ??= {});
+    const size = innerHeight / (g.gfx.viewH * z);
+    const offset = f.state === 'gaff' ? f.gaffRing.scale.x : f.swimmer?.scale.x * 0.48 || 0.5;
+    el.style.left = clamp(p.x / z, 60, innerWidth / z - 60) + 'px';
+    el.style.top = clamp(p.y / z + 12 + size * offset, 4, innerHeight / z - 64) + 'px';
+    c.clearRect(0, 0, 120, 60);
     c.lineCap = 'round';
-
-    if (isGaff && fi.gaff) {
-      const k = clamp(fi.gaff.k ?? 0, 0, 1.06);
-      const perfect = k >= 0.66 && k <= 0.86;
-      const good = k >= 0.56 && k <= 0.94;
-      // Let the crisp 3D double-rings on the water be the star; show clean top badge + action pill!
-      c.font = '900 12px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillStyle = 'rgba(6, 13, 24, 0.84)';
-      rr(c, cx - 34, cy - 72, 68, 20, 10); c.fill();
-      c.fillStyle = perfect ? '#9fe870' : good ? '#ffe074' : '#ffcf5c';
-      c.fillText(perfect ? 'PERFECT!' : good ? 'NOW!' : 'GAFF', cx, cy - 62);
-
-      const pTxt = good ? 'SPACE · GAFF NOW!' : 'WAIT · LINE UP RING';
-      const pCls = 'fpill ' + (good ? 'good pulse' : 'gold');
-      if (this._fpTxt !== pTxt) { this._fpTxt = pTxt; this.fightPill.textContent = pTxt; }
-      if (this._fpCls !== pCls) { this._fpCls = pCls; this.fightPill.className = pCls; }
-      if (this._fsTxt !== '') { this._fsTxt = ''; this.fightSub.textContent = ''; }
+    const ink = '#082332', ivory = '#fff9e5', gold = '#ffce58', red = '#ff6045';
+    const key = (label, y, color = ivory) => {
+      c.font = '900 14px Nunito, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      const w = c.measureText(label).width + 18;
+      rr(c, 60 - w / 2, y, w, 23, 8);
+      c.fillStyle = ink; c.fill();
+      c.strokeStyle = color; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = color; c.fillText(label, 60, y + 12);
+    };
+    const stroke = (a, b, width, color) => {
+      c.beginPath(); c.moveTo(60 + a, 10); c.lineTo(60 + b, 10);
+      c.strokeStyle = color; c.lineWidth = width; c.stroke();
+    };
+    if (f.state === 'aim') {
+      stroke(-28, 28, 7, ink);
+      stroke(-28, -28 + 56 * f.power, 3.5, f.power === 1 ? gold : ivory);
+      return;
+    }
+    if (f.state === 'bite') { key('SPACE', 2, gold); return; }
+    if (f.state === 'gaff') {
+      if (f.gaff.good) key('SPACE', 1, gold);
       return;
     }
 
-    // --- Left Curved Arc: Tension + Golden Sweet Spot + Red Danger ---
-    const tA0 = Math.PI * 0.78, tA1 = Math.PI * 1.38;
-    const tAng = (v) => lerp(tA0, tA1, clamp(v, 0, 1));
-    // Dark high-contrast halo track
-    c.beginPath(); c.arc(cx, cy, R, tA0, tA1, false);
-    c.lineWidth = 15; c.strokeStyle = 'rgba(6, 13, 24, 0.82)'; c.stroke();
-    // Safe zone band
-    c.beginPath(); c.arc(cx, cy, R, tA0, tAng(m.sweetLo), false);
-    c.lineWidth = 8.5; c.strokeStyle = 'rgba(78, 196, 118, 0.42)'; c.stroke();
-    // Golden Sweet Spot band (glows vividly when actively riding it!)
-    if (m.inSweet && m.reeling) {
-      c.beginPath(); c.arc(cx, cy, R, tAng(m.sweetLo), tAng(m.sweetHi), false);
-      c.lineWidth = 15 + pulse * 3; c.strokeStyle = `rgba(255, 207, 92, ${0.26 + pulse * 0.22})`; c.stroke();
+    const m = f.mg, x = t => 86 * (t - 0.5);
+    stroke(-43, 43, 10, ink);
+    stroke(-43, 43, 4, '#8ccfc6');
+    stroke(x(m.sweetLo), x(m.sweetHi), 6, gold);
+    stroke(x(m.sweetHi) + 3, 43, 4, red);
+    if (m.overload > 0) {
+      stroke(-43, -43 + 86 * m.overload, 5, red);
     }
-    c.beginPath(); c.arc(cx, cy, R, tAng(m.sweetLo), tAng(m.sweetHi), false);
-    c.lineWidth = 9.5; c.strokeStyle = m.inSweet ? '#ffe17a' : 'rgba(255, 207, 92, 0.78)'; c.stroke();
-    // Red Danger band
-    c.beginPath(); c.arc(cx, cy, R, tAng(m.sweetHi), tA1, false);
-    c.lineWidth = 9; c.strokeStyle = m.inRed ? `rgba(255, 70, 56, ${0.78 + pulse * 0.22})` : 'rgba(255, 82, 68, 0.55)'; c.stroke();
-
-    // Live tension fill & crisp needle marker
-    const tCur = tAng(m.tension);
-    const fillCol = m.inRed ? '#ff4438' : m.inSweet ? '#ffd95e' : '#6ee08a';
-    c.beginPath(); c.arc(cx, cy, R, tA0, tCur, false);
-    c.lineWidth = 4.5; c.strokeStyle = fillCol; c.stroke();
-
-    // Overload outer crimson pulse arc when near breaking
-    if (m.overload > 0.02) {
-      c.beginPath(); c.arc(cx, cy, R + 9, tAng(m.sweetHi), lerp(tAng(m.sweetHi), tA1, m.overload), false);
-      c.lineWidth = 3.5; c.strokeStyle = '#ff3326'; c.stroke();
-    }
-
-    // Crisp needle tick perpendicular to tension arc
-    const nx0 = cx + Math.cos(tCur) * (R - 9), ny0 = cy + Math.sin(tCur) * (R - 9);
-    const nx1 = cx + Math.cos(tCur) * (R + 9), ny1 = cy + Math.sin(tCur) * (R + 9);
-    c.beginPath(); c.moveTo(nx0, ny0); c.lineTo(nx1, ny1);
-    c.lineWidth = 5; c.strokeStyle = 'rgba(6, 13, 24, 0.92)'; c.stroke();
-    c.beginPath(); c.moveTo(nx0, ny0); c.lineTo(nx1, ny1);
-    c.lineWidth = 2.6; c.strokeStyle = m.inRed ? '#ff8880' : m.inSweet ? '#fff5c4' : '#ffffff'; c.stroke();
-
-    // --- Right Curved Arc: Reel Progress (0..100%) ---
-    const pA0 = Math.PI * 0.22, pA1 = -Math.PI * 0.38;
-    const pAng = (v) => lerp(pA0, pA1, clamp(v, 0, 1));
-    c.beginPath(); c.arc(cx, cy, R, pA0, pA1, true);
-    c.lineWidth = 15; c.strokeStyle = 'rgba(6, 13, 24, 0.82)'; c.stroke();
-    c.beginPath(); c.arc(cx, cy, R, pA0, pA1, true);
-    c.lineWidth = 8.5; c.strokeStyle = 'rgba(130, 185, 235, 0.22)'; c.stroke();
-    if (m.progress > 0.005) {
-      const pCur = pAng(m.progress);
-      c.beginPath(); c.arc(cx, cy, R, pA0, pCur, true);
-      c.lineWidth = 8.5; c.strokeStyle = m.progress >= 0.85 ? '#7ef0a6' : '#56c6ff'; c.stroke();
-      disc(c, cx + Math.cos(pCur) * R, cy + Math.sin(pCur) * R, 4.2, '#ffffff');
-    }
-
-    // --- Inner Bottom Arc: Fish Stamina (drains toward center) ---
-    if (m.fightTier > 0 || m.stamina < 0.98) {
-      const Rs = 51, span = Math.PI * 0.20;
-      c.beginPath(); c.arc(cx, cy, Rs, Math.PI * 0.5 - span, Math.PI * 0.5 + span, false);
-      c.lineWidth = 8; c.strokeStyle = 'rgba(6, 13, 24, 0.78)'; c.stroke();
-      if (m.stamina > 0.01) {
-        const hs = span * m.stamina;
-        c.beginPath(); c.arc(cx, cy, Rs, Math.PI * 0.5 - hs, Math.PI * 0.5 + hs, false);
-        c.lineWidth = 4.2; c.strokeStyle = m.stamina < 0.35 ? '#ff8b4a' : '#f7ba4d'; c.stroke();
+    const bead = 60 + x(m.tension);
+    disc(c, bead, 10, 7.5, ink);
+    disc(c, bead, 10, 5.5, m.inRed ? red : ivory);
+    if (m.inSweet) disc(c, bead, 10, 2.8, gold);
+    // Remaining fight, separate from the bead that shows line tension.
+    c.save();
+    c.translate(0, 11);
+    stroke(-30, 30, 6, ink);
+    if (m.stamina > 0) stroke(-30, -30 + 60 * m.stamina, 3, '#7ff3dd');
+    c.restore();
+    const move = m.next ?? m.mood;
+    if (move === 'side') {
+      key(m.dir > 0 ? '‹ HOLD A' : 'HOLD D ›', 26, m.bracing ? '#91f1be' : gold);
+      if (m.turns) {
+        for (let i = 0; i < m.turns; i++) disc(c, 60 + 10 * (i - (m.turns - 1) / 2), 55, 3, gold);
       }
+    } else if (move === 'rush') {
+      key('HOLD SPACE', 26, m.takeUp >= m.moodDur * 0.62 ? '#91f1be' : gold);
+    } else if (move === 'dig' && !m.next) {
+      key('TAP SPACE', 26, ivory);
+      for (let i = 0; i < 3; i++) {
+        disc(c, 48 + 12 * i, 54, 4.5, ink);
+        if (i < m.digPumps) disc(c, 48 + 12 * i, 54, 3, gold);
+      }
+    } else if (m.splashWin > 0 || (m.jump && !m.jump.timed && m.bowed && m.moodT >= m.moodDur * 0.74)) {
+      key('SPACE', 26, gold);
+    } else if ((m.jump && !m.jump.timed) || m.straining) {
+      key('EASE', 26, m.inRed ? '#ff977c' : ivory);
+    } else if (m.slack > 0.35 && !m.reeling && (move === 'rest' || move === 'stun')) {
+      key('HOLD SPACE', 26, m.slack > 0.72 ? '#ff977c' : gold);
     }
-
-    // Compact numeric progress & top status tag on the canvas
-    c.font = '900 11px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    const pct = Math.round(m.progress * 100) + '%';
-    c.fillStyle = 'rgba(6, 13, 24, 0.86)';
-    rr(c, cx + 44, cy - 58, 36, 18, 9); c.fill();
-    c.fillStyle = m.progress >= 0.85 ? '#8ff5b0' : '#a8e2ff';
-    c.fillText(pct, cx + 62, cy - 49);
-
-    if (m.inSweet && m.reeling) {
-      c.fillStyle = 'rgba(6, 13, 24, 0.88)';
-      rr(c, cx - 80, cy - 58, 48, 18, 9); c.fill();
-      c.fillStyle = '#ffdf73';
-      c.fillText('1.75×', cx - 56, cy - 49);
-    } else if (m.inRed) {
-      c.fillStyle = 'rgba(130, 18, 18, 0.92)';
-      rr(c, cx - 82, cy - 58, 52, 18, 9); c.fill();
-      c.fillStyle = '#ffd0cc';
-      c.fillText('SNAP!', cx - 56, cy - 49);
-    }
-
-    // --- Persistent Action Pill (never vanishes mid-phase!) ---
-    let pTxt = 'HOLD SPACE · REEL', pCls = 'fpill good';
-    const splashReady = m.splashWin > 0 || (m.mood === 'jump' && m.bowed && !m.splashCountered && (m.moodT / Math.max(0.1, m.moodDur)) >= 0.72);
-    if (splashReady) {
-      pTxt = 'SPACE · SPLASH COUNTER!'; pCls = 'fpill gold pulse';
-    } else if (m.mood === 'stun') {
-      pTxt = 'HOLD SPACE · STUNNED!'; pCls = 'fpill gold';
-    } else if (m.mood === 'jump') {
-      pTxt = 'EASE OFF · LEAP!'; pCls = 'fpill sky';
-    } else if (m.mood === 'side') {
-      if (m.dir > 0) pTxt = m.countered ? '◄ HOLD A + SPACE' : '◄ HOLD A · COUNTER!';
-      else pTxt = m.countered ? 'HOLD D ► + SPACE' : 'HOLD D ► · COUNTER!';
-      pCls = m.countered ? 'fpill good' : 'fpill gold pulse';
-    } else if (m.mood === 'dig') {
-      pTxt = `TAP SPACE · PUMP! (${m.digPumps}/3)`; pCls = 'fpill dig pulse';
-    } else if (m.mood === 'run') {
-      if (m.inRed) { pTxt = 'LET GO · TOO TIGHT!'; pCls = 'fpill bad pulse'; }
-      else if (m.fightTier === 0) { pTxt = 'LET GO · RUNNING'; pCls = 'fpill warn'; }
-      else if (m.dragBraking) { pTxt = 'DRAG BRAKE · FEATHER!'; pCls = 'fpill gold'; }
-      else { pTxt = 'FEATHER SPACE · RUN'; pCls = 'fpill warn'; }
-    } else if (m.next) {
-      const tw = { run: 'WATCH · SURGING…', side: 'BRACE · TURNING…', jump: 'WATCH · LEAPING…', dig: 'BRACE · DIVING…' }[m.next] ?? 'HOLD SPACE · REEL';
-      pTxt = tw; pCls = 'fpill warn';
-    } else if (m.inRed) {
-      pTxt = 'EASE OFF · RED ZONE!'; pCls = 'fpill bad pulse';
-    } else if (m.inSweet && m.reeling) {
-      pTxt = '★ GOLDEN SWEET SPOT'; pCls = 'fpill gold';
-    } else if (m.exhausted) {
-      pTxt = 'HOLD SPACE · EXHAUSTED!'; pCls = 'fpill good';
-    }
-
-    const subTxt = m.exhausted ? 'FISH EXHAUSTED'
-      : m.counters > 0 ? `COUNTERS ×${m.counters}`
-      : m.fightTier === 2 ? (m.known ? m.sp.name.toUpperCase() : 'BIG CATCH')
-      : '';
-    if (this._fpTxt !== pTxt) { this._fpTxt = pTxt; this.fightPill.textContent = pTxt; }
-    if (this._fpCls !== pCls) { this._fpCls = pCls; this.fightPill.className = pCls; }
-    if (this._fsTxt !== subTxt) { this._fsTxt = subTxt; this.fightSub.textContent = subTxt; }
   }
 
   // ---- minigame drawing ----------------------------------------------------------
@@ -757,7 +660,7 @@ export class Hud {
     const well = 'rgba(8,15,28,0.78)', rim = 'rgba(170,205,245,0.45)';
     // horizontal overlay: harpoon fight / net haul / charge meters
     const f = g.hunt.fight, n = g.nets.mg;
-    const charge = g.fishing.state === 'aim' ? g.fishing.power : g.hunt.state === 'charge' ? g.hunt.power : -1;
+    const charge = g.hunt.state === 'charge' ? g.hunt.power : -1;
     const showH = !!f || !!n || charge >= 0;
     this.mgh.classList.toggle('hidden', !showH);
     if (!showH) return;
@@ -800,7 +703,7 @@ export class Hud {
       if (this._mghS !== sHtml) { this._mghS = sHtml; this.mghS.innerHTML = sHtml; }
     } else {
       bar(12, 28, charge, charge > 0.9 ? '#6fdc7a' : '#ffcf5c'); edge(12, 28);
-      const tTxt = g.hunt.state === 'charge' ? 'HARPOON POWER — release to fire' : 'CAST POWER — release to cast';
+      const tTxt = 'HARPOON POWER — release to fire';
       if (this._mghT !== tTxt) { this._mghT = tTxt; this.mghT.textContent = tTxt; }
       if (this._mghS !== '') { this._mghS = ''; this.mghS.textContent = ''; }
     }

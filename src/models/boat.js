@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Builder, SURF } from '../render/builder.js';
 import { MAT } from '../render/materials.js';
 import { shade, mixHex, lerp, smooth, clamp } from '../util.js';
+import { cutterHouse, cutterRails, cutterNet, cutterRig } from './cutter.js';
 import { addUpgradeModels, buildRod, buildHarpoonGun } from './boatparts.js';
 
 const N_ST = 14;
@@ -292,25 +293,37 @@ const STRUCT = {
   },
 
   cutter(b, s, st, y) {
-    const c = s.col, K = skinOf(s);
-    const r = house(b, { x: 0, y, z: 1.1, w: 1.8, l: 2.0, h: 1.95, col: c.cabin, roof: c.roof, trim: c.trim, door: true, nx: 2, nz: 2, skin: K });
-    wheel(b, 0, y, -0.45, c.trim);
-    lifeRing(b, 0.94, y + 1.0, 0.7, Math.PI / 2);
-    const m = mast(b, 0, r.y, 1.5, 2.2, 0xe8e4d8, 0.09, WOOD);
-    b.with(WOOD, () => b.beam([0, r.y + 0.6, 1.5], [0, r.y + 1.3, -1.6], 0.05, 0xe8e4d8, 5)); // boom
-    holdHatch(b, 0, y, -2.3, 1.2, 1.0, 0x6e5a40, PLANK_H);
-    crate(b, -0.95, y, -1.3, 0.45);
-    ropeCoil(b, 0.2, y, 3.0);
-    cleat(b, 0.4, y, 3.4);
+    const c = s.col;
+    const r = cutterHouse(b, y, c);
+    cutterRails(b, st);
+    cutterNet(b, st);
+    railing(b, st, 0.69, 0.99, 0.36, 0xffedc9, 5);
+    wheel(b, 0, y, -0.39, c.trim);
+    lifeRing(b, 0.83, y + 0.63, 0.54, Math.PI / 2);
+    lifeRing(b, -0.83, y + 0.63, 0.54, Math.PI / 2);
+    const m = mast(b, 0, r.y, 1.04, 2.57, 0xb97338, 0.075, WOOD);
+    for (const side of [-1, 1]) {
+      b.beam([0, m.y - 0.29, m.z], [side * 0.88, r.y, 1.65], 0.017, 0x453834, 4);
+      cleat(b, side * 1.31, st[1].sheer + 0.06, st[1].z);
+    }
+    const stem = st[N_ST];
+    b.beam([0, m.y - 0.15, m.z], [0, stem.sheer + 0.08, stem.z + stem.rake], 0.022, 0x493933, 4);
+    holdHatch(b, 0, y, -2.04, 1.08, 0.94, 0xb07543, PLANK_H);
+    ropeCoil(b, -0.52, y, 2.78, 0.24);
+    b.with(PLANK_H, () => {
+      b.box(0, y, 3.6, 0.87, 0.48, 0.58, c.trim);
+      b.box(0, y + 0.48, 3.6, 0.92, 0.085, 0.62, c.deck);
+    });
+    cleat(b, 0, y + 0.565, 3.65);
     anchor(b, st, s);
-    for (const t of [0.3, 0.55]) fender(b, st, t, 1), fender(b, st, t, -1);
     return {
-      obstacles: [{ x0: -1.0, x1: 1.0, z0: 0.0, z1: 2.2 }, { x0: -0.65, x1: 0.65, z0: -2.85, z1: -1.75 }],
+      obstacles: [{ x0: -0.75, x1: 0.75, z0: -0.08, z1: 1.5 }, { x0: -0.54, x1: 0.54, z0: -2.51, z1: -1.57 },
+        { x0: -0.46, x1: 0.46, z0: 3.29, z1: 3.91 }],
       helm: { x: 0, z: -0.95, face: 0 }, roof: r, top: m,
-      stack: { x: -0.55, y: r.y, z: 0.5 }, bow: { x: 0, y, z: 2.9 }, stern: { x: 0, y, z: -3.6 },
-      holdPos: { x: 0.9, y, z: -1.6 }, rodPos: { x: 1.15, z: -0.6, side: 1 }, lightPos: { x: -1.1, y: s.free, z: -3.7 },
-      sonarPos: { x: 0.45, y: r.y, z: 1.4 }, pole: m,
-      crew: [{ x: -1.0, z: -0.6, face: -1.57 }, { x: 0.7, z: 2.75, face: 0.6 }],
+      stack: { x: -0.7, y: r.y, z: 0.25 }, bow: { x: 0, y, z: 2.9 }, stern: { x: 0, y, z: -4.24 },
+      holdPos: { x: 0.98, y, z: -2.25 }, rodPos: { x: 1.15, z: -0.49, side: 1 }, lightPos: { x: -1.1, y: s.free, z: -3.7 },
+      sonarPos: { x: 0.5, y: r.y, z: 1.25 }, pole: m,
+      crew: [{ x: -1.15, z: -0.67, face: -1.57 }, { x: 0.58, z: 2.36, face: 0.6 }],
     };
   },
 
@@ -620,6 +633,7 @@ export function buildBoat(ship, up = {}) {
   parts.flag = makeFlag(0.9 * Math.max(0.8, k), 0.5 * Math.max(0.8, k), ship.col.stripe === 0xf5f5f0 ? ship.col.hull : ship.col.roof, 0xf5f0e0);
   parts.flag.position.set(fp.x, fp.y + 0.05, fp.z);
   group.add(parts.flag);
+  if (ship.id === 'cutter') parts.flag.userData.trimSail = cutterRig(group, lay.top, lay.roof.y);
 
   const deck = {
     y: deckY,
@@ -696,6 +710,7 @@ export function waveFlag(flag, t, relAngle, strength) {
     pos.setY(i, base[i * 3 + 1] - f * f * (1 - strength) * 0.35 * w);
   }
   pos.needsUpdate = true;
+  flag.userData.trimSail?.(t, relAngle, strength);
   flag.rotation.y = relAngle - Math.PI / 2;
 }
 

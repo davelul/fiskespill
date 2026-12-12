@@ -19,9 +19,9 @@ export const SHIPS = [
   {
     id: 'cutter', name: 'Saltwind Cutter', tier: 3, price: 3800,
     desc: 'Wheelhouse, mast and a hull that laughs at chop.',
-    L: 8.6, B: 3.1, draft: 0.6, free: 0.95, bowRise: 0.5, sternRise: 0.08, rake: 0.9, sternW: 0.8, bowPow: 2.2, bulwark: 0.5, planks: 3,
+    L: 8.6, B: 3.4, draft: 0.6, free: 1.04, bowRise: 0.46, sternRise: 0.08, rake: 0.9, sternW: 0.82, bowPow: 3.15, bulwark: 0.59, planks: 3,
     hp: 130, wave: 0.92, speed: 7.8, accel: 3.0, turn: 1.25, hold: 26, crew: 2,
-    col: { hull: 0x2f6f8f, bottom: 0x8a2f2a, stripe: 0xf4e9c8, deck: 0xc49a66, cabin: 0xf4e9c8, roof: 0xc8553d, trim: 0x224a5e },
+    col: { hull: 0x227f87, bottom: 0x963f2c, stripe: 0xf4e9c8, deck: 0xc49a66, cabin: 0xf4e9c8, roof: 0xc8553d, trim: 0x224a5e },
   },
   {
     id: 'trawler', name: 'Marigold Trawler', tier: 4, price: 16500,
