@@ -11,9 +11,9 @@
 
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff, smoothstep } from '../util.js';
-import { WORLD_U, NOISE_GLSL, LAMP_GLSL } from './materials.js';
+import { WORLD_U, NOISE_GLSL, LAMP_GLSL, SEA_HOOK, NWAVE } from './materials.js';
 
-const NW = 8; // wave components: two long swells that only rise in heavy weather, then six wind waves
+const NW = NWAVE; // wave components: two long swells that only rise in heavy weather, then six wind waves
 const NP = 4; // travelling wave packets ("rogue" breakers)
 const NI = 8; // nearby land circles for shallows / shore foam
 const NH = 6; // hulls that part the water
@@ -76,7 +76,7 @@ const swellGain = (x, z, t) => 1 + GAIN * (
 // The wave model in GLSL.
 const WAVES_GLSL = /* glsl */ `
 uniform vec4 uWaveA[${NW}]; // dir.x, dir.z, k, phase
-uniform vec4 uWaveB[${NW}]; // amp, share of the pinch, _, _
+uniform vec4 uWaveB[${NW}]; // amp, share of the pinch, how far its phase moves in WALL_LAG seconds (the wall surge, wallSea), _
 uniform vec4 uPk[${NP}];    // x, z, dir.x, dir.z
 uniform vec4 uPkB[${NP}];   // amp, width, halfLen, _
 uniform float uPinch;
@@ -122,6 +122,30 @@ vec3 seaPoint(vec2 p0, out vec3 tx, out vec3 tz, out float pk) {
   tx = vec3(1.0 - f.x, g.x, -f.y);
   tz = vec3(-f.y, g.y, 1.0 - f.z);
   return vec3(p0.x + d.x * uPinch, y, p0.y + d.y * uPinch);
+}
+`;
+
+// The same sea for the world's own materials (render/materials.js draws the surge on quay walls and rocks with it):
+// only how high the water stands at a spot, now (x) and WALL_LAG seconds ago (y). The warp and the swell's gain are
+// seaPoint's own, above: keep the two in step. (The travelling breakers are left out: they are rare, and far out.)
+const WALL_LAG = 0.42;
+SEA_HOOK.glsl = /* glsl */ `
+vec2 wallSea(vec2 p0) {
+  vec2 q = p0 + ${WARP.toFixed(1)} * vec2(
+    0.58 * sin(p0.y * 0.031 + p0.x * 0.011 + 1.3) + 0.42 * sin(p0.x * 0.019 - p0.y * 0.023 + 4.1) + 0.24 * sin(p0.y * 0.067 - p0.x * 0.041 + 2.2),
+    0.58 * sin(p0.x * 0.029 - p0.y * 0.013 + 2.7) + 0.42 * sin(p0.y * 0.021 + p0.x * 0.017 + 0.6) + 0.24 * sin(p0.x * 0.061 + p0.y * 0.043 + 5.1)
+  );
+  float m = 1.0 + ${GAIN.toFixed(2)} * (
+    0.60 * sin(p0.x * 0.014 + p0.y * 0.009 + uSwash.x * 0.05) * sin(-p0.x * 0.008 + p0.y * 0.013 + 1.7) +
+    0.40 * sin(p0.x * 0.027 - p0.y * 0.019 - uSwash.x * 0.035 + 2.4) * sin(p0.x * 0.011 + p0.y * 0.024 + 0.9)
+  );
+  vec2 y = vec2(0.0);
+  for (int i = 0; i < ${NW}; i++) {
+    vec4 a = uWaveA[i];
+    float ph = dot(a.xy, q) * a.z + a.w;
+    y += uWaveB[i].x * m * vec2(sin(ph), sin(ph + uWaveB[i].z));
+  }
+  return y;
 }
 `;
 
@@ -1628,6 +1652,7 @@ export class Sea {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
+    this.runUp = 0.5;   // how far a crest climbs a wall it meets (m): the surge on quay walls and rocks, and world/surf.js
     this.uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.lights,
       {
@@ -1675,6 +1700,8 @@ export class Sea {
         uStyle: { value: +(new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? 6) },
       },
     ]);
+    // the waves and the coast map are the world's too: its stone draws the surge on walls from them (materials.js)
+    for (const k of ['uWaveA', 'uWaveB', 'uCoast', 'uCoastC']) this.uniforms[k] = WORLD_U[k];
     // lantern uniforms are shared with every lit material
     this.uniforms.uLampPos = WORLD_U.uLampPos;
     this.uniforms.uLampCol = WORLD_U.uLampCol;
@@ -1769,7 +1796,7 @@ export class Sea {
     const u = this.uniforms;
     u.uTime.value = this.time % 3600;
     u.uAmp.value = this.amp;
-    WORLD_U.uSwash.value.set(this.time % 3600, clamp(0.2 + 0.26 * this.amp, 0.2, 0.62), 0, 0);   // the beaches' surf keeps the sea's time
+    WORLD_U.uSwash.value.x = this.time % 3600; WORLD_U.uSwash.value.y = clamp(0.2 + 0.26 * this.amp, 0.2, 0.62);   // the beaches' surf keeps the sea's time
     u.uWind.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
     // wind frame: keep the pattern under the view where it was while the wind turns
     const wf = u.uWF.value, nx = Math.sin(this.windDir), nz = Math.cos(this.windDir), cx = this.cx ?? 0, cz = this.cz ?? 0;
@@ -1797,9 +1824,13 @@ export class Sea {
       steepSum += full * w.k * w.pm;
       w.ph = w.phase;
       u.uWaveA.value[i].set(w.dx, w.dz, w.k, w.ph);
-      u.uWaveB.value[i].set(w.a, w.pm, 0, 0);
+      u.uWaveB.value[i].set(w.a, w.pm, Math.sqrt(9.81 * w.k) * WATER.waveSpeed * WALL_LAG, 0);
     });
     u.uHrms.value = Math.sqrt(hsq / 2);          // how high the sea stands, and how steep, so shading reads the same in any weather
+    // the surge on walls and rocks: how far a big crest climbs above the sea (more in a blow, which drives it at the
+    // wall), and the sea's own measure to judge a crest by
+    this.runUp = clamp(0.6 + 5.0 * u.uHrms.value + 0.5 * Math.max(0, this.wind - 0.4), 0.7, 1.7);
+    WORLD_U.uSwash.value.z = this.runUp; WORLD_U.uSwash.value.w = u.uHrms.value;
     u.uSteep.value = Math.sqrt(steep / 2);
     // Water moves sideways into each crest. A gentle sea is given far more of that than it would have, so its
     // crests still stand up to be seen; the sharpness stays below 1, where the surface would fold over itself.
@@ -2092,6 +2123,8 @@ export class Sea {
 
   // Height of the surface above the point (x, z).
   height(x, z) { return this._here(x, z).y; }
+  // Height of the water that rests at (x, z): what the surge on a wall is drawn from (wallSea in the shader).
+  rest(x, z) { return this._at(x, z).y; }
 
   // How far the water at (x, z) has been carried from where it rests: what makes a floating thing surge and sway.
   drift(x, z, out = {}) { const o = this._here(x, z), k = Math.min(1, 1 / this.pinch); out.x = o.dx * k; out.z = o.dz * k; return out; }

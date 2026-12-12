@@ -3205,18 +3205,20 @@ export function buildHarbor() {
 
   // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
   const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });
+  // timber on piles: the sea goes through under it and does not break on it (world/surf.js)
+  const piled = (q) => { q.noSurf = true; return q; };
   const quays = [
     // the two quay legs: only their basin-side edge touches water, the other three lie inland
     box(-8, 57.5, -8, Q),                                        // land behind the quay leg along z = Q
     box(-8, Q, Q, 57.5),                                         // land behind the quay leg along x = Q
-    box(PIER.x0, PIER.x1, Q, PIER.z1),                           // main pier
-    box(PIER.hx0, PIER.x1, PIER.hz0, PIER.z1),                   // pier head
-    box(J1.x0, J1.x1, J1.z - J1.hw, J1.z + J1.hw),               // side jetty along +X
-    box(J2.x - J2.hw, J2.x + J2.hw, J2.z0, J2.z1),               // side jetty along +Z
+    piled(box(PIER.x0, PIER.x1, Q, PIER.z1)),                    // main pier
+    piled(box(PIER.hx0, PIER.x1, PIER.hz0, PIER.z1)),            // pier head
+    piled(box(J1.x0, J1.x1, J1.z - J1.hw, J1.z + J1.hw)),        // side jetty along +X
+    piled(box(J2.x - J2.hw, J2.x + J2.hw, J2.z0, J2.z1)),        // side jetty along +Z
     box(SLIP.x0, SLIP.x1, Q, 19.6),                              // slipway, down to where it meets the water
   ];
   // the parts of later town stages, handed to the sea only while they stand
-  const rowQuay = box(ROW.x0, ROW.x1, ROW.z0, ROW.z1), j3Quay = box(J3.x0, J3.x1, J3.z - J3.hw, J3.z + J3.hw), moleQuay = box(MOLE.x0, MOLE.x1, MOLE.z0, MOLE.z1);
+  const rowQuay = box(ROW.x0, ROW.x1, ROW.z0, ROW.z1), j3Quay = piled(box(J3.x0, J3.x1, J3.z - J3.hw, J3.z + J3.hw)), moleQuay = box(MOLE.x0, MOLE.x1, MOLE.z0, MOLE.z1);
   const setQuay = (q, on) => { const i = quays.indexOf(q); if (on && i < 0) quays.push(q); else if (!on && i >= 0) quays.splice(i, 1); };
   const setCols = (list, on) => { for (const c of list) { const i = colliders.indexOf(c); if (on && i < 0) colliders.push(c); else if (!on && i >= 0) colliders.splice(i, 1); } };
 

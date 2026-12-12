@@ -35,10 +35,10 @@ export class Outpost {
     this.props.push({ group: isl.group, x: p.x, z: p.z, r: isl.solidR ?? R * 0.84, isle: isl.isle ?? 1, isleR: R, ph: 0, place: this.place, port });
     const J = isl.jetty;
     if (J) {
-      for (let z = J.z0 + 2; z <= J.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x + J.x, z: p.z + z, r: 1.6, isle: null, ph: 0 });
-      this.props.push({ group: new THREE.Group(), x: p.x + J.x, z: p.z + (J.z0 + J.z1) / 2, r: 0, box: { x: p.x + J.x, z: p.z + (J.z0 + J.z1) / 2, hx: J.hw, hz: (J.z1 - J.z0) / 2 }, isle: null, ph: 0 });
+      for (let z = J.z0 + 2; z <= J.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x + J.x, z: p.z + z, r: 1.6, isle: null, ph: 0, noSurf: true });
+      this.props.push({ group: new THREE.Group(), x: p.x + J.x, z: p.z + (J.z0 + J.z1) / 2, r: 0, box: { x: p.x + J.x, z: p.z + (J.z0 + J.z1) / 2, hx: J.hw, hz: (J.z1 - J.z0) / 2, noSurf: true }, isle: null, ph: 0 });
     }
-    for (const b of isl.boxes ?? []) this.props.push({ group: new THREE.Group(), x: p.x + b.x, z: p.z + b.z, r: 0, box: { x: p.x + b.x, z: p.z + b.z, hx: b.hx, hz: b.hz }, isle: null, ph: 0 });
+    for (const b of isl.boxes ?? []) this.props.push({ group: new THREE.Group(), x: p.x + b.x, z: p.z + b.z, r: 0, box: { x: p.x + b.x, z: p.z + b.z, hx: b.hx, hz: b.hz, noSurf: !!b.noSurf }, isle: null, ph: 0 });
     p.r = R;
     for (const l of this.lamps) this.props.push({ group: new THREE.Group(), x: l.x + p.x, z: l.z + p.z, r: 0, isle: null, ph: 0, light: { y: l.y, color: l.color ?? 0xffc27a, range: l.range ?? 9 } });
     for (const l of isl.glows ?? []) this.props.push({ group: new THREE.Group(), x: l.x + p.x, z: l.z + p.z, r: 0, isle: null, ph: 0, light: { y: l.y, color: l.color, range: l.range } });

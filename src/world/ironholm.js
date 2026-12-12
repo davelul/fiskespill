@@ -114,8 +114,8 @@ export class Ironholm {
     game.scene.add(isl.group);
     this.group = isl.group;
     this.props.push({ group: isl.group, x: p.x, z: p.z, r: R * 0.84, isle: 1, isleR: R, ph: 0, place: 'ironholm', port: 'iron' });
-    for (let z = JETTY.z0 + 2; z <= JETTY.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + z, r: 1.6, isle: null, ph: 0 });
-    this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, r: 0, box: { x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, hx: JETTY.hw, hz: (JETTY.z1 - JETTY.z0) / 2 }, isle: null, ph: 0 });
+    for (let z = JETTY.z0 + 2; z <= JETTY.z1; z += 3) this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + z, r: 1.6, isle: null, ph: 0, noSurf: true });
+    this.props.push({ group: new THREE.Group(), x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, r: 0, box: { x: p.x, z: p.z + (JETTY.z0 + JETTY.z1) / 2, hx: JETTY.hw, hz: (JETTY.z1 - JETTY.z0) / 2, noSurf: true }, isle: null, ph: 0 });
     p.r = R;
     for (const l of isl.lamps) this.props.push({ group: new THREE.Group(), x: l.x + p.x, z: l.z + p.z, r: 0, isle: null, ph: 0, light: { y: l.y, color: 0xffc27a, range: 9 } });
     // the furnace throws a warm light across the yard

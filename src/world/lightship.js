@@ -116,7 +116,7 @@ export class Lightship extends Outpost {
     this.lamp = isl.lamp;
     return {
       group: isl.group, lamps: isl.lamps, jetty: JETTY, R, solidR: R * 0.8,
-      boxes: [{ x: HULL.x, z: (HULL.z0 + HULL.z1) / 2, hx: HULL.beam / 2, hz: (HULL.z1 - HULL.z0) / 2 }],
+      boxes: [{ x: HULL.x, z: (HULL.z0 + HULL.z1) / 2, hx: HULL.beam / 2, hz: (HULL.z1 - HULL.z0) / 2, noSurf: true }],
       glows: [{ x: MAST.x, z: MAST.z, y: HULL.deck + MAST.h, color: 0xffe2a0, range: 46 }, { x: HULL.x + 2.6, z: -8.4, y: HULL.deck + 1.3, color: 0xffc27a, range: 7 }],
       spots: { keeper: [STALL.x + 1.1, STALL.z - 1.1, -0.6, 'idle'] },
       stall: { x: STALL.x + 1.4, z: STALL.z + 0.6, label: 'Trade with the Keeper' },

@@ -25,6 +25,7 @@ const toonRamp = gradient([0.38, 0.38, 0.6, 0.82, 1.0, 1.0]);
 // World lighting shared by every lit material and the sea
 // ---------------------------------------------------------------------------
 export const NLAMP = 28;
+export const NWAVE = 8;   // the sea's wave components (render/water.js)
 export const WORLD_U = {
   uTexel: { value: 0.06 },                                                              // world size of one screen texel
   uLampPos: { value: Array.from({ length: NLAMP }, () => new THREE.Vector4(0, 0, 0, 0)) }, // xyz, range (0 = off)
@@ -44,8 +45,18 @@ export const WORLD_U = {
   uRimStr: { value: 0 },                                                                 // rim light intensity
   uWindVec: { value: new THREE.Vector2(0.18, 0.14) },                                    // wind direction * strength for foliage sway
   uWarmBounce: { value: new THREE.Color(0xdca878) },                                     // warm indirect ground-bounce (fake GI)
-  uSwash: { value: new THREE.Vector4(0, 0.24, 0, 0) },                                   // the surf on the beaches: x the sea's clock (s), y how high the water runs up the sand (m)
+  // the surf on the land: x the sea's clock (s), y how high the water runs up the sand (m), z how far a big crest
+  // climbs a wall or a rock above the sea (m), w the height the sea runs at (rms, m)
+  uSwash: { value: new THREE.Vector4(0, 0.24, 0, 0.05) },
+  // the sea's own waves and its coast map (render/water.js fills them, and reads them here): the surge on walls
+  uWaveA: { value: Array.from({ length: NWAVE }, () => new THREE.Vector4()) },
+  uWaveB: { value: Array.from({ length: NWAVE }, () => new THREE.Vector4()) },
+  uCoast: { value: null },
+  uCoastC: { value: new THREE.Vector4(0, 0, 1, 0) },
 };
+// How high the sea stands at a spot, for the surface shader: vec2 wallSea(vec2 xz), now and a moment ago. The sea
+// (render/water.js) puts its own wave model here when it loads; without a sea there is no surge.
+export const SEA_HOOK = { glsl: 'vec2 wallSea(vec2 p0) { return vec2(0.0); }' };
 
 // Hash / noise / dither helpers shared by the surface shader and the sea.
 export const NOISE_GLSL = /* glsl */ `
@@ -129,6 +140,11 @@ uniform vec3 uRimCol;
 uniform float uRimStr;
 uniform vec3 uWarmBounce;
 uniform vec4 uSwash;
+uniform vec4 uWaveA[${NWAVE}];
+uniform vec4 uWaveB[${NWAVE}];
+uniform sampler2D uCoast;   // r: how far this patch of sea is from land (/ 48 m), 0 on land
+uniform vec4 uCoastC;       // its centre x, z, width in metres, and 1 once it has been drawn
+float seaFrom(vec2 p) { return textureLod(uCoast, vec2(p.x - uCoastC.x, uCoastC.y - p.y) / uCoastC.z + 0.5, 0.0).r * 48.0; }
 varying vec4 vSurf;
 float sTx; // size of one screen texel in pattern units
 varying vec3 vWPos;
@@ -488,7 +504,7 @@ export function extendToon(mat) {
       // little toward the camera, so it never sinks into the surface it lies on)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSurf = surf;\nif (surf.w < 0.0) { mvPosition.z += 0.007 * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mvPosition; }\n#ifdef USE_INSTANCING\nvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL)
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL + LAMP_GLSL + SURF_GLSL + SEA_HOOK.glsl)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         vec3 wN = inverseTransformDirection(normal, viewMatrix);
         int gSid = int(vSurf.z + 0.5);
@@ -531,6 +547,63 @@ export function extendToon(mat) {
             float fo = clamp(max(edge * (ph < 0.2 ? 1.0 : 0.8), lace * (0.45 + 0.55 * (1.0 - deep))), 0.0, 1.0);
             diffuseColor.rgb = mix(diffuseColor.rgb, film, under * 0.8);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.99, 1.0), fo * under);
+          }
+        }
+        // The surge on a wall. Where the sea stands against stone (a quay wall, a mole, armour rock, a skerry) each
+        // crest that comes in climbs it: a sheet of broken water with a white lip runs up the face, hangs there and
+        // drains back in threads. It is the sea's own height at the spot that lifts it (wallSea: the very waves that
+        // are drawn), so the water climbs as the crest arrives and runs along the wall with it, a big crest high and
+        // a small one hardly at all. Only stone that has open water before it (the coast map), and never timber: a
+        // jetty stands on piles and lets the sea through.
+        if ((gSid == 6 || gSid == 11 || gSid == 18) && !beachy && uSwash.z > 0.001 && vWPos.y > -0.8 && vWPos.y < uSwash.z * 1.45 + uSwash.w * 3.6 + 0.25) {
+          vec2 hs = wallSea(vWPos.xz);
+          vec2 upK = smoothstep(vec2(-0.5), vec2(2.0), hs / max(uSwash.w, 0.02));
+          upK *= 0.35 + 0.65 * upK;                                     // (world/surf.js judges a crest by the same measure)
+          float ragA = sN(vWPos.xz * 0.8 + vec2(uSwash.x * 0.3, 1.7)) - 0.5, ragB = sN(vWPos.xz * 2.9 + vec2(4.0, -uSwash.x * 0.45)) - 0.5;
+          float steepK = 1.0 - smoothstep(0.12, 0.6, wN.y);              // 1 on a wall, 0 on the top and the shoulders of a rock
+          float runK = uSwash.z * mix(0.45, 1.0, steepK);                // it is a wall that throws the water up: over a flat it only washes
+          vec2 top = hs + runK * upK * (1.0 + ragA * 0.5) + ragB * 0.1 * upK;
+          float y = vWPos.y, fw = max(fwidth(y) * 1.2, 0.004);
+          float reach = runK * 0.8 + uSwash.w * 1.6 + ragA * 0.2;              // the stone stays wet as high as the big ones come
+          if (y < max(max(top.x, top.y), reach) + fw * 2.0 + 0.06) {
+            float gate = 1.0;
+            if (uCoastC.w > 0.5) {
+              vec2 hn = wN.xz; float hl = length(hn), cd;
+              if (hl > 0.25) { hn /= hl; cd = max(seaFrom(vWPos.xz + hn * 1.3), seaFrom(vWPos.xz + hn * 2.6)); }
+              else cd = max(max(seaFrom(vWPos.xz + vec2(2.0, 0.0)), seaFrom(vWPos.xz - vec2(2.0, 0.0))), max(seaFrom(vWPos.xz + vec2(0.0, 2.0)), seaFrom(vWPos.xz - vec2(0.0, 2.0))));
+              gate = smoothstep(0.2, 0.8, cd);
+            }
+            if (gate > 0.01) {
+              diffuseColor.rgb *= mix(1.0, 0.74, gate * (1.0 - smoothstep(reach - 0.08, reach + 0.06, y)) * (1.0 - wlWet));
+              float along = vWPos.x + vWPos.z * 0.73;
+              float run = sN(vec2(along * 5.5, y * 1.3 + uSwash.x * 1.7)) * 0.62 + sN(vec2(along * 13.0 + 7.0, y * 2.2 + uSwash.x * 2.6)) * 0.38;   // threads running down the face
+              float under = 1.0 - smoothstep(top.x - fw, top.x + fw, y);
+              if (under > 0.001) {
+                float d = top.x - y, span = max(top.x - hs.x, 0.03);            // below the lip, and how high the sheet stands above the sea
+                float lz = sN(vWPos.xz * 2.6 + vec2(uSwash.x * 0.3, 0.0)) * 0.6 + sN(vWPos.xz * 6.1 - vec2(0.0, uSwash.x * 0.25)) * 0.4;
+                // the white along its top: unbroken on a dressed wall, torn into runs of froth on rough rock
+                float torn = mix(1.0, smoothstep(0.34, 0.6, lz), gSid == 11 ? 0.85 : 0.2);
+                float lip = (1.0 - smoothstep(0.0, 0.04 + 0.2 * span + fw * 2.0, d)) * torn;
+                float air = clamp(1.0 - d / (span * 1.1 + 0.04), 0.0, 1.0);     // broken water high in the sheet, green water at its foot
+                float rise = clamp((top.x - top.y) / (uSwash.z * 0.3 + 0.02), 0.0, 1.0);   // 1 while it climbs
+                float white = lip + (0.4 + 0.45 * rise) * air * smoothstep(0.3, 0.62, run + air * 0.3);
+                // over the top and the shoulders of a rock it is a thin wash with a fine edge and a little lace, not a
+                // wall of white
+                float wash = max(smoothstep(0.56, 0.7, lz) * 0.3, (1.0 - smoothstep(0.0, 0.02 + fw * 2.5, d)) * 0.8 * torn);
+                white = clamp(mix(wash, white, steepK), 0.0, 1.0);
+                vec3 body = mix(diffuseColor.rgb * vec3(0.55, 0.82, 0.86), uBounceCol * 1.3, 0.6);
+                diffuseColor.rgb = mix(diffuseColor.rgb, body, under * gate * mix(0.42, 0.86, steepK));
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.985, 1.0), white * under * gate);
+                // broken water is bright with the whole sky's light: it shows on a wall that stands in shadow too
+                totalEmissiveRadiance += uSkyRef * ((0.26 * white + 0.06) * under * gate * (1.0 - 0.75 * uNight));
+              }
+              // what it leaves as it drains: threads of white still running down where the water stood a moment ago
+              float left = (1.0 - under) * (1.0 - smoothstep(top.y - fw, top.y + fw * 2.0, y));
+              if (left > 0.001) {
+                float k = clamp((top.y - y) / max(top.y - top.x, 0.02), 0.0, 1.0);          // 1 at the water, 0 where it reached
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.975, 1.0), smoothstep(0.5, 0.68, run + k * 0.22) * left * gate * (0.3 + 0.55 * k) * (0.3 + 0.7 * steepK));
+              }
+            }
           }
         }
         float sWet = uWet * smoothstep(0.5, 0.9, wN.y);

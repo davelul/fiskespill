@@ -195,39 +195,22 @@ export class Fx {
       this._drop(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), dx * sp + rand(-1, 1) * spread * power * 0.4, rand(0.5, 1.2) * power * 0.8, dz * sp + rand(-1, 1) * spread * power * 0.4, rand(0.08, 0.2), rand(0.5, 1.1), 0xeaf6ff, 12, 0.9);
     }
   }
-  // A crest breaking on a wall or a rock (world/surf.js): its top goes up as spray along a stretch of the wall
-  // (width metres), thrown a little back out to sea (nx, nz: the way the wall faces), and froth is left at its foot.
-  // power 0.12 (a slap in a calm) .. 1.7 (a storm sea going over the top).
+  // The top of a surge coming off a wall (world/surf.js): (x, z) on the wall and y where the sheet of water on it
+  // tops out, (nx, nz) the way out to sea, power 0..1.6 the size of the crest, width the stretch of wall. The lip of
+  // the sheet breaks into a fringe of drops that go up a little and fall straight back; a little froth is left at
+  // the foot. Fine drops and few of them: it is the water on the wall that shows the wave, not this.
   wallSpray(x, y, z, nx, nz, power, width = 2.3, color = 0xeef7ff) {
-    const tx = -nz, tz = nx, half = width * 0.55, up = 2.3 + 4.2 * Math.sqrt(power);
-    const n = Math.round(7 + power * 18);
+    const tx = -nz, tz = nx, half = width * 0.5, up = 1.0 + 2.1 * Math.sqrt(power);
+    const n = Math.round(3 + power * 9);
     for (let i = 0; i < n; i++) {
-      const al = rand(-1, 1), f = rand(0.4, 1), out = rand(0.15, 1.2) * (0.5 + power * 0.8);
-      this._drop(x + tx * al * half + nx * 0.25, y + 0.05, z + tz * al * half + nz * 0.25,
-        nx * out + tx * al * 0.9, up * f, nz * out + tz * al * 0.9,
-        rand(0.09, 0.2) * (0.85 + 0.45 * power), rand(0.5, 0.85) + 0.35 * power * f, color, 10.5, 0.5);
+      const al = rand(-1, 1), f = rand(0.35, 1), out = rand(0.05, 0.5) * (0.6 + power * 0.5);
+      this._drop(x + tx * al * half + nx * 0.06, y - rand(0, 0.12), z + tz * al * half + nz * 0.06,
+        nx * out + tx * al * 0.35, up * f, nz * out + tz * al * 0.35,
+        rand(0.04, 0.085) * (0.9 + 0.35 * power), rand(0.3, 0.55) + 0.15 * power * f, color, 10.5, 0.4);
     }
-    // the heavy water in the middle of it: a few gouts that go highest
-    const g = power > 0.3 ? Math.round(2 + power * 5) : 0;
-    for (let i = 0; i < g; i++) {
-      const al = rand(-0.6, 0.6), out = rand(0.2, 0.8);
-      this._drop(x + tx * al * half + nx * 0.2, y + 0.1, z + tz * al * half + nz * 0.2,
-        nx * out + tx * al * 0.5, up * rand(0.85, 1.15), nz * out + tz * al * 0.5,
-        rand(0.26, 0.42) * (0.7 + 0.4 * power), rand(0.6, 0.9) + 0.3 * power, color, 10.5, 0.3);
-    }
-    // and the white of it where it strikes: a burst of broken water that swells and is gone
-    if (power > 0.25) for (let i = 0; i < 2; i++) {
-      const al = rand(-0.5, 0.5) * half;
-      const p = this.smoke.spawn();
-      p.x = x + tx * al + nx * 0.15; p.y = y + 0.25; p.z = z + tz * al + nz * 0.15; p.vx = nx * 0.5; p.vy = up * rand(0.28, 0.42); p.vz = nz * 0.5;
-      p.size = 0.3 + 0.25 * power; p.grow = 0.6 + 0.7 * power; p.life = rand(0.36, 0.54) + 0.12 * power; p.color = color;
-    }
-    const m = power > 0.6 ? 3 : 2;
-    for (let i = 0; i < m; i++) {
-      const o = rand(0.5, 1.7), al = rand(-1, 1) * half;
-      this.foamAt(x + nx * o + tx * al, z + nz * o + tz * al, rand(0.8, 1.4) * (0.7 + 0.5 * power), rand(1.5, 2.6), nx * rand(0.3, 0.9), nz * rand(0.3, 0.9));
-    }
-    this.sea?.ripple?.(x + nx * 0.9, z + nz * 0.9, -clamp(0.1 + power * 0.22, 0.1, 0.5), clamp(0.5 + power * 0.4, 0.5, 1.1));
+    const o = rand(0.5, 1.2), al = rand(-1, 1) * half;
+    this.foamAt(x + nx * o + tx * al, z + nz * o + tz * al, rand(0.6, 1.0) * (0.7 + 0.4 * power), rand(1.4, 2.2), nx * rand(0.2, 0.6), nz * rand(0.2, 0.6));
+    this.sea?.ripple?.(x + nx * 0.7, z + nz * 0.7, -clamp(0.06 + power * 0.12, 0.06, 0.3), clamp(0.45 + power * 0.3, 0.45, 0.9));
   }
   spark(x, y, z, color = 0x7de8ff, n = 6, power = 2) {
     for (let i = 0; i < n; i++) this._drop(x, y, z, rand(-1, 1) * power, rand(0.2, 1.5) * power, rand(-1, 1) * power, rand(0.06, 0.13), rand(0.3, 0.8), color, 4, 0);
