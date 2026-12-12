@@ -63,10 +63,6 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #clock .wx .ic { color: var(--gold); width: 20px; height: 20px; }
 #clock .wind { display: inline-flex; align-items: center; gap: 3px; color: var(--sky); }
 #wind-arrow { display: inline-flex; transition: transform 0.6s; }
-#lh-glow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1; }
-#lh-glow i { position: absolute; left: -46px; top: -46px; width: 92px; height: 92px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 240, 190, 0.95) 0%, rgba(255, 214, 120, 0.45) 22%, rgba(255, 200, 100, 0) 68%); animation: lhPulse 4s ease-in-out infinite; }
-#lh-glow span { position: absolute; left: 0; top: 30px; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; color: #ffe2a6; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
-@keyframes lhPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 #quest .where { margin-top: 4px; font-size: 13px; font-weight: 800; color: #ffe2a6; display: flex; align-items: center; gap: 5px; }
 #quest .where svg { width: 15px; height: 15px; flex: none; }
 #minimap { width: 184px; height: 184px; padding: 6px; }
@@ -387,7 +383,7 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #fight-hud canvas { display: block; filter: drop-shadow(0 2px 2px #041a2680); }
 #hud :is(#toolbar, #hud-tr, #hud-left, #throttle, #quest, #bounties) { transition: opacity .25s; }
 #hud.fishing :is(#toolbar, #quest, #bounties),
-#hud.fishing:not(.trolling) :is(#hud-tr, #throttle, #lh-glow),
+#hud.fishing:not(.trolling) :is(#hud-tr, #throttle),
 #hud.fishing:not(.at-risk) #hud-left { opacity: 0; }
 #hud.fishing:not(.trolling) #toasts { top: 14px; }
 #hud.fishing #prompt { bottom: 22px; font-size: 16px; padding: 6px 14px; }

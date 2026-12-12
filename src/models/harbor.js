@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { Builder, SURF } from '../render/builder.js';
 import { MAT, toon } from '../render/materials.js';
+import { markCoast } from '../render/water.js';
 import { shade, mixHex, lerp, clamp, smoothstep, noise2, makeRng, angDiff } from '../util.js';
 import { buildBoat, makeFlag, waveFlag } from './boat.js';
 import { buildCharacter, OUTFITS } from './character.js';
@@ -2487,6 +2488,7 @@ export function buildHarbor() {
   const ground = g.build({ castShadow: false });
   const town = b.build();
   group.add(ground, town);
+  markCoast(ground); markCoast(town);   // the sea's coast map (render/water.js): quays, breakwater, beaches, rocks
 
   // Helper to emit night-lit lantern panes into a stage's glow builder for newly added lampPosts.
   const emitLampGlows = (bg, lampList) => {
@@ -2907,7 +2909,7 @@ export function buildHarbor() {
   gbd.surf(0);
   for (const x of [0.1, 0.95]) { gbd.beam([x, QY + 0.8, -7.0], [x, 1.22, -3.6], 0.035, C.white, 4); gbd.box(x, QY, -7.0, 0.07, 0.8, 0.07, C.white); gbd.box(x, 0.42, -3.6, 0.07, 0.8, 0.07, C.white); gbd.beam([x, QY, -7.0], [x, 0.42, -3.6], 0.05, C.dark, 4); }
   const gangway = gbd.mesh();
-  stage.add(pontoon, gangway); stage.position.set(PIER.x1 + 0.6, 0, DOCK.z); group.add(stage);
+  stage.add(pontoon, gangway); stage.position.set(PIER.x1 + 0.6, 0, DOCK.z); group.add(markCoast(stage));
   function setDockBeam(beam = 10) {
     const w = clamp(DOCK.x - beam / 2 - 0.45 - stage.position.x, 0, 4.2);
     stage.visible = w >= 1.3;
@@ -3018,8 +3020,10 @@ export function buildHarbor() {
       const d2 = clamp(proj < 0 ? -proj : 36, 26, 370);
       beamL1.x = bx + sx * d1; beamL1.z = bz + cz * d1; beamL1.range = lerp(22, 42, clamp((d1 - 36) / 280, 0, 1)); beamL1.power = 0.85 * bk * farFade;
       beamL2.x = bx - sx * d2; beamL2.z = bz - cz * d2; beamL2.range = lerp(22, 42, clamp((d2 - 36) / 280, 0, 1)); beamL2.power = 0.85 * bk * farFade;
+      sea?.uniforms.uBeam.value.set(bx, bz, a, bk * farFade);   // the sweep on the water (render/water.js)
     } else {
       beamL1.power = beamL2.power = 0;
+      if (sea) sea.uniforms.uBeam.value.w = 0;
     }
     group.visible = ashore || dist < 420;
     if (!group.visible) return;
@@ -3197,7 +3201,7 @@ export function buildHarbor() {
   bunting(b2, [31, QY + 3.16, 12.9], [36.5, QY + 3.16, 12.9], 0.4); bunting(b2, [36.5, QY + 3.16, 12.9], [36.1, QY + 8.5, 6.15], 0.6);
   bunting(b2, [12.9, QY + 3.16, 33], [12.9, QY + 3.16, 44], 0.7);
   bunting(b2, [12, T2 + 2.86, -5], [22, T2 + 2.86, -5], 0.6); bunting(b2, [-5, T2 + 2.86, 12], [-5, T2 + 2.86, 22], 0.6);
-  const stage2 = b2.build({ castShadow: false }); group.add(stage2);
+  const stage2 = b2.build({ castShadow: false }); group.add(markCoast(stage2));
 
   // Quay edges and pier decks as world XZ boxes (centre + half extents) for the sea to lap against.
   const box = (xa, xb, za, zb) => ({ x: r2((xa + xb) / 2), z: r2((za + zb) / 2), hx: r2((xb - xa) / 2), hz: r2((zb - za) / 2) });

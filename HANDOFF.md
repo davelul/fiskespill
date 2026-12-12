@@ -27,8 +27,10 @@ away. The story ends with a choice: kill it or let it sleep.
 - **Keep it original.** Never recreate an existing game's name, characters, art, music or levels.
 - **The water look** was redone on 9 December 2026 at the owner's request (`uStyle` 5 in
   `src/render/water.js`, "mellomting": crisp bands on brighter fields, slow glints and whitecaps that never
-  flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style. The owner chose it
-  from trials; ask before changing it. The drifting weed and sticks were removed on 11 December 2026 (the
+  flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style.
+  Since 10 December the default is `uStyle` 6 ("painterly HD", the owner's own commit 24c400f), and on
+  11 December he asked for a visual lift of it (the "havløft", see the end of this file). Ask before changing
+  the look. The drifting weed and sticks were removed on 11 December 2026 (the
   owner found the sea cluttered); the wake, foam and passing waves show speed now.
 - **The sea must never race, snow or "load in" (owner's rule, 9 Dec 2026).** He has caught this three times:
   snow on lamp reflections while zooming, waves racing for 15 s after Continue, whitecaps racing when the
@@ -72,8 +74,8 @@ game is mainly single-player, and new work is not tested in co-op.
 
 Phase A (navigation, 11 Dec 2026): no minimap at sea and no M chart until Amos's harbour chart (quest 12,
 `hasChart()` in `state.js`); Mayor Brine's pocket compass (quest 7, `hasCompass()`) draws a compass rose with a
-gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. The Saltwhistle Light glows on
-the edge of the screen when it is out of view (`hud._lighthouse`, up to 9 km). Quest places are never drawn on
+gold HOME needle in the minimap frame; sonar without a chart draws a sonar screen. There is NO screen-edge glow toward
+the Saltwhistle Light (removed 12 Dec on Petter's order); you find town by the light itself and the compass. Quest places are never drawn on
 the minimap or chart (only rescue calls); the tracker says where they are (`quests._where`, "About 300 m north
 of Saltwhistle") and the gold marker shows in the world. Sonar tiers: any sonar shows schools and monsters, 180 m
 (Sonar Dome) epic/legendary fish and coloured shadows, 260 m mythic sightings.
@@ -360,3 +362,13 @@ Phase I (waves and weather, 11 Dec 2026, Petter approved the plan; preview artif
 - **Sound** (existing takes only): the boat creaks at the end of each big roll or pitch, the rough sea follows how hard she works (`ship.working`), the strong wind follows the gusts, rain follows squalls. New sounds may come later from Higgsfield (ask the price first).
 - **Co-op:** the host sends squalls (`sq` in env) and lightning (`bolt` event); guests do not roll their own.
 - **Dev controls:** open the game with `?dev=1`, press the key left of 1 (`tools/dev.js attachGameDev`): weather at once or with the front, sea state x0.25-3, time of day, wind turn, squall, lightning, rogue wave, sail to any sea, boat, no hull damage, live readout. `window.dev` from the console.
+
+Havløft (the sea's visual lift, 11 Dec 2026, Petter approved the plan; preview artifact before commit). All in `uStyle` 6, lifted in place:
+- **Coast map.** `Sea.updateCoast` draws everything tagged with `markCoast()` (layer `COAST_LAYER` 4: chunk props that stand solid, isles, ports, wrecks, the harbour ground/town/pontoons, pack ice) from above into a 512² mask over 400 m, jump-floods it and writes `uCoast`: R distance to land (0..48 m), G the land's bulk nearby (a lone rock has little), A how much of that shore is beach. Redrawn when the view moves 28 m, every 5 s, or soon after `sea.coastDirty` (new props, broken ice). Glows, beams and kelp are never coast (`solidMat`, only props with `r`, `box` or `isle`). Floating things (`markCoast(obj, true)`, layer 5: buoys, floes) are measured from their own origin so bobbing never drops them, and get a foam ring but no shelf (B channel). The old 8-circle `uIsles` loop is only used by the legacy looks now.
+- **Shelf and colour.** Depth comes from the coast distance: each sea's shelf in `data/zones.js` `SHELF` (rock width, beach width, extra open depth), scaled by bulk. Shallows show a sandy or rocky bed, then a turquoise band (`mix(uLight, uMid)`), then the sea's own deep colour. The harbour basin blends into the sea over ~30 m (`openC`).
+- **Caustics** are the zero lines of two warped noise fields (no Voronoi tiles), at least a pixel wide, fading out when zoomed away.
+- **Surf.** A wash that runs up with each crest and drains back, a lace behind it, and crests breaking on the shoal (wide off a beach, narrow round a rock). Whitecaps leave a short tail on the crest's back (same drifting field).
+- **No glitter path.** A sun/moon glitter path was built and REMOVED on 12 Dec (Petter: it follows you around and reads as neither sun nor moon). Don't bring it back. The Saltwhistle Light's sweep lights a lane on the water (`uBeam`, set in models/harbor.js; `Sea.setEye` only places the eye for its glints).
+- **Surface.** `WARP` 6.5 (shared JS/GLSL) bends crest lines more; the fine grain is weaker and fades when zoomed out.
+- **Fog** in the post pass is drifting world-anchored banks that thicken up the view, not a ring; the middle (the boat) stays clear.
+- Draw time in swiftshader went down ~18 % (the isle loop is gone); a coast redraw costs about a quarter of a frame there.

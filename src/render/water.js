@@ -56,7 +56,7 @@ const WAVE_DEFS = [   // wavelength (m), share of the sea state, amplitude it al
 // Two multi-frequency non-harmonic fields, identical in JS and GLSL, break up zoomed-out repetition:
 // one curves crest lines organically across 40..200m, the other forms irregular ocean wave-group sets.
 const SWELL_PINCH = 0.3;   // how much a swell carries the water sideways into its crests, beside a wind wave's 1
-const WARP = 4.5;
+const WARP = 6.5;
 const warpX = (x, z) => x + WARP * (
   0.58 * Math.sin(z * 0.031 + x * 0.011 + 1.3) +
   0.42 * Math.sin(x * 0.019 - z * 0.023 + 4.1) +
@@ -183,6 +183,9 @@ uniform vec3 uAmbient;
 uniform vec3 uSkyCol;
 uniform vec3 uViewDir;
 uniform float uNight;
+// The eye the lighthouse beam's glints are seen from: xz the middle of the view, y its height.
+uniform vec4 uEye;
+uniform vec4 uBeam;        // Saltwhistle Light's sweep: x, z of the lamp, the beam's bearing, how bright
 uniform vec2 uWind;
 // Patterns that run with the wind (ripples, whitecaps, cloud shadows) are drawn in the wind's own frame:
 // uWF.xy is the wind, uWF.zw an offset kept so that turning the wind turns them about the view, not about the
@@ -207,6 +210,9 @@ uniform vec4 uSwimA[${NS}]; // swimming animals (ducks, swan, turtle): x, z, sin
 uniform vec4 uSwimB[${NS}]; // radius (m), wake length (m), strength, active
 uniform sampler2D uWake;    // the wake map: r breaking crests, g churned water, b crest lift, a hollow
 uniform vec3 uWakeC;        // its centre x, z and width in metres
+uniform sampler2D uCoast;   // the coast map: r distance to land (/ COAST_MAX m), gb the way to it (world x, z), a sand there
+uniform vec4 uCoastC;       // its centre x, z, width in metres, and 1 once it has been drawn
+uniform vec4 uShelf;        // this sea's shelf: x width off rock (m), y width off a beach (m), z how much deeper the open water is (m)
 uniform sampler2D uSim;     // 2D GPU wave-equation physics heightfield: r current height, g previous height
 uniform vec4 uSimC;         // its centre x, z, width (m), one texel in uv
 uniform sampler2D uReflTex; // half-res planar mirror reflection render target (premultiplied RGB, alpha = 1 on reflected geometry)
@@ -327,6 +333,23 @@ float glitterAt(vec2 p, float cell, float fl, float storm, float sMid, float sLo
   }
   return edge(mix(2.4, 2.0, sLook2) - 0.4 * uTune.x + 1.2 * storm, fl + (sH(gc + 3.3) - 0.5) * 1.2) * gate;
 }
+// One cell of the glitter: a small facet on the water that rocks about slowly (each at its own rate and phase), and
+// flashes for the moment it throws the light at the eye (H). Nothing is re-rolled and nothing sits on the pixel grid:
+// cells are fixed sizes in metres (cellSteps), and the flash comes and goes smoothly as the facet turns through.
+// Facets rock more along the light's bearing (az) than across it, so the glitter runs out in a path, not a disc.
+float facetGlint(vec2 p, float cell, vec3 N, vec3 H, vec2 az, float pxc) {
+  vec2 q = p / cell, gc = floor(q), f = fract(q) - 0.5;
+  float h1 = sH(gc), h2 = sH(gc + 5.3), h3 = sH(gc + 9.1), h4 = sH(gc + 2.7);
+  float a = uTime * (0.6 + 1.4 * h1) * (h2 > 0.5 ? 1.0 : -1.0) + h2 * 37.0 + h4 * 11.0;
+  vec2 t = vec2(cos(a), sin(a)) * (0.04 + 0.2 * h3);
+  vec2 tw = az * (t.x * 1.7) + vec2(-az.y, az.x) * (t.y * 0.5);
+  vec3 Nf = normalize(N + vec3(tw.x, 0.0, tw.y));
+  float hit = smoothstep(0.9955, 0.9995, dot(Nf, H));
+  vec2 c = (vec2(h3, h4) - 0.5) * 0.45;
+  float rad = 0.1 + 0.08 * h4;
+  float spot = 1.0 - smoothstep(rad, rad + max(0.05, pxc * 1.3), length(f - c));
+  return hit * spot;
+}
 // A lamp's reflection broken into short bright bars by the ripples, rows of height rowH (metres) across the view.
 // Each bar drifts sideways and goes dark now and then, smoothly, never on a fixed tick.
 vec3 lampRows(vec2 r, float rowH) {
@@ -405,24 +428,65 @@ void main() {
   float shallow = 0.0;
   float shore = 0.0;
   float shoreRim = 0.0;
-  for (int i = 0; i < ${NI}; i++) {
-    vec4 isl = uIsles[i];
-    if (isl.z <= 0.0) continue;
-    float d = length(p - isl.xy) - isl.z;
-    float shoreWarp = sPaint > 0.5 ? gNoiseD(p * 0.095 + isl.xy * 0.13).x * 4.8 : (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
-    d += shoreWarp;
-    float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
-    shallow = max(shallow, sh * isl.w);
-    float dn = d + (sPaint > 0.5 ? gNoiseD(p * 0.28 + isl.yx * 0.19).x * 1.55 : (sN(p * 0.33 + isl.yx) - 0.5) * 3.2);
-    float wash = sin(uTime * 0.8 + isl.x + (sPaint > 0.5 ? gNoiseD(p * 0.065).x * 2.5 : sN(p * 0.07) * 5.0));
-    float ring = dn - 1.3 - wash * 1.05;
-    float ring2 = dn - 5.8 - sin(uTime * 0.6 + isl.z + 2.0) * 1.4;
-    float rW = mix(1.5, 0.85, sPaint);
-    float brkMask = sPaint > 0.5 ? smoothstep(-0.1, 0.35, gNoiseD(p * 0.32 + vec2(uTime * 0.16, 0.0)).x) : step(0.45, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
-    float f = (1.0 - smoothstep(rW * 0.28, rW, abs(ring))) + 0.65 * (1.0 - smoothstep(0.15, 0.55, abs(ring2))) * brkMask;
-    float inside = step(-2.5, d);
-    shoreRim = max(shoreRim, (1.0 - smoothstep(0.5, 2.0, abs(ring))) * inside);
-    shore = max(shore, f * inside);
+  // --- the coast (default look): how far the land is, which way, and whether it is a beach, from the coast map ---
+  float cD = 48.0, sandK = 0.0, bulkK = 1.0, floK = 0.0, shelfX = 9.0, depthC = 14.0;
+  bool coastMap = sPaint > 0.5 && uCoastC.w > 0.5;
+  // The harbour basin's water blends out into the sea's over ~30 m past its box, so the box never shows as an edge.
+  vec2 dCalm = max(uCalm.xy - p, p - uCalm.zw);
+  float openC = coastMap ? smoothstep(-4.0, 30.0, max(dCalm.x, dCalm.y)) : open;
+  if (coastMap) {
+    vec2 cuv = vec2(wp.x - uCoastC.x, uCoastC.y - wp.y) / uCoastC.z + 0.5;
+    float inMap = smoothstep(0.0, 0.03, min(min(cuv.x, 1.0 - cuv.x), min(cuv.y, 1.0 - cuv.y)));
+    if (inMap > 0.0) {
+      vec4 cs = texture2D(uCoast, cuv);
+      cD = mix(48.0, cs.r * 48.0, inMap);
+      sandK = cs.a * inMap;
+      bulkK = mix(1.0, cs.g * 0.5, inMap);
+      floK = cs.b * inMap;
+    }
+    // The shelf: a beach shoals out wide and pale, a rock or an ice wall drops off close in (widths per sea, uShelf).
+    float shelfW = mix(uShelf.x, uShelf.y, sandK) * mix(0.3, 1.0, smoothstep(0.04, 0.42, bulkK)) * (1.0 - floK);
+    shelfX = cD / max(shelfW, 1.0);
+    depthC = 0.12 + 2.6 * smoothstep(0.0, 1.0, shelfX) + uShelf.z * smoothstep(0.6, 1.5, shelfX);
+    depthC = mix(depthC, 2.72 + uShelf.z, smoothstep(34.0, 47.0, cD));   // the map's far edge is always open water
+    shallow = 1.0 - smoothstep(0.0, 1.45, shelfX);
+    // The surf. Where the water meets the land it froths: a wash that runs up as each crest arrives (the wind waves
+    // passing this very spot) and falls back as the trough comes, leaving a lace that drains away behind it. The line
+    // is ragged, and it follows the real coastline, round rocks, floes and quay toes alike.
+    float cw = cD + gNoiseD(wp * 0.21 + 5.0).x * 0.85 + gNoiseD(wp * 0.62 + 1.7).x * 0.3;
+    float rise = clamp(hS * 0.42 + 0.5, 0.0, 1.0);
+    float reach = 0.75 + (1.0 + 1.6 * min(uAmp, 2.0)) * rise * rise;
+    vec2 gH = -N.xz / max(N.y, 0.3);
+    float fall = smoothstep(0.0, 1.2, dot(gH, uWind) / max(uSteep, 0.003));   // the crest has just gone by: the water drains
+    float wash = 1.0 - smoothstep(reach * 0.5, reach, cw);
+    float lace2 = (1.0 - smoothstep(reach, reach * 2.0 + 2.0, cw)) * (0.45 + 0.55 * fall);
+    shore = max(wash, lace2 * 0.7);
+    // and out on the shoal the crests themselves break as they come in: froth along each arriving crest where the
+    // water has grown shallow (wide off a beach, a narrow band round a rock), more of it the bigger the sea
+    float shoal = (1.0 - smoothstep(0.22, 0.6, shelfX)) * smoothstep(0.2, 1.2, cw);
+    float brk = shoal * smoothstep(0.3, 1.05, hS) * (0.55 + 0.45 * smoothstep(-0.4, 0.5, gNoiseD(wp * 0.13 + 9.0).x)) * smoothstep(0.04, 0.45, uAmp);
+    shore = max(shore, brk * 0.82);
+    shoreRim = (1.0 - smoothstep(0.0, reach + 1.6, cw)) * 0.8;
+  } else {
+    for (int i = 0; i < ${NI}; i++) {
+      vec4 isl = uIsles[i];
+      if (isl.z <= 0.0) continue;
+      float d = length(p - isl.xy) - isl.z;
+      float shoreWarp = sPaint > 0.5 ? gNoiseD(p * 0.095 + isl.xy * 0.13).x * 4.8 : (sN(p * 0.11 + isl.xy) - 0.5) * 9.0;
+      d += shoreWarp;
+      float sh = 1.0 - smoothstep(0.0, 14.0 + isl.z * 0.35, d);
+      shallow = max(shallow, sh * isl.w);
+      float dn = d + (sPaint > 0.5 ? gNoiseD(p * 0.28 + isl.yx * 0.19).x * 1.55 : (sN(p * 0.33 + isl.yx) - 0.5) * 3.2);
+      float wash = sin(uTime * 0.8 + isl.x + (sPaint > 0.5 ? gNoiseD(p * 0.065).x * 2.5 : sN(p * 0.07) * 5.0));
+      float ring = dn - 1.3 - wash * 1.05;
+      float ring2 = dn - 5.8 - sin(uTime * 0.6 + isl.z + 2.0) * 1.4;
+      float rW = mix(1.5, 0.85, sPaint);
+      float brkMask = sPaint > 0.5 ? smoothstep(-0.1, 0.35, gNoiseD(p * 0.32 + vec2(uTime * 0.16, 0.0)).x) : step(0.45, sN(p * 0.4 + vec2(uTime * 0.2, 0.0)));
+      float f = (1.0 - smoothstep(rW * 0.28, rW, abs(ring))) + 0.65 * (1.0 - smoothstep(0.15, 0.55, abs(ring2))) * brkMask;
+      float inside = step(-2.5, d);
+      shoreRim = max(shoreRim, (1.0 - smoothstep(0.5, 2.0, abs(ring))) * inside);
+      shore = max(shore, f * inside);
+    }
   }
   shore *= open; shoreRim *= open;
 
@@ -531,6 +595,13 @@ void main() {
     float crestBreak = smoothstep(mix(0.31, 0.20, storm), mix(0.52, 0.38, storm), fold) * smoothstep(0.28, 1.28, hS);
     float capNoise = gNoiseD(wp * 0.32 - uDrift * 0.05 + 4.1).x * 0.5 + 0.5;
     float capMask = crestBreak * smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3 + gustF * 0.12);
+    // and the foam a breaking crest leaves behind it: it stays with the water (the same drifting field) on the crest's
+    // back as the wave runs on, thinning out down the slope, so each whitecap trails a short lacy tail upwind
+    vec2 gHc = -N.xz / max(N.y, 0.3);
+    float backF = smoothstep(0.05, 0.9, dot(gHc, uWind) / max(uSteep, 0.003));
+    float tailM = backF * smoothstep(-0.35, 0.75, hS) * (1.0 - smoothstep(0.75, 1.3, hS)) * smoothstep(0.12, 0.6, storm + uLook.y * 0.25)
+                * smoothstep(mix(0.76, 0.5, storm) - 0.12 * uTune.y, mix(0.94, 0.74, storm) - 0.10 * uTune.y, capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3);
+    capMask = max(capMask, tailM * 0.4);
     if (capMask > 0.01) {
       cap = capMask * webFoam(wp * 1.15 - uDrift * 0.08, uTime * 0.45, 0.45 + 0.45 * capMask);
     }
@@ -599,11 +670,12 @@ void main() {
     // --- Stylized painterly HD water: Beer-Lambert depth + silky soft-terraced swell shading ---
     // Harbour basin is dredged deeper in the middle (rich emerald-teal so planar reflections & ripples pop)
     // while shoaling naturally to bright sunlit turquoise along quay steps & outer sandy beaches.
-    float quayShoal = smoothstep(5.5, 0.0, max(dQ, 0.0));
+    // Depth: out at sea from the coast map (the shelf off each beach, rock or floe), in the harbour basin from the quays.
+    float quayShoal = smoothstep(5.5, 0.0, max(min(dQ, cD), 0.0));
     float basinDepth = mix(4.8, 1.35, quayShoal);
-    float hdShallow = mix(quayShoal * 0.55, shallow, open);
-    depthM = mix(basinDepth, 14.0, open);
-    if (hdShallow > 0.001) depthM = min(depthM, mix(9.5, 0.25, pow(clamp(hdShallow, 0.0, 1.0), 0.88)));
+    float hdShallow = mix(quayShoal * 0.55, shallow, openC);
+    depthM = mix(basinDepth, coastMap ? depthC : 14.0, openC);
+    if (!coastMap && hdShallow > 0.001) depthM = min(depthM, mix(9.5, 0.25, pow(clamp(hdShallow, 0.0, 1.0), 0.88)));
     vec3 trans = exp(-depthM * vec3(0.42, 0.16, 0.072));
 
     // Stylized painterly wave-slope shading with delicate ~12-15% tactile water grain
@@ -622,10 +694,15 @@ void main() {
       float tf = gNoiseD(wp * 0.011 + uDrift * 0.003 + 71.0).x * 0.65 + gNoiseD(wp * 0.029 - uDrift * 0.005 + 13.0).x * 0.35;
       tideP = smoothstep(-0.1, 0.4, tf) * uTide.a * open;
     }
-    vec3 pelagic = mix(deepTint, uMid, 0.22 + 0.58 * smoothstep(0.12, 0.88, patchy)) * trough;
-    col = mix(pelagic, deepTint * 0.86, shadeBand * 0.60);
+    // The water itself, by depth: the sea's own deep colour offshore, a band of green-blue over the shelf's edge, and
+    // (below) the bed showing through near the land. Open water keeps its broad lighter and darker fields.
+    float deepK = coastMap ? mix(1.0, smoothstep(1.8, 9.5, depthM), openC) : 1.0;
+    vec3 shelfCol = mix(uLight, uMid, 0.42);
+    vec3 pelagic = mix(deepTint, uMid, 0.16 + 0.5 * smoothstep(0.12, 0.88, patchy));
+    pelagic = mix(shelfCol, pelagic, deepK) * trough;
+    col = mix(pelagic, mix(shelfCol * 0.72, deepTint * 0.86, deepK), shadeBand * 0.60);
     col = mix(col, mix(uMid, uLight, 0.66), litBand * mix(0.46, 0.64, windGust));
-    col *= (1.0 + capLit * mix(0.115, 0.145, open));
+    col *= (1.0 + capLit * mix(0.08, 0.1, open) * (1.0 - 0.6 * smoothstep(0.05, 0.14, uPix)));
     // Phase I: the long swells read as broad hills, lit on the face toward the light and shaded behind, with deeper
     // blue in their troughs and a paler, greener sheen near their tops. Nothing of this in a sea without swell.
     float bigS = uLook.x * open;
@@ -640,27 +717,44 @@ void main() {
     // the sea's own colour in its patches: the hue changes, the light and shade of the waves stay as they are
     if (tideP > 0.001) {
       float lc = dot(col, vec3(0.299, 0.587, 0.114)), lt = max(dot(uTide.rgb, vec3(0.299, 0.587, 0.114)), 0.02);
-      col = mix(col, uTide.rgb * min(lc / lt, 3.0), tideP);
+      col = mix(col, uTide.rgb * min(lc / lt, 3.0), tideP * deepK);
     }
 
-    // Optical shallows blend (harbour basin stays rich translucent emerald-teal, beaches turn sunlit turquoise)
-    float bedVis = clamp((trans.g * 0.62 + trans.r * 0.38) * mix(0.46, 0.90, hdShallow), 0.0, 0.86);
-    vec3 sandTint = mix(uMid * vec3(0.70, 0.96, 1.00), uShallow * vec3(1.02, 1.08, 1.00), clamp(hdShallow * 1.15 + trans.r * 0.42, 0.0, 1.0));
+    // The bed through the water. In the harbour basin the old translucent emerald-teal; off a beach pale sand with
+    // small ripples, off rock and ice a darker bed with stones and weed; and it fades into the blue with depth.
+    float bedVis = clamp((trans.g * 0.62 + trans.r * 0.38) * mix(0.46, 0.92, hdShallow), 0.0, 0.88);
     vec2 refrP = wp - Nhi.xz * (0.30 + 0.22 * clamp(depthM * 0.25, 0.0, 1.0));
+    vec3 harbourBed = mix(uMid * vec3(0.70, 0.96, 1.00), uShallow * vec3(1.02, 1.08, 1.00), clamp(hdShallow * 1.15 + trans.r * 0.42, 0.0, 1.0));
     float bedTex = gNoiseD(refrP * 0.22 + 3.0).x * 0.35 + gNoiseD(refrP * 0.60 + 14.0).x * 0.15 + 0.5;
-    sandTint *= mix(0.86, 1.06, smoothstep(0.25, 0.78, bedTex));
-    col = mix(col, sandTint * (0.86 + 0.18 * (litBand - shadeBand * 0.5)), bedVis);
+    harbourBed *= mix(0.92, 1.04, smoothstep(0.25, 0.78, bedTex));
+    vec3 bed = harbourBed;
+    if (coastMap && openC > 0.01) {
+      float ripl = gNoiseD(vec2(refrP.x + refrP.y, refrP.y - refrP.x) * vec2(0.9, 0.35) + 31.0).x;   // sand ripples
+      vec3 sandBed = mix(uShallow, uLight, 0.25) * vec3(1.0, 1.04, 1.0) * (0.93 + 0.07 * ripl * (1.0 - smoothstep(0.08, 0.3, uPix)));
+      vec3 rockBed = mix(uMid * vec3(0.66, 0.80, 0.72), uShallow * 0.7, 0.3);
+      float stones = smoothstep(0.52, 0.78, bedTex) * (1.0 - sandK * 0.75);
+      vec3 coastBed = mix(rockBed, sandBed, clamp(sandK * 1.25, 0.0, 1.0));
+      coastBed = mix(coastBed, rockBed * vec3(0.72, 0.86, 0.78), stones * 0.55);
+      bed = mix(harbourBed, coastBed, openC);
+    }
+    col = mix(col, bed * (0.86 + 0.18 * (litBand - shadeBand * 0.5)), bedVis);
 
-    // Refracted Voronoi sunlight caustics over harbour floor & shallow reefs (clean painterly ribbons)
-    float sunVis = (1.0 - uNight * 0.90) * (1.0 - uCloud * 0.48) * (1.0 - uIce * 0.6);
-    float caustK = clamp((hdShallow * 0.90 + (1.0 - open) * 0.38 * trans.g) * sunVis, 0.0, 0.68);
-    if (caustK > 0.015) {
-      vec2 wq = refrP + vec2(gNoiseD(refrP * 0.26 + uTime * 0.05).x, gNoiseD(refrP * 0.26 + 19.0 - uTime * 0.04).x) * 1.15;
-      float c1 = 1.0 - smoothstep(0.015, max(0.09, uPix * 0.40), caust(wq / 2.8, uTime * 0.50));
-      float c2 = 1.0 - smoothstep(0.015, max(0.085, uPix * 0.45), caust(wq / 1.7 + 7.1, uTime * 0.65));
-      float net = max(c1 * 0.82, c2 * 0.58 * smoothstep(0.18, 0.65, bedVis));
-      vec3 cCol = mix(uLight * 1.25, uShallow * 1.45 * max(uSunCol, vec3(0.65)), 0.58);
-      col += cCol * (net * caustK * 0.36);
+    // Caustics: thin curving lines of sunlight focused by the waves, on the bed wherever it shows, strongest in the
+    // shallows and gone under cloud, at night and in deep water. Drawn from the zero lines of two warped noise
+    // fields (they never close into tiles), no thinner than a pixel, fading out as you zoom away.
+    float sunVis = (1.0 - uNight * 0.92) * (1.0 - uCloud * 0.55) * (1.0 - uIce * 0.4);
+    float caustK = clamp(bedVis * 1.2, 0.0, 0.85) * sunVis * mix(0.6, 1.0, openC);
+    if (caustK > 0.02) {
+      vec2 cq = refrP / 1.35;
+      float px = uPix / 1.35;
+      vec2 cw2 = cq + vec2(gNoiseD(cq * 0.45 + vec2(uTime * 0.05, 1.3)).x, gNoiseD(cq * 0.45 + vec2(7.9, -uTime * 0.045)).x) * 0.75;
+      float ca = gNoiseD(cw2 + vec2(uTime * 0.13, -uTime * 0.08)).x;
+      float cb = gNoiseD(cw2 * 1.63 + vec2(-uTime * 0.1, uTime * 0.14) + 3.7).x;
+      float la = 1.0 - smoothstep(0.0, max(0.075, px * 1.7), abs(ca));
+      float lb = 1.0 - smoothstep(0.0, max(0.065, px * 2.3), abs(cb));
+      float net = (la * 0.7 + lb * 0.45 + la * lb * 0.9) * (1.0 - smoothstep(0.14, 0.45, px));
+      vec3 cCol = mix(uLight, uShallow, 0.45) * mix(vec3(dot(uSunCol, vec3(0.333))), uSunCol, 0.35) * 1.3;
+      col += cCol * (net * caustK * 0.4);
     }
 
     // --- True view-dependent backlit Subsurface Scattering (emerald/jade/golden wave crests) ---
@@ -957,6 +1051,23 @@ void main() {
     col += specCol * (specEnergy * ripBoost * vis * mix(0.80, 0.52, uNight) * (0.7 + 0.6 * uTune.x));
   }
 
+  // --- Saltwhistle Light's beam sweeping the water: a pale lane under each shaft, glittering where it passes ---
+  if (sPaint > 0.5 && uBeam.w > 0.001) {
+    vec2 bv = wp - uBeam.xy, bd = vec2(sin(uBeam.z), cos(uBeam.z));
+    float al = dot(bv, bd), ac = abs(bv.x * bd.y - bv.y * bd.x), aa = abs(al);
+    float lane = (1.0 - smoothstep(0.25, 1.0, ac / (0.6 + 0.056 * aa))) * smoothstep(3.0, 16.0, aa) * (1.0 - smoothstep(120.0, 400.0, aa));
+    if (lane > 0.001) {
+      vec3 Lb = normalize(vec3(-bv.x, 9.0, -bv.y));
+      vec3 Ve = normalize(vec3(uEye.x - wp.x, max(uEye.y, 6.0), uEye.z - wp.y));
+      vec3 Hb = normalize(Lb + Ve);
+      vec3 gs = cellSteps(uPix * 4.0, 0.07);
+      float bg = facetGlint(wp + 1.7, gs.x, normalize(mix(Nmac, Nhi, 0.5)), Hb, normalize(-bv), uPix / gs.x) * (1.0 - smoothstep(0.07, 0.2, uPix));
+      float near = 1.0 - smoothstep(20.0, 300.0, aa);
+      vec3 bc = vec3(1.0, 0.93, 0.7);
+      col += bc * lane * uBeam.w * ((0.05 + 0.1 * near) * (0.6 + 0.4 * smoothstep(-0.5, 1.0, hS)) + bg * 1.6 * (0.4 + 0.6 * near)) * (1.0 - clamp(foam, 0.0, 1.0) * 0.6);
+    }
+  }
+
   // --- lantern shimmer streaks on rippled water (subtle complement to true planar reflections in uStyle 6) ---
   if (uLampN > 0) {
     if (sPaint > 0.5) {
@@ -1176,7 +1287,135 @@ void main() {
 }
 `;
 
+// --- The coast map: how far each patch of sea is from land, and which way the land lies. ---
+// Everything that stands out of the water near the view (islands, skerries, rocks, icebergs, floes, wrecks, quays
+// and piers: the meshes markCoast tagged) is drawn once from straight above into a mask; a jump flood then finds,
+// for every texel, the nearest bit of land. The sea reads it for its shallows, its colour by depth and its surf, so
+// they hug the real coastline instead of a circle round each island. Redrawn only when the view has moved a good
+// way or a couple of seconds have passed (props stream in, floes drift), on a grid fixed in the world: static land
+// gives the same map every time, so nothing on the coast ever jumps.
+export const COAST_LAYER = 4;
+// Only solid things count: glows, beams and light cones (see-through, additive or not writing depth) never make a coast.
+const solidMat = (m) => m && !m.transparent && m.depthWrite !== false && m.blending === THREE.NormalBlending && m.visible !== false;
+// float: it rides the swell (a floe, a buoy): it is measured from its own origin, as it sits in calm water.
+export const COAST_FLOAT_LAYER = 5;
+export function markCoast(obj, float = false) {
+  obj?.traverse((o) => { if (o.isMesh && !o.userData.noCoast && (Array.isArray(o.material) ? o.material.some(solidMat) : solidMat(o.material))) o.layers.enable(float ? COAST_FLOAT_LAYER : COAST_LAYER); });
+  return obj;
+}
+const COAST_RES = 512, COAST_W = 400, COAST_MAX = 48;   // texels, metres across, the farthest distance kept (m)
+const COAST_MASK_VERT = /* glsl */ `
+varying float vY;
+varying vec3 vCol;
+void main() {
+  vec4 p = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+  p = instanceMatrix * p;
+  #endif
+  vec4 w = modelMatrix * p;
+  vY = w.y;
+  // Things that bob on the swell (pack ice, floes) are measured from their own origin, so they count as they sit
+  // in calm water and never drop out of the coast map when a trough passes under them at the moment it is drawn.
+  #ifdef USE_INSTANCING
+  vY = w.y - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;
+  #elif defined(COAST_FLOAT)
+  vY = w.y - (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;
+  #endif
+  vCol = vec3(0.5);
+  #ifdef USE_COLOR
+  vCol = color.rgb;
+  #endif
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const COAST_MASK_FRAG = /* glsl */ `
+varying float vY;
+varying vec3 vCol;
+void main() {
+  if (vY < 0.05) discard;                       // under the water: not coast (the sea shows the bed there)
+  // sand, by its colour: warm and pale (the beach) against grey rock, green turf or white ice
+  float sand = smoothstep(0.06, 0.2, (vCol.r + vCol.g) * 0.5 - vCol.b) * step(vCol.g, vCol.r * 1.25);
+  #ifdef COAST_FLOAT
+  gl_FragColor = vec4(1.0, sand, 1.0, 1.0);    // b: it floats (no shelf under it, only the wash round it)
+  #else
+  gl_FragColor = vec4(1.0, sand, 0.0, 1.0);
+  #endif
+}
+`;
+const COAST_QUAD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const COAST_INIT_FRAG = /* glsl */ `
+uniform sampler2D uMask;
+uniform vec2 uRes;
+void main() {
+  float land = textureLod(uMask, gl_FragCoord.xy / uRes, 0.0).r;
+  gl_FragColor = land > 0.5 ? vec4(gl_FragCoord.xy, 1.0, 1.0) : vec4(0.0);
+}
+`;
+const COAST_STEP_FRAG = /* glsl */ `
+uniform sampler2D uPrev;
+uniform vec2 uRes;
+uniform float uStep;
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  vec4 best = texture2D(uPrev, p / uRes);
+  float bd = best.z > 0.5 ? dot(best.xy - p, best.xy - p) : 1e12;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    if (i == 0 && j == 0) continue;
+    vec2 q = p + vec2(float(i), float(j)) * uStep;
+    if (q.x < 0.0 || q.y < 0.0 || q.x > uRes.x || q.y > uRes.y) continue;
+    vec4 s = texture2D(uPrev, q / uRes);
+    if (s.z > 0.5) { float d = dot(s.xy - p, s.xy - p); if (d < bd) { bd = d; best = s; } }
+  }
+  gl_FragColor = best;
+}
+`;
+// How much land stands within ~12 m of each spot (a quarter-res map, read at the shore by the final pass): rings of
+// taps on the mask's mips, so a lone rock scores near 0, a point of a big island near 0.5, a bay deep inside it more.
+const COAST_BULK_FRAG = /* glsl */ `
+uniform sampler2D uMask;
+uniform vec2 uRes;
+uniform float uTexM;
+varying vec2 vUv;
+void main() {
+  float b = 0.0;
+  for (int r = 1; r <= 3; r++) for (int k = 0; k < 8; k++) {
+    float a = (float(k) + float(r) * 0.37) * 0.7854;
+    b += textureLod(uMask, vUv + vec2(cos(a), sin(a)) * (float(r) * 4.0 / uTexM) / uRes, 1.0).r;
+  }
+  gl_FragColor = vec4(b / 24.0, 0.0, 0.0, 1.0);
+}
+`;
+const COAST_FINAL_FRAG = /* glsl */ `
+uniform sampler2D uSeeds;
+uniform sampler2D uBulk;
+uniform sampler2D uMask;
+uniform vec2 uRes;
+uniform float uTexM;     // metres per texel
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  vec4 s = texture2D(uSeeds, p / uRes);
+  vec4 m = textureLod(uMask, p / uRes, 0.0);
+  float dT = s.z > 0.5 ? length(s.xy - p) : 1e4;
+  float dM = m.r > 0.5 ? 0.0 : max(dT - 0.5, 0.0) * uTexM;
+  // sand: how much of the nearby shore is beach, averaged over a disc that grows with the distance, so a rock that
+  // is partly beach shades its shelf smoothly instead of in wedges
+  // bulk: how much land stands round that shore (a lone rock has little, an island a lot; see COAST_BULK_FRAG)
+  float sand = 0.0, bulk = 0.0, flo = 0.0, sw = 0.0, rad = clamp(dT * 0.7, 3.0, 90.0);
+  for (int k = 0; k < 16; k++) {
+    float a = float(k) * 2.39996, rr = rad * sqrt((float(k) + 0.5) / 16.0);
+    vec4 sq = texture2D(uSeeds, (p + vec2(cos(a), sin(a)) * rr) / uRes);
+    if (sq.z > 0.5) { vec4 mq = textureLod(uMask, sq.xy / uRes, 0.0); sand += mq.g; flo += mq.b; bulk += texture2D(uBulk, sq.xy / uRes).r; sw += 1.0; }
+  }
+  sand = sw > 0.0 ? sand / sw : 0.0;
+  bulk = sw > 0.0 ? bulk / sw : 0.0;
+  flo = sw > 0.0 ? flo / sw : 0.0;
+  // r: distance to land (0..${COAST_MAX} m), g: the land's bulk there, b: how much of it floats, a: sand there
+  gl_FragColor = vec4(clamp(dM / ${COAST_MAX.toFixed(1)}, 0.0, 1.0), clamp(bulk * 2.0, 0.0, 1.0), flo, sand);
+}
+`;
+
 const _o = { y: 0, dx: 0, dz: 0 };
+const _cc = new THREE.Color();
 
 export class Sea {
   constructor(size = 340, cell = 0.72, fine = 84) {
@@ -1233,11 +1472,14 @@ export class Sea {
         uSwimA: { value: Array.from({ length: NS }, () => new THREE.Vector4()) },
         uSwimB: { value: Array.from({ length: NS }, () => new THREE.Vector4()) },
         uWake: { value: null }, uWakeC: { value: new THREE.Vector3(0, 0, 1) },
+        uCoast: { value: null }, uCoastC: { value: new THREE.Vector4(0, 0, 1, 0) }, uShelf: { value: new THREE.Vector4(8, 30, 11, 0) },
         uSim: { value: null }, uSimC: { value: new THREE.Vector4(0, 0, SIM_W, 1 / SIM_RES) },
         uReflTex: { value: null }, uReflMat: { value: new THREE.Matrix4() },
         uReflStr: { value: 0.8 }, uReflOn: { value: 0 },
         uQuay: { value: Array.from({ length: NQ }, () => new THREE.Vector4()) },
         uCalm: { value: new THREE.Vector4(0, 0, -1, -1) },
+        uEye: { value: new THREE.Vector4(0, 0, 10, 0) },
+        uBeam: { value: new THREE.Vector4(0, 0, 0, 0) },
         uDeep: { value: new THREE.Color(0x14507a) },
         uMid: { value: new THREE.Color(0x1f7fa8) },
         uLight: { value: new THREE.Color(0x4fb8d0) },
@@ -1537,6 +1779,82 @@ export class Sea {
     renderer.setRenderTarget(keep);
   }
 
+  // The coast map (see COAST_MASK_FRAG). Call before the scene is drawn; most frames it does nothing.
+  updateCoast(renderer, scene, force = false) {
+    const u = this.uniforms;
+    if (u.uStyle.value < 5.5) { u.uCoastC.value.w = 0; return; }
+    const res = COAST_RES, W = COAST_W, tx = W / res, snap = tx * 16;
+    const fx = this._fx ?? 0, fz = this._fz ?? 0, c = this._coastC;
+    const age = this.time - (this._coastAt ?? -1e9);
+    // redrawn when the view has moved, every 5 s, or soon after the land changed (coastDirty: at most every 0.4 s)
+    if (!force && c && (!this.coastDirty || age < 0.4) && Math.abs(fx - c.x) < 28 && Math.abs(fz - c.z) < 28 && age >= 0 && age < 5) return;
+    if (!this._coastRT) {
+      const rt = (type, filter) => new THREE.WebGLRenderTarget(res, res, { type, minFilter: filter, magFilter: filter, depthBuffer: false, generateMipmaps: false });
+      this._coastMaskRT = new THREE.WebGLRenderTarget(res, res, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter, depthBuffer: true, generateMipmaps: true });
+      this._coastJfa = [rt(THREE.HalfFloatType, THREE.NearestFilter), rt(THREE.HalfFloatType, THREE.NearestFilter)];
+      this._coastRT = rt(THREE.UnsignedByteType, THREE.LinearFilter);
+      this._coastCam = new THREE.OrthographicCamera(-W / 2, W / 2, W / 2, -W / 2, 1, 400);
+      this._coastCam.up.set(0, 0, -1);
+      this._coastCam.layers.set(COAST_LAYER);
+      this._coastMaskMat = new THREE.ShaderMaterial({ vertexShader: COAST_MASK_VERT, fragmentShader: COAST_MASK_FRAG, side: THREE.DoubleSide, vertexColors: true });
+      this._coastMaskMatF = new THREE.ShaderMaterial({ vertexShader: COAST_MASK_VERT, fragmentShader: COAST_MASK_FRAG, side: THREE.DoubleSide, vertexColors: true, defines: { COAST_FLOAT: '' } });
+      const resV = new THREE.Vector2(res, res);
+      this._coastBulkRT = new THREE.WebGLRenderTarget(res / 4, res / 4, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false });
+      this._coastU = { uMask: { value: this._coastMaskRT.texture }, uBulk: { value: this._coastBulkRT.texture }, uPrev: { value: null }, uSeeds: { value: null }, uRes: { value: resV }, uStep: { value: 1 }, uTexM: { value: tx } };
+      const quad = (frag) => new THREE.ShaderMaterial({ uniforms: this._coastU, vertexShader: COAST_QUAD_VERT, fragmentShader: frag, depthTest: false, depthWrite: false });
+      this._coastInit = quad(COAST_INIT_FRAG); this._coastStep = quad(COAST_STEP_FRAG); this._coastFinal = quad(COAST_FINAL_FRAG); this._coastBulk = quad(COAST_BULK_FRAG);
+      this._coastQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._coastInit);
+      this._coastQuad.frustumCulled = false;
+      this._coastScene = new THREE.Scene();
+      this._coastScene.add(this._coastQuad);
+      this._coastQCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    }
+    const cx = Math.round(fx / snap) * snap, cz = Math.round(fz / snap) * snap;
+    const cc = (this._coastC ??= { x: 0, z: 0 }); cc.x = cx; cc.z = cz; this._coastAt = this.time; this.coastDirty = false;
+    const cam = this._coastCam;
+    cam.position.set(cx, 200, cz); cam.lookAt(cx, 0, cz); cam.updateMatrixWorld();
+    // the land, from above
+    const keep = renderer.getRenderTarget(), prevOv = scene.overrideMaterial, prevBg = scene.background, prevFog = scene.fog;
+    const prevShadow = renderer.shadowMap.autoUpdate, prevClip = renderer.clippingPlanes;
+    renderer.getClearColor(_cc); const prevA = renderer.getClearAlpha();
+    scene.overrideMaterial = this._coastMaskMat; scene.background = null; scene.fog = null;
+    renderer.shadowMap.autoUpdate = false; renderer.clippingPlanes = [];
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(this._coastMaskRT);
+    renderer.clear(true, true, false);
+    renderer.render(scene, cam);
+    // then what floats, on top
+    const prevAuto = renderer.autoClear;
+    renderer.autoClear = false; cam.layers.set(COAST_FLOAT_LAYER); scene.overrideMaterial = this._coastMaskMatF;
+    renderer.render(scene, cam);
+    renderer.autoClear = prevAuto; cam.layers.set(COAST_LAYER);
+    scene.overrideMaterial = prevOv; scene.background = prevBg; scene.fog = prevFog;
+    renderer.shadowMap.autoUpdate = prevShadow; renderer.clippingPlanes = prevClip;
+    // jump flood: every texel learns its nearest land texel, out to COAST_MAX metres
+    const U = this._coastU, q = this._coastQuad;
+    let a = this._coastJfa[0], b = this._coastJfa[1];
+    q.material = this._coastInit; renderer.setRenderTarget(a); renderer.render(this._coastScene, this._coastQCam);
+    q.material = this._coastStep;
+    for (let step = 2 ** Math.ceil(Math.log2(COAST_MAX / tx)); step >= 1; step /= 2) {
+      U.uPrev.value = a.texture; U.uStep.value = step;
+      renderer.setRenderTarget(b); renderer.render(this._coastScene, this._coastQCam);
+      const t = a; a = b; b = t;
+    }
+    U.uSeeds.value = a.texture;
+    q.material = this._coastBulk; renderer.setRenderTarget(this._coastBulkRT); renderer.render(this._coastScene, this._coastQCam);
+    q.material = this._coastFinal; renderer.setRenderTarget(this._coastRT); renderer.render(this._coastScene, this._coastQCam);
+    renderer.setClearColor(_cc, prevA);
+    renderer.setRenderTarget(keep);
+    u.uCoast.value = this._coastRT.texture;
+    u.uCoastC.value.set(cx, cz, W, 1);
+  }
+
+  // The eye the lighthouse beam's glints are seen from: above the middle of the view (x, z), at a height that
+  // grows with the view. Called every frame.
+  setEye(x, z, viewH) {
+    this.uniforms.uEye.value.set(x, Math.max(1.5, viewH * 0.42 * Math.tan(0.4)), z, 0);
+  }
+
   setIsles(list) {
     const arr = this.uniforms.uIsles.value;
     for (let i = 0; i < NI; i++) {
@@ -1635,6 +1953,7 @@ export class Sea {
     u.uShallow.value.lerp(pal.shallow, k);
     u.uFoam.value.lerp(pal.foam, k);
     if (pal.tide) { const t = u.uTide.value; t.set(lerp(t.x, pal.tide.r, k), lerp(t.y, pal.tide.g, k), lerp(t.z, pal.tide.b, k), lerp(t.w, pal.tideK, k)); }
+    if (pal.shelf) { const v = u.uShelf.value; v.set(lerp(v.x, pal.shelf[0], k), lerp(v.y, pal.shelf[1], k), lerp(v.z, pal.shelf[2], k), 0); }
   }
 }
 

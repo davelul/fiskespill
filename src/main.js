@@ -790,6 +790,7 @@ class Game {
     sea.uniforms.uPix.value = this.gfx.texel;
     sea.uniforms.uViewDir.value.copy(this.gfx.viewDir);
     weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'), zoneAir(info));
+    sea.setEye(this.gfx.target.x, this.gfx.target.z, this.gfx.viewH);
     const u = this.gfx.post.uniforms;
     this.flashHold = Math.max(0, this.flashHold - dtReal * 1.6);
     u.uFlash.value = Math.max(u.uFlash.value, this.flashHold);
@@ -799,6 +800,7 @@ class Game {
       this._lights();
       this.gfx.updateCamera();
       sea.updateWake(this.gfx.renderer);
+      sea.updateCoast(this.gfx.renderer, this.scene);
       if (sea.uniforms.uStyle.value >= 5.5) this.gfx.renderReflection(sea, this.time);
       this.gfx.render(this.time);
     }
