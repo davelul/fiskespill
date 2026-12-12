@@ -116,7 +116,7 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 .crew-pop .stats .val { color: var(--gold); }
 @keyframes crewpopin { from { transform: translate(-28px, 10px) scale(0.92); opacity: 0; } }
 #ui.docked #toolbar, #ui.docked #hud-tr, #ui.docked #prompt, #ui.docked #throttle, #ui.docked #crew-pops { display: none; }
-#ui.talking #toolbar, #ui.talking #throttle, #ui.talking #crew-pops { display: none; }
+#ui.talking #hud-left, #ui.talking #toolbar, #ui.talking #throttle, #ui.talking #crew-pops { display: none; }
 #ui.modal-open #hud { opacity: 0.14; transition: opacity 0.15s; }
 #ui.docked #banner { right: calc(min(760px, 58%) + 2.5%); top: 25%; }
 #ui.docked #banner .big { font-size: 42px; }
@@ -325,7 +325,7 @@ kbd { text-shadow: none; display: inline-block; font-family: inherit; font-weigh
 #qpop .big { font-family: var(--head); font-size: 34px; line-height: 1.15; }
 #qpop .step { font-size: 19px; font-weight: 700; color: #e6f0fc; }
 #dialogue { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(780px, 92%); min-height: 124px; padding: 14px 18px 26px 14px; display: flex; gap: 14px; align-items: flex-start; background: linear-gradient(180deg, #1d3150, #132137); border-radius: 16px; cursor: pointer; }
-#dialogue canvas { width: 92px; height: 92px; border-radius: 12px; border: 2px solid var(--line2); image-rendering: pixelated; flex: none; }
+#dialogue img { background: linear-gradient(155deg, #477081, #203853); width: 92px; height: 92px; border-radius: 12px; border: 2px solid var(--line2); flex: none; }
 #dialogue .col { flex: 1; min-width: 0; }
 #dialogue .who { font-family: var(--head); font-size: 20px; color: var(--gold); line-height: 1.15; margin-bottom: 5px; }
 #dialogue.you .who { color: var(--sky); }

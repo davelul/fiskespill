@@ -3,6 +3,7 @@
 // they are shown, and antialiased, so they stay sharp on any screen.
 
 import * as THREE from 'three';
+import { buildCharacter } from '../models/character.js';
 import { buildFish } from '../models/fishmodel.js';
 import { buildBoat } from '../models/boat.js';
 import { FISH_BY_ID } from '../data/fish.js';
@@ -125,6 +126,18 @@ export function fishThumb(id, big = false) {
   const url = shoot(m, big ? 640 : 220, big ? 426 : 148, span, [0.15, 0.42, 1]);
   cache.set(key, url);
   return url;
+}
+
+// Portraits come from the live wardrobe so a new hat or coat only needs modelling once.
+export function portraitThumb(id, outfit) {
+  const key = 'portrait:' + id;
+  if (!cache.has(key)) {
+    const c = buildCharacter(outfit);
+    c.group.rotation.y = id === 'you' ? -0.34 : 0.34;
+    const span = outfit.trade === 'nell' ? 1.04 : 0.96;
+    cache.set(key, shoot(c.group, 220, 220, span, [0, 0.12, 1], [0, 1.55, 0]));
+  }
+  return cache.get(key);
 }
 
 export function shipThumb(id, up = {}) {

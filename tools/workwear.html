@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saltwhistle · Workwear study</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#102337; color:#ffebc1; font:16px system-ui,sans-serif }
+  main { max-width:1100px; margin:auto; padding:18px }
+  h1 { font:32px Georgia,serif; margin:0 0 12px }
+  .controls { display:flex; flex-wrap:wrap; gap:7px; align-items:center; margin-bottom:12px }
+  button,select { background:#203c50; color:#e9f5f2; border:1px solid #476373; padding:8px 12px; border-radius:9px; font:inherit; cursor:pointer }
+  button[aria-pressed=true] { color:#132537; background:#ffc763; border-color:#ffc763 }
+  #stage { border-radius:14px; overflow:hidden; background:#adc3bd }
+  #stage canvas { width:100%; height:auto; display:block; touch-action:none; cursor:grab }
+  #stage canvas:active { cursor:grabbing }
+  small { color:#b7cdd9 }
+</style>
+<body>
+<main>
+  <h1>Saltwhistle · Workwear</h1>
+  <div class="controls" id="options">
+    <button data-look="classic">Original</button>
+    <button data-look="angular">A · Angular</button>
+    <button data-look="faceted" aria-pressed="true">B · Faceted</button>
+    <select id="subject" aria-label="Character">
+      <option value="-1">All four</option><option value="0">Skipper</option>
+      <option value="1">Nell</option><option value="2">Otis</option><option value="3">Meg</option>
+    </select>
+    <select id="action" aria-label="Motion">
+      <option value="idle">At work</option><option value="greet">Wave</option>
+      <option value="walk">Walk</option><option value="cast">Cast</option>
+    </select>
+    <button id="reset">Reset view</button>
+  </div>
+  <div id="stage"></div>
+  <small>Drag horizontally to turn, vertically to tilt.</small>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { NPCS } from '../src/data/story.js';
+import { buildCharacter, OUTFITS } from '../src/models/character.js';
+
+const stage = document.getElementById('stage'), subject = document.getElementById('subject');
+const action = document.getElementById('action');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+const canvas = renderer.domElement;
+renderer.setSize(1440, 720, false);
+stage.replaceChildren(canvas);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xabc7c4);
+const cam = new THREE.OrthographicCamera(-3.1, 3.1, 1.55, -1.55, 0.1, 50);
+scene.add(new THREE.HemisphereLight(0xfff7e8, 0xbcc9e5, 1.8));
+const sun = new THREE.DirectionalLight(0xfff1d9, 1.9);
+sun.position.set(-4, 7, 4);
+scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ color: 0xa5beba }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const looks = {};
+for (const style of ['classic', 'angular', 'faceted']) {
+  looks[style] = [OUTFITS.player, NPCS.nell.outfit, NPCS.otis.outfit, NPCS.meg.outfit].map((o, i) => {
+    const c = buildCharacter(o, 1, style);
+    c.phase = i * 0.3;
+    scene.add(c.group);
+    return c;
+  });
+}
+let look = 'faceted', angle = -0.32, elevation = 0.22, time = 0;
+function render(dt) {
+  const pick = +subject.value;
+  time += dt;
+  cam.zoom = pick < 0 ? 1 : 1.3;
+  cam.updateProjectionMatrix();
+  cam.position.set(0, 0.94 + 10 * Math.sin(elevation), 10 * Math.cos(elevation));
+  cam.lookAt(0, 0.94, 0);
+  for (const [key, chars] of Object.entries(looks)) chars.forEach((c, i) => {
+    c.group.visible = key === look && (pick < 0 || i === pick);
+    c.group.position.x = pick < 0 ? (i - 1.5) * 1.45 : 0;
+    c.group.rotation.y = angle;
+    c.gesture = action.value === 'greet' ? Math.max(0, 0.95 - time % 2.4) : 0;
+    c.atWork = action.value === 'idle';
+    c.castPower = (1 - Math.cos(time * 2)) / 2;
+    c.animate(dt, action.value === 'greet' ? 'idle' : action.value);
+  });
+  renderer.render(scene, cam);
+}
+for (const btn of document.querySelectorAll('[data-look]')) btn.onclick = () => {
+  look = btn.dataset.look;
+  for (const b of document.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', String(b === btn));
+};
+document.getElementById('reset').onclick = () => { angle = -0.32; elevation = 0.22; };
+action.onchange = () => { time = 0; };
+canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove = e => {
+  if (!canvas.hasPointerCapture(e.pointerId)) return;
+  angle += e.movementX * 0.015;
+  elevation = THREE.MathUtils.clamp(elevation + e.movementY * 0.009, 0.06, 1.15);
+};
+let last = 0;
+function loop(now) {
+  if (stage.offsetWidth && now - last >= 30) {
+    render(Math.min((now - last) / 1000, 0.083));
+    last = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

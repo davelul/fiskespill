@@ -152,7 +152,11 @@ class Game {
     this.keys = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false };
     this.pressed = []; this.swallow = false;
     addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') {
+        if (e.code === 'Escape') e.target.blur();
+        // Native checkbox toggling still uses Space. Keep the shop shortcuts after a click.
+        if (e.target.type !== 'checkbox' || !['Escape', 'KeyJ'].includes(e.code)) return;
+      }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);

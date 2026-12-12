@@ -577,9 +577,18 @@ export class Town {
       for (const id in this.npcs) {
         const n = this.npcs[id], talking = homeAshore && this.talkTo === id;
         const greet = homeAshore && !g.dialogue.open && !g.panels.open && !n.d.rod && Math.hypot(pl.x - n.x, pl.z - n.z) < 3.6;
+        if (greet && !n.greeting && n.d.outfit.trade && !n.cooldown) {
+          n.wave = 0.95;
+          n.cooldown = 6;
+        }
+        n.greeting = greet;
+        n.cooldown = Math.max(0, (n.cooldown ?? 0) - dt);
+        n.wave = Math.max(0, (n.wave ?? 0) - dt);
         const want = talking || greet ? Math.atan2(pl.x - n.x, pl.z - n.z) : n.home;
         n.face += angDiff(n.face, want) * Math.min(1, dt * 6);
         n.ch.group.rotation.y = n.face;
+        n.ch.atWork = !talking && !greet;
+        n.ch.gesture = greet ? n.wave : 0;
         n.ch.animate(dt, talking || greet ? 'idle' : n.pose);
         if (n.mark) {
           n.mark.visible = !g.dialogue.open;

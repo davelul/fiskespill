@@ -52,6 +52,15 @@ async function check() {
   find('.quote button').click();
   expect(s.money === 970 + payout && s.hold.length === 12 - free.length, 'Incorrect sale');
   expect(find('.quote button').disabled && find('.fishrow button').disabled, 'Order-only state');
+  const toggle = find('.reserve input');
+  toggle.focus();
+  toggle.click();
+  toggle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'Escape' }));
+  T.tick(2);
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape' }));
+  expect(!g.panels.harbor, 'Escape from focused order checkbox');
+  T.press('KeyE');
+  expect(find('.quote button').disabled, 'Reset opt-in on exit');
   find('.reserve input').click();
   find('.quote button').click();
   expect(s.hold.length === 1 && ST.aboard(s.hold[0]), 'Only sell landed catch');
@@ -63,11 +72,35 @@ async function check() {
   expect(find('.item .right').textContent.includes('$30 left'), 'Incorrect balance preview');
   find('.item button').click();
   expect(s.money === 30 && s.up.lure === 3, 'Incorrect purchase');
-  find('.item .off')?.click();
+  find('.item .off').click();
   expect(s.money === 30, 'Charged for unavailable gear');
   g.panels.closeHarbor();
   T.tick(3);
   expect(g.hud.prompt.classList.contains('local'), 'Missing counter prompt after exit');
+  // Hand in an offshore catch, then sell three species and speak to Nell again.
+  const { harbourFish } = await import('/src/data/fish.js');
+  Object.assign(s, { stage: 0, open: {}, done: { q1: 1, q2: 1, q3: 1, q4: 1 },
+    hold: [], quest: { id: 'q5', step: 1, n: 0, got: {} } });
+  const species = ST.FISH.find(sp => sp.zone === 1 && !harbourFish(sp.id) && sp.method === 'rod');
+  for (let i = 0; i < 6; i++) ST.addCatch(species, species.kg[0]);
+  s.hold.forEach(it => { it.ld = 'm'; });
+  g.quests.rev++;
+  T.tick(3);
+  expect(t.npcs.nell.mark === t.npcs.nell.marks['?'], 'Delivery marker');
+  await T.e(19.9, 9.7);
+  expect(s.open.market && !s.open.tackle && s.quest?.id === 'q6', 'Market unlock');
+  expect(!t.boards.market.m.visible && t.boards.tackle.m.visible, 'Boards after delivery');
+  T.give(3, 3);
+  s.hold.forEach(it => { it.ld = 'm'; });
+  T.tp(22.5, 11.1);
+  T.press('KeyE');
+  find('.quote button').click();
+  g.panels.closeHarbor();
+  expect(s.quest.step === 1, 'Stock the Stalls');
+  await T.e(19.9, 9.7);
+  expect(s.open.tackle && !t.boards.tackle.m.visible, 'Tackle unlock');
+  await g.dialogue.portrait.decode();
+  report.push('Nell · delivery, market, three species and tackle unlock');
   return report;
 }
 

@@ -56,7 +56,7 @@ export const NPCS = {
   },
   meg: {
     name: 'Meg Carver', short: 'Meg', where: 'at the shipyard', at: [46.4, 9.3], face: 1.5708, pose: 'haul',
-    outfit: { coat: 0xd9822b, pants: 0x34506b, skin: 0xe6b58c, hat: 'bandana', hatCol: 0xc0392b, hair: 0x7a3a1e, boots: 0x2a2a2e },
+    outfit: { trade: 'meg', coat: 0xd9822b, pants: 0x34506b, skin: 0xe6b58c, hat: 'bandana', hatCol: 0xc0392b, hair: 0x7a3a1e, boots: 0x2a2a2e },
     chat: [
       ['No timber, no nails, no customers. I have sanded this same rib four times.', 'She would be a fine boat, this one. If I had the wood. And the coin. And the wood.'],
       ['Bring your boat round if she takes a knock. I patch anything that floats, and some things that do not.', 'That hull on the slip is not for sale. Yet.'],
@@ -72,7 +72,7 @@ export const NPCS = {
   },
   nell: {
     name: 'Nell Gullsworth', short: 'Nell', where: 'at the fish market', at: [18.5, 9.4], face: 0.67,
-    outfit: { coat: 0x2f7fb8, pants: 0x3a3f4a, skin: 0xd9a070, hat: 'none', hair: 0xd9d2c0, boots: 0x2a2a2e },
+    outfit: { trade: 'nell', coat: 0x2f7fb8, pants: 0x3a3f4a, skin: 0xd9a070, hat: 'none', hair: 0xd9d2c0, boots: 0x2a2a2e },
     chat: [
       ['Empty slab. Empty scales. I have named the flies.', 'Used to be you could not hear yourself think for the shouting on this quay.'],
       ['Cash on the scale, same as ever. Rare ones pay best, and so does anything on the board at the office.', 'Prices move with the day. A thing I am short of pays extra.'],
@@ -80,7 +80,7 @@ export const NPCS = {
   },
   otis: {
     name: 'Otis Tidewell', short: 'Otis', where: 'at the Tackle Shop', at: [9.4, 42.0], face: 1.1,
-    outfit: { coat: 0x5a8f4a, pants: 0x4a3a2a, skin: 0xc98f62, hat: 'cap', hatCol: 0x34506b, boots: 0x2a2a2e, beard: 0x5a4030 },
+    outfit: { trade: 'otis', coat: 0x5a8f4a, pants: 0x4a3a2a, skin: 0xc98f62, hat: 'cap', hatCol: 0x34506b, boots: 0x2a2a2e, beard: 0x5a4030 },
     chat: [
       ['No fish, no fishers. No fishers, no shop. It is not complicated.', 'I have hooks older than the mayor in there. Nobody to sell them to.'],
       ['If it swims, I sell something to catch it. Step inside.', 'A stronger line holds a heavier fish. A better rod tires it sooner. The rest is you.'],

@@ -1,12 +1,13 @@
-// Little blocky sailors: the player, crew and harbour folk.
+// Articulated low-poly sailors: the player, crew and harbour folk.
 // Local frame: +Z is the way they face, feet at y = 0, about 1.7 m tall.
 
 import * as THREE from 'three';
 import { Builder } from '../render/builder.js';
+import { workwear } from './workwear.js';
 import { shade } from '../util.js';
 
 export const OUTFITS = {
-  player: { coat: 0xf2c230, pants: 0x34506b, skin: 0xf0c8a0, hat: 'souwester', hatCol: 0xf2c230, boots: 0x2a2a2e, beard: 0 },
+  player: { trade: 'skipper', coat: 0xf2c230, pants: 0x34506b, skin: 0xf0c8a0, hat: 'souwester', hatCol: 0xf2c230, boots: 0x2a2a2e, beard: 0 },
   deckhand: { coat: 0x2f7fb8, pants: 0x3a3f4a, skin: 0xe6b58c, hat: 'beanie', hatCol: 0xc0392b, boots: 0x2a2a2e },
   angler: { coat: 0x5a8f4a, pants: 0x6e5a40, skin: 0xf0c8a0, hat: 'bucket', hatCol: 0xd9c79a, boots: 0x4a3a2a },
   harpooner: { coat: 0x8c2f2a, pants: 0x2a2a2e, skin: 0xc98f62, hat: 'bandana', hatCol: 0x23232d, boots: 0x2a2a2e, beard: 0x3a2a1e },
@@ -21,7 +22,7 @@ const FOOT_MAT = new THREE.MeshBasicMaterial({ color: 0x1a1208, transparent: tru
 const FOOT_GEO = new THREE.CircleGeometry(0.36, 14).rotateX(-Math.PI / 2);
 FOOT_GEO.userData.shared = true;
 
-export function buildCharacter(o = OUTFITS.player, scale = 1) {
+export function buildCharacter(o = OUTFITS.player, scale = 1, style = 'faceted') {
   const group = new THREE.Group();
   const root = new THREE.Group(); // bobs / leans
   group.add(root);
@@ -42,12 +43,13 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     return g;
   };
   const skin = o.skin, coat = o.coat;
-  const body = part((b) => {
+  const suit = o.trade && style !== 'classic' ? workwear(o, style === 'angular') : null;
+  const body = part(suit?.body ?? ((b) => {
     b.box(0, 0, 0, 0.5, 0.62, 0.3, coat, { top: 0.92 });
     b.box(0, 0, 0, 0.52, 0.1, 0.32, shade(coat, 0.8));
     b.box(0, 0.2, 0.155, 0.06, 0.4, 0.01, shade(coat, 0.75)); // zip
-  }, 0, 0.72, 0);
-  const head = part((b) => {
+  }), 0, 0.72, 0);
+  const head = part(suit?.head ?? ((b) => {
     b.box(0, 0, 0, 0.34, 0.34, 0.32, skin);
     b.box(-0.08, 0.17, 0.161, 0.05, 0.06, 0.01, 0x2a2a2e); b.box(0.08, 0.17, 0.161, 0.05, 0.06, 0.01, 0x2a2a2e); // eyes
     if (o.beard) { b.box(0, -0.02, 0.1, 0.36, 0.14, 0.16, o.beard); }
@@ -60,12 +62,14 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     else if (o.hat === 'cap') { b.box(0, 0.3, 0, 0.36, 0.1, 0.34, h); b.box(0, 0.3, 0.22, 0.3, 0.03, 0.16, shade(h, 0.8)); }
     else if (o.hat === 'captain') { b.box(0, 0.3, 0, 0.4, 0.1, 0.38, h); b.box(0, 0.4, 0, 0.44, 0.06, 0.42, h); b.box(0, 0.3, 0.22, 0.32, 0.03, 0.14, 0x22323f); b.box(0, 0.34, 0.2, 0.1, 0.07, 0.01, 0xe8c15a); }
     else if (o.hat === 'chef') { b.box(0, 0.3, 0, 0.36, 0.12, 0.34, h); b.box(0, 0.42, 0, 0.42, 0.2, 0.4, h); }
-  }, 0, 1.36, 0);
+  }), 0, 1.36, 0);
   // Arms and legs bend in the middle (elbows, knees). Each half is its own block, with a small
   // block at the joint so a bent limb never opens a gap; the totals match the old straight limbs.
   const limb = (x, y, upper, lower, w, col, endCol) => {
-    const top = part((b) => b.box(0, -upper, 0, w, upper, w, col), x, y, 0);
+    const arm = y > 1;
+    const top = part((b) => suit ? suit.upper(b, arm, upper) : b.box(0, -upper, 0, w, upper, w, col), x, y, 0);
     const bot = part((b) => {
+      if (suit) return suit.lower(b, arm, lower);
       b.box(0, -0.055, 0, w * 0.97, 0.11, w * 0.97, col);                   // the joint
       b.box(0, -lower, 0, w, lower, w, col);
       b.box(0, -lower - 0.01, 0, w + 0.02, 0.14, w + 0.04, endCol);
@@ -77,6 +81,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
   // legs run the full 0.72 m from hip to ground, so the boot soles sit at y = 0
   const [legL, shinL] = limb(0.13, 0.72, 0.36, 0.35, 0.17, o.pants, o.boots);
   const [legR, shinR] = limb(-0.13, 0.72, 0.36, 0.35, 0.17, o.pants, o.boots);
+  if (suit?.prop) part(suit.prop, 0, 0, 0, foreL);
   const hand = new THREE.Group(); // attach held items here
   hand.position.set(0, -0.28, 0.05);
   foreR.add(hand);
@@ -144,6 +149,20 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
       case 'cheer': { const j = Math.abs(Math.sin(p * 3)); aL = aR = -2.9 + s * 0.2; eL = eR = -0.15; bob = j * 0.12; kL = kR = 0.15 + (1 - j) * 0.35; aLz = 0.3; aRz = -0.3; break; }
       default: aL = s * 0.04; aR = -s * 0.04; eL = eR = -0.12; bob = s * 0.006; hy = Math.sin(p * 0.3) * 0.25; kL = 0.03; kR = 0.06 + Math.max(0, Math.sin(p * 0.21)) * 0.08;   // weight on one leg, now and then
     }
+    if (suit?.prop && pose === 'idle') {
+      aL = -0.25;
+      eL = -1.14 + s * 0.07;
+      if (ch.atWork) {
+        const look = Math.max(0, Math.sin(p * 0.6));
+        eL -= look * 0.41; hy = look * 0.37;
+        lean = look * 0.08;
+      }
+    }
+    if (ch.gesture > 0 && pose === 'idle') {
+      // Short wave with the right hand, leaving the other free for the ledger.
+      aR = -1.45; aRz = -0.58 + Math.sin(ch.gesture * 15) * 0.24;
+      eR = -1.32; hy = 0;
+    }
     const k = Math.min(1, dt * 14);
     armL.rotation.x += (aL - armL.rotation.x) * k; armR.rotation.x += (aR - armR.rotation.x) * k;
     armL.rotation.z += (aLz - armL.rotation.z) * k; armR.rotation.z += (aRz - armR.rotation.z) * k;
@@ -160,6 +179,7 @@ export function buildCharacter(o = OUTFITS.player, scale = 1) {
     else root.position.y += (want - root.position.y) * k;
     root.rotation.x += (lean - root.rotation.x) * k;
     body.rotation.y += (by - body.rotation.y) * k;
+    head.rotation.x += ((ch.atWork && suit?.prop ? hy * 0.85 : 0) - head.rotation.x) * k;
     head.rotation.y += (hy - head.rotation.y) * k;
   };
   return ch;
