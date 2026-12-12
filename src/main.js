@@ -6,6 +6,7 @@ import { Gfx } from './render/renderer.js';
 import { Sea } from './render/water.js';
 import { WORLD_U, NLAMP } from './render/materials.js';
 import { Fx } from './render/fx.js';
+import { Surf } from './world/surf.js';
 import { Weather } from './world/weather.js';
 import { World } from './world/world.js';
 import { PlayerShip } from './world/ship.js';
@@ -63,6 +64,7 @@ class Game {
     for (const h of this.harbor.hulls || []) this.sea.hulls.push(h);
     this.sea.uniforms.uCalm.value.set(13, 13, 80, 80);
     this.world = new World(this.scene, this.sea, this.fx, this.harbor);
+    this.surf = new Surf(this.world, this.sea, this.fx);   // crests breaking on quays, moles and rocks
     loadGame(); // so the title screen shows your own boat at the quay
     this.ship = new PlayerShip(this.scene, this.sea, this.fx, this.world);
     this.life = new Life(this);
@@ -778,6 +780,7 @@ class Game {
     this.dev?.tick(dtReal);
     _fxAt.x = this.gfx.target.x; _fxAt.z = this.gfx.target.z;
     _fxEnv.glow = zoneBlend(info, 'glow'); _fxEnv.lamps = this._cands;
+    this.surf.update(dt, _fxAt.x, _fxAt.z, weather);
     this.fx.update(dt, _fxAt, weather, _fxEnv);
 
     // ---- camera, lighting, render ----

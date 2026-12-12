@@ -29,7 +29,8 @@ away. The story ends with a choice: kill it or let it sleep.
   `src/render/water.js`, "mellomting": crisp bands on brighter fields, slow glints and whitecaps that never
   flicker; tune 0.5,0.5,0,0). Look 2 (smooth, fast glitter) went live first and was rejected as flickery and too far from the game's style.
   Since 10 December the default is `uStyle` 6 ("painterly HD", the owner's own commit 24c400f), and on
-  11 December he asked for a visual lift of it (the "havløft", see the end of this file). Ask before changing
+  11 December he asked for a visual lift of it (the "havløft", see the end of this file), and on 12 December
+  for a second, bigger pass ("the sea's second pass", there too). Ask before changing
   the look. The drifting weed and sticks were removed on 11 December 2026 (the
   owner found the sea cluttered); the wake, foam and passing waves show speed now.
 - **The sea must never race, snow or "load in" (owner's rule, 9 Dec 2026).** He has caught this three times:
@@ -372,3 +373,12 @@ Havløft (the sea's visual lift, 11 Dec 2026, Petter approved the plan; preview 
 - **Surface.** `WARP` 6.5 (shared JS/GLSL) bends crest lines more; the fine grain is weaker and fades when zoomed out.
 - **Fog** in the post pass is drifting world-anchored banks that thicken up the view, not a ring; the middle (the boat) stays clear.
 - Draw time in swiftshader went down ~18 % (the isle loop is gone); a coast redraw costs about a quarter of a frame there.
+
+The sea's second pass (12 Dec 2026 evening; Petter asked for a big, visible change: waves that read as 3D, sunlight on them, foam on the crests, waves breaking on the harbour with spray, waves running up the beaches; "no glitter"). All in `uStyle` 6:
+- **The surface the light sees** (render/water.js, "the surface the light sees"). The wave model and the vertex shader are untouched (hulls, `Sea._at`, `Sea.breaking` as before). For shading only: the sea's own slope is drawn steeper than it stands (`kEx`, so a gentle sea still shows hills and hollows); the chop, six short-crested wave trains 8.7 m to 1.1 m in the wind's frame (`chopAt`/`chopTrain`: `pw`, carried by `uWindRun`, bent by slow noise, in packets, fading out by `uPix`); and ripples (`rippleGrad`). Colour by height (dark troughs, pale crests), light through thin crests, the sky's mirror (Fresnel worked out for a lower eye, `Vf`, or nothing shows from this camera) and the sun's flecks are all read off that one surface.
+- **The sun on the water** ("the sun (or moon) on the water"): warm filled flecks where a facet leans hard toward the light (`lean` over a high threshold, broken up by `fleckField`), gold by day, silver under the moon, gone under cloud, rain, foam and shadow, more in gust fields than lulls. What was tried and failed: contour bands in slope space (rings and scribbles, reads as glitter), a low threshold (flat cream blobs), thresholded noise alone (paper scraps), adding instead of mixing the colour (tone map turns it white). The lean is symmetric about the wind's axis (the `abs(gA)` term) so nothing flips as the sun goes round. Nothing follows the camera.
+- **Whitecaps** follow the crest (`capDens`: solid along the top, cut on the forward face by `wSl`, streaked behind in the wind's frame), drawn with `foamLace` (zero lines of drifting noise, no Voronoi cells). The test for where a crest breaks is unchanged (`crestBreak` = `Sea.breaking`).
+- **Beaches.** `swashPh`/`swashUp` (NOISE_GLSL in render/materials.js) are one surf beat shared by the sea (a low wave that comes in to the sand, `beachWave`, always toward the land) and by the sand itself (the world material draws the sheet of water running up, its foam edge, lace and wet sand on SAND/DIRT ground near sea level; `WORLD_U.uSwash` = sea clock, run-up height). No geometry moves.
+- **Walls and rocks.** world/surf.js reads the world's colliders, boxes and the harbour's quays for places with open water in front, watches `Sea.height` there, and calls `fx.wallSpray` when a crest tops out against the wall; the sea shader whitens the water at its foot (`slam`). Beach islands (`isle >= 0.5`) are left to the swash.
+- **The dot grid is gone.** The post pass no longer quantises fog, light shafts and rain veils with a Bayer dither (that was the "noise filter" over the whole sea) and the final ordered dither is off (`uLevels` 0).
+- Draw time in swiftshader is 7-12 % up on the first havløft (960x560: calm 543 -> 610 ms, storm 726 -> 774 ms). Not measured on a real GPU.

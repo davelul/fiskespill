@@ -44,6 +44,7 @@ export const WORLD_U = {
   uRimStr: { value: 0 },                                                                 // rim light intensity
   uWindVec: { value: new THREE.Vector2(0.18, 0.14) },                                    // wind direction * strength for foliage sway
   uWarmBounce: { value: new THREE.Color(0xdca878) },                                     // warm indirect ground-bounce (fake GI)
+  uSwash: { value: new THREE.Vector4(0, 0.24, 0, 0) },                                   // the surf on the beaches: x the sea's clock (s), y how high the water runs up the sand (m)
 };
 
 // Hash / noise / dither helpers shared by the surface shader and the sea.
@@ -58,6 +59,12 @@ float sN(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(sH(i), sH(i + vec2(1.0, 0.0)), f.x), mix(sH(i + vec2(0.0, 1.0)), sH(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// The beat of the surf on a beach: 0 as a wave reaches the sand, running to 1 as the next one comes in. Each stretch
+// of shore keeps its own time, so the waves fall along a beach one part after another. The sea draws the wave coming
+// in by it (render/water.js) and the sand the water running up it (below), so the two keep step.
+float swashPh(vec2 wp, float t) { return fract(t * 0.2 + sN(wp * 0.021 + 3.7) * 1.7 + sN(wp * 0.0063 + 11.0) * 2.1); }
+// How far up the sand the water stands through that beat, 0..1: a quick rush up, a slow drain back.
+float swashUp(float ph) { float u = 1.0 - ph / 0.2, d = 1.0 - (ph - 0.2) / 0.8; return ph < 0.2 ? 1.0 - u * u : d * d; }
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 `;
@@ -121,6 +128,7 @@ uniform vec3 uBounceCol;
 uniform vec3 uRimCol;
 uniform float uRimStr;
 uniform vec3 uWarmBounce;
+uniform vec4 uSwash;
 varying vec4 vSurf;
 float sTx; // size of one screen texel in pattern units
 varying vec3 vWPos;
@@ -496,7 +504,35 @@ export function extendToon(mat) {
         diffuseColor.rgb = surfColor(diffuseColor.rgb, vSurf, vWPos);
         // Automatic wet waterline darkening & sheen on pilings, quays, sea rocks and hulls
         float wlWet = smoothstep(0.46, 0.02, vWPos.y + sin(vWPos.x * 1.3 + vWPos.z * 1.1 + uWTime * 1.8) * 0.06);
-        diffuseColor.rgb *= mix(1.0, 0.72, wlWet);
+        bool beachy = (gSid == 10 || gSid == 13) && wN.y > 0.25;
+        diffuseColor.rgb *= mix(1.0, 0.72, wlWet * (beachy ? 0.35 : 1.0));
+        // The swash: on a beach each wave runs up the sand and drains back (the beat the sea's own surf keeps): a
+        // thin sheet of water with foam along its edge, lace left on it as it goes, and wet sand behind that dries
+        // until the next one comes.
+        if (beachy && uSwash.y > 0.001 && vWPos.y < 1.3 && vWPos.y > -0.5) {
+          float ph = swashPh(vWPos.xz, uSwash.x);
+          float top = uSwash.y * (0.62 + 0.38 * sN(vWPos.xz * 0.13 + 9.0));
+          float up = swashUp(ph);
+          float rag = (sN(vWPos.xz * 1.7 + 4.0) - 0.5) * 0.05 + (sN(vWPos.xz * 0.5 + 1.0) - 0.5) * 0.09;
+          float y = vWPos.y;
+          float lvl = 0.04 + top * up + rag * (0.4 + up);
+          float fw = max(fwidth(y) * 1.2, 0.003);
+          float under = 1.0 - smoothstep(lvl - fw, lvl + fw, y);
+          float reach = 0.04 + top + rag * 1.4;                               // the highest the water came
+          float damp = ph < 0.2 ? 0.42 : 1.0 - 0.58 * (ph - 0.2) / 0.8;        // drying since the last wave
+          float wet = (1.0 - smoothstep(reach - fw, reach + fw * 2.0 + 0.02, y)) * damp;
+          diffuseColor.rgb *= mix(1.0, 0.64, wet);
+          if (under > 0.001) {
+            float deep = clamp((lvl - y) / 0.24, 0.0, 1.0);                    // how much water stands over the sand here
+            vec3 film = mix(diffuseColor.rgb * vec3(0.72, 1.0, 1.02) + uBounceCol * 0.2, uBounceCol * 1.35, deep * 0.6);
+            float edge = 1.0 - smoothstep(0.0, fw * 3.5 + 0.022, lvl - y);     // the foam along its leading edge
+            float lz = sN(vWPos.xz * 2.6 + vec2(uSwash.x * 0.3, 0.0)) * 0.6 + sN(vWPos.xz * 6.1 - vec2(0.0, uSwash.x * 0.25)) * 0.4;
+            float lace = smoothstep(0.5, 0.6, lz) * (ph < 0.2 ? 0.9 : 0.8 * (1.0 - smoothstep(0.2, 0.8, ph)));
+            float fo = clamp(max(edge * (ph < 0.2 ? 1.0 : 0.8), lace * (0.45 + 0.55 * (1.0 - deep))), 0.0, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, film, under * 0.8);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.99, 1.0), fo * under);
+          }
+        }
         float sWet = uWet * smoothstep(0.5, 0.9, wN.y);
         float sPud = 0.0;
         if (sWet > 0.01) {

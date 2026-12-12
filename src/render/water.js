@@ -200,6 +200,7 @@ uniform float uIce;
 uniform vec4 uLook;        // phase I weather look (see Sea): x big sea, y whitecaps, z gust now, w darkening
 uniform vec4 uLook2;       // x glassy calm, y spray, z squall, w rain veil
 uniform float uWindRun;    // metres the wind has blown: spume streaks run downwind in the wind's own frame
+uniform vec4 uSea;         // x the wind's strength now (0 calm .. 1 a gale), yzw spare
 uniform float uPix;
 uniform vec4 uTune;        // trial knobs: x more glitter, y more whitecaps, z deeper blue, w stronger ripples
 uniform float uStyle;      // 6 = HD living sea (analytic capillary normals, 2D wave physics, planar reflections, backlit SSS, GGX). Trials kept for ?water=0..5.
@@ -385,6 +386,91 @@ float webFoam(vec2 p, float t, float dens) {
   return smoothstep(thr - 0.095, thr + 0.095, v);
 }
 
+// ---- The sea's surface as the light sees it (second pass, 12 Dec 2026) ----
+// One train of the chop: wavelets L metres from crest to crest running along d (in the wind's frame, pw.x downwind),
+// carried by how far the wind has blown (run). The slow fields bend its crest lines (wv: the bend in metres and its
+// slope) and gather it into groups (env), so it is short-crested and never a regular weave. Crests are peaked and
+// troughs flat. Adds its slope (in the wind's frame) to g and its height to h.
+void chopTrain(vec2 pw, vec3 wv, float env, float run, vec2 d, float L, float C, float A, float off, float lod, inout vec2 g, inout vec2 h) {
+  if (lod < 0.01) return;
+  // each train comes in packets a few crests deep and a few wavelengths wide, which travel at half the crests' speed
+  float pk = gNoiseD(vec2((pw.x - run * C * 0.5) / (L * 2.6), pw.y / (L * 3.3)) + off * 3.7).x;
+  float a = A * lod * smoothstep(-0.28, 0.42, pk + (env - 0.6) * 0.5);
+  if (a < 0.002) return;
+  float k = 6.2831853 / L;
+  float ph = k * (dot(d, pw) - run * C + wv.x) + off;
+  float c = 0.5 + 0.5 * cos(ph);
+  float c1 = c * c;
+  h.x += a * c1 * c;
+  h.y += a * smoothstep(0.86, 0.985, c);                // the very top of the crest: a thin line
+  g += (d + wv.yz) * (-a * k * 1.5 * c1 * sin(ph));
+}
+// The chop: small wind waves that live in the shading only (no hull feels them). Six trains from nine metres down to
+// one, each fading out before it would be finer than a few pixels. Returns the slope in the wind's frame (xy) and the
+// height, 0..1 (z), and how much this is the very top of a crest (w).
+vec4 chopAt(vec2 pw, float run, float pix) {
+  vec3 na = gNoiseD(pw * 0.043 + vec2(-run * 0.004, 1.7));
+  vec3 nb = gNoiseD(pw * 0.097 + vec2(5.3 - run * 0.009, 2.9));
+  vec3 nc = gNoiseD(pw * 0.21 + vec2(9.1 - run * 0.02, 4.4));
+  // the bend, in metres, and its slope
+  vec3 wA = vec3(na.x, na.yz * 0.043) * 3.6;
+  vec3 wB = vec3(nb.x, nb.yz * 0.097) * 1.7;
+  vec3 wC = vec3(nc.x, nc.yz * 0.21) * 0.6;
+  vec2 g = vec2(0.0); vec2 h = vec2(0.0);
+  chopTrain(pw, wA + wB, clamp(0.62 + 1.3 * nb.x, 0.0, 1.0), run, vec2(0.9856, 0.1692), 8.7, 1.00, 0.42, 0.0, 1.0 - smoothstep(0.8, 1.75, pix), g, h);
+  chopTrain(pw, wA - wB, clamp(0.6 - 1.2 * na.x + 0.7 * nc.x, 0.0, 1.0), run, vec2(0.9713, -0.2377), 5.9, 0.86, 0.30, 1.9, 1.0 - smoothstep(0.54, 1.2, pix), g, h);
+  chopTrain(pw, wB + wC, clamp(0.6 + 1.2 * na.x - 0.8 * nb.x, 0.0, 1.0), run, vec2(0.9359, 0.3523), 3.8, 0.72, 0.20, 4.1, 1.0 - smoothstep(0.35, 0.76, pix), g, h);
+  chopTrain(pw, wB - wC, clamp(0.62 + 1.4 * nc.x, 0.0, 1.0), run, vec2(0.9928, -0.1197), 2.55, 0.60, 0.135, 2.3, 1.0 - smoothstep(0.23, 0.5, pix), g, h);
+  chopTrain(pw, wC + wB * 0.5, clamp(0.6 - 1.3 * nc.x + 0.6 * na.x, 0.0, 1.0), run, vec2(0.9611, 0.2764), 1.7, 0.50, 0.09, 5.6, 1.0 - smoothstep(0.15, 0.34, pix), g, h);
+  chopTrain(pw, wC - wB * 0.5, clamp(0.58 + 1.2 * nb.x - 0.6 * nc.x, 0.0, 1.0), run, vec2(0.9211, -0.3894), 1.1, 0.42, 0.06, 0.7, 1.0 - smoothstep(0.1, 0.22, pix), g, h);
+  return vec4(g, h / 1.205);
+}
+// The ripples on top, in the wind's frame, a little longer across the wind than along it and carried down it: two
+// sizes that shape the sky's reflection into small bright lenses (xy), and a finer one that only the sun's
+// highlights and close views show (zw). Each fades out before it would be finer than a few pixels.
+vec4 rippleGrad(vec2 pw, float run, float t, float pix) {
+  vec2 g = vec2(0.0), m = vec2(0.0);
+  float l1 = 1.0 - smoothstep(0.2, 0.46, pix);
+  if (l1 > 0.01) {
+    vec3 n = gNoiseD(vec2((pw.x - run * 0.55) * 0.5, pw.y * 0.3) + vec2(t * 0.05, 11.3));
+    g += vec2(n.y * 0.5, n.z * 0.3) * (0.3 * l1);
+  }
+  float l2 = 1.0 - smoothstep(0.1, 0.24, pix);
+  if (l2 > 0.01) {
+    vec3 n = gNoiseD(vec2((pw.x - run * 0.42) * 1.02 + pw.y * 0.21, pw.y * 0.64) + vec2(-t * 0.08, 29.3));
+    g += vec2(n.y * 1.02, n.y * 0.21 + n.z * 0.64) * (0.13 * l2);
+  }
+  float l3 = 1.0 - smoothstep(0.045, 0.11, pix);
+  if (l3 > 0.01) {
+    vec3 n = gNoiseD(vec2((pw.x - run * 0.4) * 2.2 - pw.y * 0.5, pw.y * 1.5) + vec2(t * 0.04, 51.1));
+    m += vec2(n.y * 2.2, n.z * 1.5 - n.y * 0.5) * (0.05 * l3);
+  }
+  return vec4(g, m);
+}
+// Where the sun can catch the water: lens-shaped patches lying along the wavelets' crests (longer across the wind
+// than down it), in two fixed sizes, carried down the wind and slowly changing shape. About -1..1.
+float fleckField(vec2 pw, float run, float t, float pix) {
+  float l1 = 1.0 - smoothstep(0.16, 0.36, pix);
+  float l2 = 1.0 - smoothstep(0.06, 0.13, pix);
+  float v = 0.0, n = 0.0;
+  if (l1 > 0.01) { v += gNoiseD(vec2((pw.x - run * 0.5) * 1.05 + pw.y * 0.13, pw.y * 0.33) + vec2(t * 0.06, 3.3)).x * 0.6 * l1; n += 0.36 * l1 * l1; }
+  if (l2 > 0.01) { v += gNoiseD(vec2((pw.x - run * 0.44) * 2.5 - pw.y * 0.22, pw.y * 0.78) + vec2(-t * 0.05, 17.9)).x * 0.55 * l2; n += 0.3 * l2 * l2; }
+  return v / max(sqrt(n), 0.25) * 0.8;
+}
+// Sea foam: solid where it is thick, thinning into a lace of curving streaks with small holes eaten out of it. No
+// cells: the streaks are the zero lines of drifting noise. dens 0 (none) .. 1 (solid).
+float foamLace(vec2 p, float t, float dens, float pix) {
+  vec2 d1 = vec2(t * 0.11, -t * 0.07);
+  float a = gNoiseD(p * 0.83 + d1).x;
+  float b = gNoiseD(p * 1.97 - d1 * 1.3 + 7.3).x;
+  float c = pix < 0.16 ? gNoiseD(p * 4.9 + d1 * 2.1 + 3.1).x * (1.0 - smoothstep(0.08, 0.16, pix)) : 0.0;
+  float veins = 1.0 - abs(a * 1.25 + b * 0.5) * 1.9;
+  float v = veins * 0.6 + b * 0.34 + c * 0.3 + 0.2;
+  float th = 1.02 - clamp(dens, 0.0, 1.0) * 1.3;
+  float w = max(0.09, fwidth(v) * 0.9);
+  return smoothstep(th - w, th + w, v);
+}
+
 void main() {
   float sPaint = step(5.5, uStyle);                        // 6: HD physically reactive sea
   // Continuous world coordinates for HD style (zero pixel-grid noise blocking); legacy styles snap to uPix.
@@ -426,7 +512,7 @@ void main() {
     dQ = min(dQ, length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0));
   }
   float shallow = 0.0;
-  float shore = 0.0;
+  float shore = 0.0, beachWave = 0.0, beachHump = 0.0;
   float shoreRim = 0.0;
   // --- the coast (default look): how far the land is, which way, and whether it is a beach, from the coast map ---
   float cD = 48.0, sandK = 0.0, bulkK = 1.0, floK = 0.0, shelfX = 9.0, depthC = 14.0;
@@ -466,6 +552,22 @@ void main() {
     float shoal = (1.0 - smoothstep(0.22, 0.6, shelfX)) * smoothstep(0.2, 1.2, cw);
     float brk = shoal * smoothstep(0.3, 1.05, hS) * (0.55 + 0.45 * smoothstep(-0.4, 0.5, gNoiseD(wp * 0.13 + 9.0).x)) * smoothstep(0.04, 0.45, uAmp);
     shore = max(shore, brk * 0.82);
+    // A beach keeps a surf beat of its own (swashPh, the beat its sand is washed by): a low wave gathers a few metres
+    // out, runs in with a white front that grows as the water shoals, and falls on the sand as the sheet of water
+    // starts up it. It always runs toward the land, whatever the wind does.
+    if (sandK > 0.04 && cw < 11.5) {
+      float psi = fract(swashPh(wp, uTime) + cw * 0.085);           // 1 -> 0 across a front; the land side is just under 1
+      float nearK = 1.0 - smoothstep(2.5, 11.0, cw);
+      float frontK = max(smoothstep(0.95, 0.998, psi), 1.0 - smoothstep(0.0, 0.16 + 0.14 * nearK, psi));
+      beachWave = frontK * nearK * smoothstep(0.04, 0.5, sandK);
+      beachHump = smoothstep(0.62, 0.96, psi) * nearK * smoothstep(0.04, 0.5, sandK);
+      shore = max(shore, beachWave * (0.5 + 0.45 * nearK));
+    }
+    // A wall or a rock does not let the water run up: a crest that reaches it stops dead and goes white against it
+    // (and throws its spray: world/surf.js).
+    float hardK = (1.0 - smoothstep(0.1, 0.5, sandK)) * (1.0 - floK);
+    float slam = hardK * smoothstep(0.52, 0.95, rise) * (1.0 - smoothstep(0.2, 1.7 + 2.0 * min(uAmp, 1.6), cw)) * smoothstep(0.02, 0.18, uAmp);
+    shore = max(shore, slam);
     shoreRim = (1.0 - smoothstep(0.0, reach + 1.6, cw)) * 0.8;
   } else {
     for (int i = 0; i < ${NI}; i++) {
@@ -488,7 +590,7 @@ void main() {
       shore = max(shore, f * inside);
     }
   }
-  shore *= open; shoreRim *= open;
+  shore *= mix(0.6, 1.0, open); shoreRim *= open;   // (in the basin the wash on the walls is slighter)
 
   // --- 2D GPU wave-equation physics heightfield sampling ---
   vec2 simGrad = vec2(0.0);
@@ -520,6 +622,9 @@ void main() {
   vec3 Nmac = N;
   float patchy = 0.5, spark = 0.0, cap = 0.0, windWisp = 0.0, macroHue = 0.5, windGust = 0.5, gustF = 0.0, spume = 0.0;
   float swimWake = 0.0, swimTrough = 0.0, swimShade = 0.0;
+  // the surface the light sees (default look): its slope (the sea's waves drawn steeper, the chop and the ripples), its
+  // normal, how high on a wave this is (0 trough .. 1 crest), the chop's own height and strength, aerated water
+  vec2 gS = vec2(0.0), gMac = vec2(0.0), gGl = vec2(0.0); vec3 Ns = N, Nr = N; float seaK = 0.0, upK = 0.5, chopH = 0.3, chopTop = 0.0, chopAmt = 0.0, aerC = 0.0, fs = 0.0, thinK = 0.0;
 
   if (sPaint > 0.5) {
     // Continuous water-parting V-wake & chest collar for swimming animals (ducks, swan, sea turtle)
@@ -578,33 +683,71 @@ void main() {
     windGust = smoothstep(-0.35, 0.65, gNoiseD(wp * 0.017 - uDrift * 0.011 + 37.0).x * 0.62 + gNoiseD(wp * 0.044 + uDrift * 0.008 + 5.2).x * 0.38);
 
     // Calm harbour water stays glassy for crisp reflections; open sea modulates texture gently across wind-gust patches
-    float windCalm = mix(0.52, mix(0.76, 1.24, windGust), open);
+    float windCalm = mix(0.52, mix(0.76, 1.24, windGust), openC);
     // Cat's-paws: where a gust comes down on the water it roughens and darkens, and the patch runs downwind at
     // the speed of the gust (carried by uDrift, never by the wind direction times time).
     if (uLook.z > 0.01) {
       float gp = gNoiseD(wp * 0.028 - uDrift * 0.19 + 61.0).x * 0.6 + gNoiseD(wp * 0.071 - uDrift * 0.41 + 17.0).x * 0.4;
       gustF = smoothstep(0.02, 0.5, gp) * uLook.z * open;
     }
-    vec2 capWorld = waterCapGrad(wp, uDrift, uTime, uPix, storm) * windCalm * (1.0 + uTune.w * 0.6) * (1.0 + 1.1 * gustF) * mix(1.0, 0.3, uLook2.x);
-    vec2 totGrad = capWorld + simGrad + swimGrad;
-    Nhi = normalize(N + vec3(-totGrad.x, 0.0, -totGrad.y));
-    Nmac = normalize(N + vec3(-(capWorld.x * 0.32 + simGrad.x * 0.72 + swimGrad.x * 0.55), 0.0, -(capWorld.y * 0.32 + simGrad.y * 0.72 + swimGrad.y * 0.55)));
+    // --- the surface the light sees ---
+    // Three things shape it: the sea's own waves (N: the very waves the hulls ride), drawn steeper than they stand so
+    // that a gentle sea still shows its hills and hollows; the chop, small short-crested wind waves that live in
+    // the shading alone; and the fine ripples. Colour by height, the light through the crests, the sky's reflection
+    // and the sun's highlights are all read off this one surface, so they agree with each other.
+    float windK = clamp(uSea.x, 0.0, 1.4);
+    float still = mix(1.0, 0.3, uLook2.x);
+    chopAmt = mix(0.42, 1.0, smoothstep(0.08, 0.8, windK)) * windCalm * (1.0 + 0.4 * gustF) * still;
+    vec4 chop = chopAt(pw, uWindRun, uPix);
+    vec2 chopG = (wd * chop.x + vec2(-wd.y, wd.x) * chop.y) * (chopAmt * 1.1);
+    chopH = chop.z; chopTop = chop.w * chopAmt;
+    vec4 rip4 = rippleGrad(pw, uWindRun, uTime, uPix) * (windCalm * (1.0 + uTune.w * 0.6) * (1.0 + 0.8 * gustF) * still * mix(1.0, 0.7, storm));
+    vec2 ripG = wd * rip4.x + vec2(-wd.y, wd.x) * rip4.y, ripM = wd * rip4.z + vec2(-wd.y, wd.x) * rip4.w;
+    vec2 gDet = chopG + ripG + simGrad + swimGrad;
+    gMac = -N.xz / max(N.y, 0.3);
+    seaK = smoothstep(0.0, 0.45, storm);   // 0 a calm sea .. 1 a fresh one and beyond
+    float kEx = clamp(mix(0.14, 0.32, seaK) / max(uSteep, 0.02), 1.0, 7.0) * mix(0.6, 1.0, openC);
+    vec2 gBig = gMac * kEx;
+    gBig /= sqrt(1.0 + dot(gBig, gBig) / 1.2);
+    gS = gBig + gDet;
+    Ns = normalize(vec3(-gS.x, 1.0, -gS.y));
+    // the mirror is a little smoother than the surface (fine ripples would only grain it); the highlights keep some
+    vec2 gR = gBig + chopG * 0.9 + ripG + simGrad + swimGrad;
+    Nr = normalize(vec3(-gR.x, 1.0, -gR.y));
+    gGl = gBig * 0.8 + chopG * 0.9 + ripG + ripM * 1.6 + simGrad + swimGrad;
+    // the surface as it truly stands (what mirrors the quays and boats, and breaks the lamps' reflections)
+    vec2 gTrue = ripG * 0.6 + ripM + chopG * 0.25 + simGrad + swimGrad;
+    Nhi = normalize(N + vec3(-gTrue.x, 0.0, -gTrue.y));
+    Nmac = normalize(N + vec3(-(ripG.x * 0.32 + simGrad.x * 0.72 + swimGrad.x * 0.55), 0.0, -(ripG.y * 0.32 + simGrad.y * 0.72 + swimGrad.y * 0.55)));
     Nd = Nhi;
 
-    // Organic crest whitecaps: only on genuinely steep/pinched breaking crests (fixed world coordinates advected by uDrift)
+    // Whitecaps. A crest breaks where the surface is pinched hard and stands high (the same test the hulls feel,
+    // Sea.breaking). It is white along its top; what it leaves behind stays on the water (the same drifting field)
+    // as streaks down its back, drawn out along the wind, that thin and fade; and the water round it is paler, full
+    // of air.
     float crestBreak = smoothstep(mix(0.31, 0.20, storm), mix(0.52, 0.38, storm), fold) * smoothstep(0.28, 1.28, hS);
-    float capNoise = gNoiseD(wp * 0.32 - uDrift * 0.05 + 4.1).x * 0.5 + 0.5;
-    float capMask = crestBreak * smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3 + gustF * 0.12);
-    // and the foam a breaking crest leaves behind it: it stays with the water (the same drifting field) on the crest's
-    // back as the wave runs on, thinning out down the slope, so each whitecap trails a short lacy tail upwind
-    vec2 gHc = -N.xz / max(N.y, 0.3);
-    float backF = smoothstep(0.05, 0.9, dot(gHc, uWind) / max(uSteep, 0.003));
-    float tailM = backF * smoothstep(-0.35, 0.75, hS) * (1.0 - smoothstep(0.75, 1.3, hS)) * smoothstep(0.12, 0.6, storm + uLook.y * 0.25)
-                * smoothstep(mix(0.76, 0.5, storm) - 0.12 * uTune.y, mix(0.94, 0.74, storm) - 0.10 * uTune.y, capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3);
-    capMask = max(capMask, tailM * 0.4);
-    if (capMask > 0.01) {
-      cap = capMask * webFoam(wp * 1.15 - uDrift * 0.08, uTime * 0.45, 0.45 + 0.45 * capMask);
-    }
+    // (which stretches of a crest break: long along the crest, short across it, a patch that drifts down the wind)
+    float capNoise = gNoiseD(vec2((pw.x - uWindRun * 0.05) * 0.23, pw.y * 0.085) + 4.1).x * 0.62 + gNoiseD(wp * 0.41 - uDrift * 0.05 + 8.7).x * 0.26 + 0.5;
+    float capLvl = capNoise + storm * 0.22 + (uLook.y - 0.4) * 0.3;
+    float capGate = smoothstep(mix(0.64, 0.34, storm) - 0.12 * uTune.y, mix(0.85, 0.60, storm) - 0.10 * uTune.y, capLvl + gustF * 0.12);
+    float capMask = crestBreak * capGate;
+    float backF = smoothstep(0.05, 0.9, dot(gMac, uWind) / max(uSteep, 0.003));
+    float tailM = backF * smoothstep(-0.55, 0.75, hS) * (1.0 - smoothstep(0.75, 1.3, hS)) * smoothstep(0.1, 0.55, storm + uLook.y * 0.25)
+                * smoothstep(mix(0.72, 0.46, storm) - 0.12 * uTune.y, mix(0.92, 0.72, storm) - 0.10 * uTune.y, capLvl);
+    // white horses: in a fresh wind the chop's own crests break too, in small flecks
+    float fleck = smoothstep(0.6, 0.86, chopH) * smoothstep(0.45, 1.0, windK) * smoothstep(0.5, 0.78, capNoise) * open;
+    // The white of a breaking crest: solid along its very top, cut clean along its forward edge (the face it is
+    // about to fall down), and drawn out behind it down the wind in streaks that fray into lace.
+    float wSl = dot(gMac, uWind) / max(uSteep, 0.003);       // + on the back of a crest (the wind's side), - on its face
+    float capW = smoothstep(mix(0.5, 0.22, storm) - 0.12 * uTune.y, mix(0.88, 0.62, storm) - 0.10 * uTune.y, capLvl + gustF * 0.12);
+    float capSoft = smoothstep(mix(0.18, 0.1, storm), mix(0.5, 0.36, storm), fold) * smoothstep(-0.2, 1.2, hS) * capW;
+    float faceCut = smoothstep(-1.25, -0.3, wSl);
+    float ridge = smoothstep(mix(0.33, 0.22, storm), mix(0.58, 0.44, storm), fold) * (1.0 - smoothstep(0.15, 0.85, abs(wSl + 0.2))) * capW;
+    float capDens = capSoft * faceCut * (0.55 + 0.4 * smoothstep(-0.3, 0.8, wSl)) + ridge * 0.6;
+    if (capDens > 0.01) cap = foamLace(vec2((pw.x - uWindRun * 0.07) * 0.62, pw.y * 1.3) + 2.0, uTime * 0.5, capDens * 1.06, uPix);
+    if (tailM > 0.02) cap = max(cap, foamLace(vec2((pw.x - uWindRun * 0.06) * 0.42, pw.y * 1.25) + 9.0, uTime * 0.3, tailM * 0.5, uPix) * smoothstep(0.02, 0.3, tailM) * 0.85);
+    if (fleck > 0.02) cap = max(cap, fleck * 0.8);
+    aerC = max(crestBreak * smoothstep(-0.25, 0.15, capGate - 0.5 + capMask), tailM * 0.7);
     // Stormy wind-driven foam wisps (advected smoothly by uDrift without coordinate-plane rotation)
     if (storm > 0.22 && open > 0.5) {
       float streakA = gNoiseD(wp * 0.18 - uDrift * 0.06).x * 0.5 + 0.5;
@@ -678,14 +821,10 @@ void main() {
     if (!coastMap && hdShallow > 0.001) depthM = min(depthM, mix(9.5, 0.25, pow(clamp(hdShallow, 0.0, 1.0), 0.88)));
     vec3 trans = exp(-depthM * vec3(0.42, 0.16, 0.072));
 
-    // Stylized painterly wave-slope shading with delicate ~12-15% tactile water grain
-    float fR = clamp(dot(Nmac.xz / max(Nmac.y, 0.3) + seaSwG, L) / max(uSteep, 0.003), -2.6, 2.6);   // wind waves' lean (swells shaded apart)
-    float shadeBand = 1.0 - smoothstep(-1.15, -0.22, fR);
-    float litBand   = smoothstep(0.28, 1.18, fR);
-    // Clean ~12-15% water surface texture (subtle enough to stay stylized, present enough to feel alive)
-    float capLit = clamp(dot(Nhi.xz, L) * 1.38, -0.45, 0.52);
-    float trough = mix(0.80, 1.10, smoothstep(-1.2, 1.2, hS));
-
+    // --- the water's own colour, by how high on a wave this is ---
+    // Deep and dark in the troughs, the sea's own blue on the faces, paler and greener toward the tops where the
+    // wave is thin and the light comes through. Each sea keeps its palette (uDeep, uMid, uLight); the height is
+    // read in the sea's own measure, the swells and the chop included, so every size of wave has its hollows.
     vec3 deepTint = mix(uDeep * vec3(0.78, 0.84, 0.92), uDeep * vec3(0.84, 0.94, 0.90), macroHue);
     // Phase I: each sea's own colour comes up in broad patches that drift with the water (kelp-brown in the Kelp
     // Deeps, ultramarine in the Open Blue, slate in Storm Reach...), so a sea can be known by its colour alone.
@@ -694,25 +833,23 @@ void main() {
       float tf = gNoiseD(wp * 0.011 + uDrift * 0.003 + 71.0).x * 0.65 + gNoiseD(wp * 0.029 - uDrift * 0.005 + 13.0).x * 0.35;
       tideP = smoothstep(-0.1, 0.4, tf) * uTide.a * open;
     }
-    // The water itself, by depth: the sea's own deep colour offshore, a band of green-blue over the shelf's edge, and
-    // (below) the bed showing through near the land. Open water keeps its broad lighter and darker fields.
     float deepK = coastMap ? mix(1.0, smoothstep(1.8, 9.5, depthM), openC) : 1.0;
     vec3 shelfCol = mix(uLight, uMid, 0.42);
-    vec3 pelagic = mix(deepTint, uMid, 0.16 + 0.5 * smoothstep(0.12, 0.88, patchy));
-    pelagic = mix(shelfCol, pelagic, deepK) * trough;
-    col = mix(pelagic, mix(shelfCol * 0.72, deepTint * 0.86, deepK), shadeBand * 0.60);
-    col = mix(col, mix(uMid, uLight, 0.66), litBand * mix(0.46, 0.64, windGust));
-    col *= (1.0 + capLit * mix(0.08, 0.1, open) * (1.0 - 0.6 * smoothstep(0.05, 0.14, uPix)));
-    // Phase I: the long swells read as broad hills, lit on the face toward the light and shaded behind, with deeper
-    // blue in their troughs and a paler, greener sheen near their tops. Nothing of this in a sea without swell.
-    float bigS = uLook.x * open;
-    if (bigS > 0.001) {
-      float swL = clamp(-dot(seaSwG, L) * 7.0, -1.0, 1.0);                      // the face toward the light +
-      float swN = clamp(seaSwH / max(0.35, 1.8 * uLook.x), -1.0, 1.0);          // crest +, trough -
-      col *= 1.0 + 0.26 * swL * smoothstep(0.0, 0.3, bigS);
-      col = mix(col, deepTint * 0.8, smoothstep(0.1, 1.0, -swN) * 0.22 * bigS);
-      col = mix(col, mix(uMid, uLight, 0.5), smoothstep(0.1, 1.0, swN) * 0.2 * bigS);
-    }
+    float bigS = smoothstep(0.0, 0.3, uLook.x * open);
+    float swN = clamp(seaSwH / max(0.35, 1.8 * uLook.x), -1.0, 1.0) * bigS;
+    float hAll = hS * mix(0.7, 1.0, openC) + swN * 1.3 + (chopH - 0.27) * 2.2 * chopAmt;
+    upK = smoothstep(-2.0, 2.2, hAll);
+    upK = 0.5 + (upK - 0.5) * mix(0.6, 1.0, smoothstep(0.0, 0.4, storm));   // a calm sea is more of one colour
+    vec3 cLow = deepTint * mix(0.5, 0.42, storm);
+    vec3 cMid = mix(deepTint, uMid, 0.58 + 0.24 * smoothstep(0.12, 0.88, patchy));
+    vec3 cTop = mix(uMid, uLight, 0.78);
+    vec3 pelagic = mix(cLow, cMid, smoothstep(0.05, 0.62, upK));
+    pelagic = mix(pelagic, cTop, smoothstep(0.55, 1.0, upK) * 0.62);
+    col = mix(shelfCol * (0.74 + 0.38 * upK), pelagic, deepK);
+    // the lean to the light: the slope that faces the sun (or moon) is brighter, the slope behind it in its own shade
+    fs = -dot(gS, L);
+    float modK = mix(0.5, 1.0, (1.0 - uNight * 0.6) * (1.0 - uCloud * 0.45));
+    col *= 1.0 + clamp(fs * 0.85, -0.4, 0.46) * modK;
     col *= 1.0 - 0.08 * gustF;
     // the sea's own colour in its patches: the hue changes, the light and shade of the waves stay as they are
     if (tideP > 0.001) {
@@ -737,7 +874,7 @@ void main() {
       coastBed = mix(coastBed, rockBed * vec3(0.72, 0.86, 0.78), stones * 0.55);
       bed = mix(harbourBed, coastBed, openC);
     }
-    col = mix(col, bed * (0.86 + 0.18 * (litBand - shadeBand * 0.5)), bedVis);
+    col = mix(col, bed * (0.9 + 0.2 * clamp(fs * 1.4, -1.0, 1.0) + 0.1 * (upK - 0.5)), bedVis);
 
     // Caustics: thin curving lines of sunlight focused by the waves, on the bed wherever it shows, strongest in the
     // shallows and gone under cloud, at night and in deep water. Drawn from the zero lines of two warped noise
@@ -757,21 +894,25 @@ void main() {
       col += cCol * (net * caustK * 0.4);
     }
 
-    // --- True view-dependent backlit Subsurface Scattering (emerald/jade/golden wave crests) ---
-    vec3 sssDir = normalize(sDir + Nhi * 0.45);
-    float backLit = pow(clamp(dot(V, -sssDir), 0.0, 1.0), 2.3);
-    float sideLit = pow(clamp(dot(Nmac, sDir) * 0.5 + 0.5, 0.0, 1.0), 1.6);
-    float crestThin = smoothstep(-0.05, 1.42, hS) * (0.42 + 0.58 * clamp(fold * 1.5, 0.0, 1.0));
+    // --- the light through the crests ---
+    // Near its top a wave is thin, and the sun shines through it: a clear green-blue glow just under the crest,
+    // strongest on the side turned from the sun (where the light comes out), and where a crest is pinched sharp.
+    float thin = smoothstep(0.5, 1.0, upK);
+    thin = max(thin, smoothstep(0.22, 0.5, fold) * smoothstep(0.35, 0.8, upK));
+    float through = 0.38 + 0.62 * smoothstep(-0.3, 0.4, -fs);
     float sunUp = smoothstep(-0.06, 0.22, sDir.y);
-    float sssAmt = crestThin * (0.36 + 0.90 * backLit + 0.22 * sideLit) * sunUp * (1.0 - uNight * 0.88) * (1.0 - uCloud * 0.45);
-    vec3 sssCol = mix(mix(uLight, uShallow, 0.66), vec3(0.18, 0.92, 0.76), 0.36);
+    thinK = thin;
+    float sssAmt = thin * through * sunUp * (1.0 - uNight * 0.86) * (1.0 - uCloud * 0.45);
+    vec3 sssCol = mix(mix(uLight, uShallow, 0.62), vec3(0.2, 0.95, 0.78), 0.3);
     float lowSunK = 1.0 - smoothstep(0.16, 0.56, sDir.y);
-    sssCol = mix(sssCol, vec3(0.45, 0.96, 0.68) * max(uSunCol, vec3(0.6)), 0.38 * lowSunK);
-    col += sssCol * (sssAmt * 0.45);
-
-    // Crisp stylized sunlit lip along the sharpest pinched wave ridges
-    float crestEdge = smoothstep(0.82, 1.38, fR) * smoothstep(mix(0.31, 0.21, storm), mix(0.50, 0.38, storm), fold);
-    col = mix(col, mix(uLight, uFoam, 0.52), crestEdge * 0.54);
+    sssCol = mix(sssCol, vec3(0.5, 0.96, 0.66) * max(uSunCol, vec3(0.6)), 0.36 * lowSunK);
+    col += sssCol * (sssAmt * 0.6);
+    // the tops of the chop catch the light as thin bright lines, and a sharp crest has a pale lip
+    col += mix(uLight, uFoam, 0.45) * chopTop * (0.1 + 0.16 * sunUp) * (1.0 - uNight * 0.6);
+    col = mix(col, mix(uLight, uFoam, 0.5), smoothstep(mix(0.3, 0.2, storm), mix(0.5, 0.38, storm), fold) * smoothstep(0.2, 1.1, hS) * 0.4);
+    // water full of air round the foam: paler, greener
+    col = mix(col, mix(uLight, uShallow, 0.55) * 1.05, clamp(aerC, 0.0, 1.0) * 0.4 * openC);
+    col = mix(col, uLight * 1.06, beachHump * 0.2);            // the low wave coming in to a beach stands a little paler
 
     // Subtle, natural 2D physics wave-ring shading (graceful rings without blown-out glow)
     float ripLit = dot(simGrad, L) * 0.50 + hSim * 0.26;
@@ -822,7 +963,7 @@ void main() {
   rim = max(rim, shoreRim * 0.68);
   if (shore > 0.12) {
     float shoreBreak = 0.52 + 0.48 * (gNoiseD(p * 0.18 + vec2(uTime * 0.07, -uTime * 0.05)).x * 0.5 + 0.5);
-    float sf = sPaint > 0.5 ? webFoam(p * 1.15, uTime * 0.9, shore * shoreBreak * 0.85) * smoothstep(0.14, 0.74, shore) : step(0.5, shore) * lace(p * 1.3, uTime * 1.4);
+    float sf = sPaint > 0.5 ? foamLace(wp * 1.5 + 5.0, uTime * 0.8, shore * shoreBreak * 0.95, uPix) * smoothstep(0.14, 0.6, shore) : step(0.5, shore) * lace(p * 1.3, uTime * 1.4);
     foam = max(foam, sf);
   }
   foam = max(foam, cap * open * (1.0 - shallow));
@@ -985,14 +1126,18 @@ void main() {
 
   // --- True Planar Reflections + Procedural Sky Gradient + Schlick Fresnel (uStyle 6) ---
   if (sPaint > 0.5) {
-    vec3 R = reflect(-V, Nhi);
-    float rHoriz = clamp(1.0 - max(R.y, 0.0), 0.0, 1.0);
-    // Procedural sky gradient (richer zenith -> luminous horizon -> warm sun/moon glow)
-    vec3 skyZen = uSkyCol * mix(0.72, 0.52, uNight);
-    vec3 skyHor = mix(uSkyCol * 1.12, uSunCol * 0.85 + uSkyCol * 0.45, (1.0 - smoothstep(0.18, 0.62, sDir.y)) * (1.0 - uNight * 0.7));
-    vec3 skyRefl = mix(skyZen, skyHor, pow(rHoriz, 1.6)) * mix(1.0, 0.58, uNight) * (1.0 - cloud * 0.28);
+    // What the surface mirrors: the sky, deeper overhead and pale toward the horizon. A slope turned from the eye
+    // catches the low, bright sky; a slope turned toward it lets the eye into the water. That difference, across
+    // every crest, is most of what makes a wave look like a wave.
+    vec3 R = reflect(-V, Nr);
+    R.y = abs(R.y);
+    float rHoriz = clamp(1.0 - R.y, 0.0, 1.0);
+    vec3 skyZen = uSkyCol * vec3(0.62, 0.82, 1.04) * mix(0.8, 0.52, uNight);
+    vec3 lowSky = mix(uSunCol, vec3(1.0, 0.68, 0.38) * (dot(uSunCol, vec3(0.333)) * 1.15), 0.55) * 0.6 + uSkyCol * 0.4;   // a low sun: the far sky is warm, gold more than pink
+    vec3 skyHor = mix(mix(uSkyCol, vec3(1.0), 0.1) * 1.1, lowSky, (1.0 - smoothstep(0.18, 0.62, sDir.y)) * (1.0 - uNight * 0.7));
+    vec3 skyRefl = mix(skyZen, skyHor, pow(rHoriz, 2.0)) * mix(1.0, 0.58, uNight) * (1.0 - cloud * 0.28);
     float sunHalo = pow(max(dot(R, sDir), 0.0), 10.0) * (1.0 - uCloud * 0.65);
-    skyRefl += mix(uSunCol * 0.52, vec3(0.45, 0.62, 0.95) * 0.32, uNight) * sunHalo;
+    skyRefl += mix(uSunCol * 0.4, vec3(0.45, 0.62, 0.95) * 0.3, uNight) * sunHalo;
 
     vec3 envRefl = skyRefl;
     float geomMask = 0.0;
@@ -1015,40 +1160,69 @@ void main() {
 
     // Schlick Fresnel tuned for 38-deg isometric viewing angle: subtle sky sheen on open sea,
     // crisp mirror reflection of buildings/boats/windows/lamps in calm harbour & near shores.
-    float ndv = clamp(dot(Nhi, V), 0.0, 1.0);
-    float schlick = 0.02 + 0.98 * pow(1.0 - ndv, 3.6);
-    float skyK = clamp(schlick * mix(0.40, 0.54, open) * (1.0 - uNight * 0.18), 0.04, 0.54);
+    // (how much it mirrors is worked out as if the eye stood lower than it does: from this high a camera water
+    // hardly mirrors at all, and the slopes would not show)
+    vec3 Vf = normalize(vec3(V.x, V.y * 0.62, V.z));
+    float ndv = clamp(dot(Nr, Vf), 0.0, 1.0);
+    float schlick = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    float skyK = clamp(schlick * mix(0.7, 1.0, openC) * (1.0 - uNight * 0.18) * (1.0 - 0.45 * thinK), 0.02, 0.5);
     // Boost real geometry reflection clarity in sheltered harbour & night-time lit windows/lamps
     float geomK = clamp(max(skyK, mix(0.38, 0.64, (1.0 - open) * 0.65 + uNight * 0.45)) * uReflStr, 0.0, 0.78);
     float reflAmt = mix(skyK, geomK, geomMask) * (1.0 - clamp(foam * 1.15, 0.0, 1.0));
     col = mix(col, envRefl, reflAmt);
   }
 
-  // --- foam sits crisply on top of water & reflections (stays luminous cream-white at sunset instead of dull pink) ---
+  // --- foam sits on top of water & reflections (stays luminous cream-white at sunset instead of dull pink) ---
   vec3 foamSun = sPaint > 0.5 ? mix(uSunCol, vec3(length(uSunCol) * 0.58) * vec3(1.02, 0.99, 0.95), 0.36) : uSunCol;
-  col = mix(col, uFoam * max(uAmbient + foamSun * 0.80 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
+  if (sPaint > 0.5) {
+    // foam has a body: lit on the slope toward the sun, blue-grey in its own shade, thinner at its edges
+    float fTex = gNoiseD(wp * 2.6 + vec2(uTime * 0.08, 0.0)).x;
+    float fLit = 0.46 + 0.26 * clamp(fs * 1.5, -1.0, 1.0) + 0.12 * fTex;
+    vec3 foamLit = uFoam * max(uAmbient * vec3(0.8, 0.86, 0.95) + foamSun * fLit * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam);
+    float fa = clamp(foam, 0.0, 1.0);
+    col = mix(col, foamLit, fa * (0.8 + 0.2 * fa));
+  } else {
+    col = mix(col, uFoam * max(uAmbient + foamSun * 0.80 * mix(0.7, 1.0, shadow) + lamp, vec3(0.5, 0.58, 0.72) * hullFoam), clamp(foam, 0.0, 1.0));
+  }
   if (spark > 0.0) col = mix(col, uFoam * (uAmbient + uSunCol) * 1.1, spark * (1.0 - foam) * mix(0.25, 1.0, shadow) * (1.0 - cloud * 0.5) * ndl);
 
-  // --- Crisp dual-lobe GGX sun & moon specular glints on high-res + physics normals (uStyle 6) ---
+  // --- the sun (or moon) on the water ---
+  // The light catches the facets that lean hardest toward it: the sunward shoulders of the waves, wavelets and
+  // ripples. There it lies in warm flecks, long along the crests, bright in the middle, with a soft glow round them.
+  // They are read off the surface itself, so they ride each face as it passes and are gone from the slopes turned
+  // away. Nothing is sprinkled on and nothing follows the view.
   if (sPaint > 0.5) {
-    vec3 H = normalize(sDir + V);
-    vec3 Hspec = normalize(mix(H, normalize(vec3(sDir.x * 0.55, 0.88, sDir.z * 0.55) + V * 0.28), 0.24));
-    float ndh = max(dot(Nhi, Hspec), 0.0);
-    float rough = mix(0.056, 0.11, storm) + smoothstep(0.06, 0.28, uPix) * 0.042;
-    float a2 = rough * rough;
-    float d1 = ndh * ndh * (a2 - 1.0) + 1.0;
-    float ggxCore = a2 / (3.14159265 * d1 * d1 + 1e-5);
-    float rough2 = rough * 2.5;
-    float a2b = rough2 * rough2;
-    float d2 = ndh * ndh * (a2b - 1.0) + 1.0;
-    float ggxBroad = a2b / (3.14159265 * d2 * d2 + 1e-5);
-
     float lowF = 1.0 - smoothstep(0.22, 0.74, sDir.y);
-    float specEnergy = (min(ggxCore, 24.0) * 0.032 + min(ggxBroad, 6.5) * 0.036) * mix(0.42, 1.28, lowF);
-    float ripBoost = 1.0 + clamp(length(simGrad) * 0.9, 0.0, 0.65);
-    float vis = (1.0 - uCloud * 0.72) * (1.0 - clamp(foam * 1.1, 0.0, 1.0)) * mix(0.28, 1.0, shadow) * (1.0 - 0.35 * clamp(uRain, 0.0, 1.0) * (1.0 - uNight));   // rain dulls the glitter (not the moonlit crests)
-    vec3 specCol = mix(uSunCol * 1.50, vec3(0.76, 0.90, 1.30), uNight);
-    col += specCol * (specEnergy * ripBoost * vis * mix(0.80, 0.52, uNight) * (0.7 + 0.6 * uTune.x));
+    float vis = (1.0 - smoothstep(0.3, 0.85, uCloud)) * (1.0 - smoothstep(0.03, 0.3, foam)) * (1.0 - 0.8 * clamp(aerC, 0.0, 1.0)) * mix(0.2, 1.0, shadow) * (1.0 - 0.6 * clamp(uRain, 0.0, 1.0));
+    // How hard a facet leans to the light. The wavelets run with the wind, so it is their shoulders that count:
+    // the sunward one when the light comes along the wind, both when it comes across it (no side is ever chosen
+    // by a switch, so nothing flips as the sun goes round or the wind turns). Slope across the wind counts for
+    // less, which keeps the flecks long along the crests.
+    float gA = dot(gGl, uWF.xy), gC = dot(gGl, vec2(-uWF.y, uWF.x));
+    float lA = dot(L, uWF.xy), lC = dot(L, vec2(-uWF.y, uWF.x));
+    float lean = -gA * lA * 0.75 + abs(gA) * (1.0 - 0.75 * abs(lA)) - gC * lC * 0.35;
+    float nK = smoothstep(0.45, 0.95, uNight);
+    // (more of them where a gust has roughened the water than in the lulls between, so they gather in drifting fields)
+    float thr0 = mix(0.364, 0.624, seaK) * mix(0.92, 1.0, openC) * (1.0 + 0.12 * (1.0 - abs(lA)) + 0.25 * nK) * mix(1.24, 0.9, windGust);
+    if (vis > 0.004 && lean > thr0 * 0.45) {
+      float fv = fleckField(pw, uWindRun, uTime, uPix);
+      float thr = thr0 * (1.0 - 0.5 * fv) - 0.06 * uTune.x;
+      float aw = max(fwidth(lean) * 1.1, 0.028);
+      float hi = smoothstep(thr - aw, thr + aw, lean);
+      float core = smoothstep(thr + 0.05, thr + 0.26, lean);
+      float halo = smoothstep(thr - 0.2, thr, lean);
+      float hot = smoothstep(thr + 0.13, thr + 0.39, lean);
+      float ripBoost = 1.0 + clamp(length(simGrad) * 0.9, 0.0, 0.65);
+      // warm gold by day (deeper toward sunset, never the pink of the sky), silver under the moon
+      float sunL = clamp(dot(uSunCol, vec3(0.333)), 0.45, 1.05);
+      vec3 gold = mix(vec3(1.0, 0.76, 0.38), vec3(1.0, 0.58, 0.2), lowF);
+      vec3 pale = mix(vec3(1.0, 0.93, 0.72), vec3(1.0, 0.76, 0.42), lowF);
+      vec3 dayC = mix(gold * 0.98, pale * 1.4, core) * sunL + pale * (hot * 1.1 * sunL);
+      vec3 nightC = mix(vec3(0.42, 0.6, 0.95) * 0.7, vec3(0.75, 0.88, 1.15), core);
+      vec3 fc = mix(dayC, nightC, nK) * ripBoost;
+      col += mix(gold * sunL, vec3(0.4, 0.58, 0.9) * 0.6, nK) * (halo * halo * 0.15 * vis);
+      col = mix(col, fc, hi * vis * 0.94);
+    }
   }
 
   // --- Saltwhistle Light's beam sweeping the water: a pale lane under each shaft, glittering where it passes ---
@@ -1462,6 +1636,7 @@ export class Sea {
         // water now, w how dark the weather makes the sea; uLook2: x glassy calm, y spray torn off, z squall, w rain veil
         uLook: { value: new THREE.Vector4(0, 0.3, 0, 0) }, uLook2: { value: new THREE.Vector4(0, 0, 0, 0) },
         uWindRun: { value: 0 },
+        uSea: { value: new THREE.Vector4(0.3, 0, 0, 0) },
         uWaveA: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uWaveB: { value: Array.from({ length: NW }, () => new THREE.Vector4()) },
         uPk: { value: Array.from({ length: NP }, () => new THREE.Vector4()) },
@@ -1594,6 +1769,7 @@ export class Sea {
     const u = this.uniforms;
     u.uTime.value = this.time % 3600;
     u.uAmp.value = this.amp;
+    WORLD_U.uSwash.value.set(this.time % 3600, clamp(0.2 + 0.26 * this.amp, 0.2, 0.62), 0, 0);   // the beaches' surf keeps the sea's time
     u.uWind.value.set(Math.sin(this.windDir), Math.cos(this.windDir));
     // wind frame: keep the pattern under the view where it was while the wind turns
     const wf = u.uWF.value, nx = Math.sin(this.windDir), nz = Math.cos(this.windDir), cx = this.cx ?? 0, cz = this.cz ?? 0;
@@ -1606,6 +1782,7 @@ export class Sea {
     const A = this.amp, big = this.big = clamp((A - 0.35) / 1.85, 0, 1) ** 1.2;
     u.uLook.value.x = big;
     u.uWindRun.value = this.windRun;
+    u.uSea.value.x = this.wind;
     this.waves.forEach((w, i) => {
       w.dx = Math.sin(w.angle); w.dz = Math.cos(w.angle);
       let full;

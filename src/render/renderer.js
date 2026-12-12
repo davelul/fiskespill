@@ -208,9 +208,7 @@ void main() {
     vec2 w = vUv * vec2(uRes.x / uRes.y, 1.0) + uScroll * 0.6;
     float band = vnoise(vec2((w.x + w.y * 0.55) * 3.2, uTime * 0.03));
     band = smoothstep(0.5, 0.82, band) * (0.65 + 0.35 * vnoise(w * 1.5 + uTime * 0.05));
-    // dithered steps, so the shafts have soft edges, and they brighten what
-    // they fall on instead of laying a pale slab over dark water
-    band = floor(band * 7.0 + bayer4(gl_FragCoord.xy)) / 7.0;
+    // they brighten what they fall on instead of laying a pale slab over dark water
     col += uRayCol * band * uRays * (0.35 + 0.65 * vUv.y) * (0.25 + 1.5 * clamp(l, 0.0, 1.0));
   }
 
@@ -226,7 +224,6 @@ void main() {
     float rr = r + (bank - 0.5) * 0.42 * smoothstep(0.04, 0.2, r) + (big - 0.5) * 0.2;   // the boat itself stays clear
     float f = uFog * (0.14 + 0.86 * smoothstep(0.12, 0.64 - uFog * 0.22, rr)) + uFog * (bank - 0.45) * 0.4;
     f = clamp(f, 0.0, 0.97);
-    f = floor(f * 24.0 + bayer4(gl_FragCoord.xy)) / 24.0;
     col = mix(col, uFogCol, f);
     // Warm lanterns and windows scatter softly through mist instead of vanishing into flat grey
     col += bloom * uBloom * (0.32 + 0.58 * f) * uFog;
@@ -240,7 +237,6 @@ void main() {
     float a = dot(w, uVeilDir), b = dot(w, n);
     float v = vnoise(vec2(a * 1.5, b * 0.38 + uVeil.w) + 11.0) * 0.65 + vnoise(vec2(a * 3.4, b * 0.9 - uVeil.w) + 3.0) * 0.35;
     float veil = smoothstep(0.4, 0.82, v) * uVeil.x;
-    veil = floor(veil * 20.0 + bayer4(gl_FragCoord.xy)) / 20.0;
     col = mix(col, uFogCol * 0.9, veil);
   }
 
@@ -320,7 +316,7 @@ export class Gfx {
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
         uVeil: { value: new THREE.Vector4() }, uVeilDir: { value: new THREE.Vector2(1, 0) },
-        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 72 },
+        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 0 },
         uAoStr: { value: 0.52 }, uAoTint: { value: new THREE.Color(0x3a4d78) },
         uReflStr: { value: 0.28 },
       },
