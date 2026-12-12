@@ -25,7 +25,7 @@ const toonRamp = gradient([0.38, 0.38, 0.6, 0.82, 1.0, 1.0]);
 // World lighting shared by every lit material and the sea
 // ---------------------------------------------------------------------------
 export const NLAMP = 28;
-export const NWAVE = 8;   // the sea's wave components (render/water.js)
+export const NWAVE = 11;   // the sea's wave components (render/water.js)
 export const WORLD_U = {
   uTexel: { value: 0.06 },                                                              // world size of one screen texel
   uLampPos: { value: Array.from({ length: NLAMP }, () => new THREE.Vector4(0, 0, 0, 0)) }, // xyz, range (0 = off)

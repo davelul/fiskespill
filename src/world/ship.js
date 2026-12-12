@@ -74,14 +74,18 @@ export class HullFloat {
     if (dt <= 0) return;
     this.sample(sea, x, z, heading, addP, addR);
     // how fast the water itself is rising, tilting and rolling: the hull is damped against the water, not the sky
+    // In a light chop the hull should follow a crest before it passes
+    // the stern. Keep the original storm response and size-dependent limits.
+    const follow = 1 + 0.36 * (1 - clamp((sea.amp - 0.24) / 0.7, 0, 1));
+    const wh = this.wH * follow, wp = this.wP * follow, wr = this.wR * follow;
     let dY = 0, dP = 0, dR = 0;
     if (this._ty != null) { dY = clamp((this.tY - this._ty) / dt, -8, 8); dP = clamp((this.tP - this._tp) / dt, -3, 3); dR = clamp((this.tR - this._tr) / dt, -3, 3); }
     this._ty = this.tY; this._tp = this.tP; this._tr = this.tR;
     const n = Math.min(8, Math.ceil(dt * 120)), h = dt / n;
     for (let i = 0; i < n; i++) {
-      this.vy += (this.wH * this.wH * (this.tY - this.y) + 2 * this.zH * this.wH * (dY - this.vy)) * h;
-      this.vp += (this.wP * this.wP * (this.tP - this.pitch) + 2 * this.zP * this.wP * (dP - this.vp)) * h;
-      this.vr += (this.wR * this.wR * (this.tR - this.roll) + 2 * this.zR * this.wR * (dR - this.vr)) * h;
+      this.vy += (wh * wh * (this.tY - this.y) + 2 * this.zH * wh * (dY - this.vy)) * h;
+      this.vp += (wp * wp * (this.tP - this.pitch) + 2 * this.zP * wp * (dP - this.vp)) * h;
+      this.vr += (wr * wr * (this.tR - this.roll) + 2 * this.zR * wr * (dR - this.vr)) * h;
       this.y += this.vy * h; this.pitch += this.vp * h; this.roll += this.vr * h;
     }
     // inside her limits she moves freely; past them she is pushed back and loses the way she had
@@ -309,7 +313,12 @@ export class PlayerShip {
     const fx_ = Math.sin(this.heading), fz_ = Math.cos(this.heading);
     const px_ = fz_, pz_ = -fx_; // port side direction (+X local)
     const F = this.float, hl = F.hl, hb = F.hb;
-    // the water is read where the hull is drawn (it is carried a little way by each wave, see below)
+    // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
+    const track = clamp(16 / (0.55 + this.mass * 0.14), 5.5, 18);
+    const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
+    this.swayX = damp(this.swayX || 0, dr_.x * carry, track * 0.85, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, track * 0.85, dt);
+
+    // Sample at the displaced position used to draw this frame.
     const wx = this.x + (this.swayX || 0), wz = this.z + (this.swayZ || 0);
     const addP = -clamp(this.speed / (st.speed + 1), -1, 1) * 0.045;            // the bow lifts a little under way
     const addR = this.rudder * clamp(this.speed / 8, -1, 1) * 0.09;              // and she heels into a turn
@@ -319,11 +328,6 @@ export class PlayerShip {
     this.y = F.y; this.pitch = F.pitch; this.roll = F.roll; this.vy = F.vy;
     const W = F.h, hBow = W.bow, hStern = W.stern, hPort = W.port, hStbd = W.stbd;
     const c = _s; c.h = W.mid; c.sx = W.sx; c.sz = W.sz;
-    // each passing wave carries the hull a little way with it and back again: it floats, it is not on a pole
-    const track = clamp(16 / (0.55 + this.mass * 0.14), 5.5, 18);
-    const dr_ = sea.drift(this.x, this.z, _d), carry = WATER.sway * clamp(1.3 / (0.7 + this.mass * 0.3), 0.3, 1.2);
-    this.swayX = damp(this.swayX || 0, dr_.x * carry, track * 0.85, dt); this.swayZ = damp(this.swayZ || 0, dr_.z * carry, track * 0.85, dt);
-
     // waves shove the hull around; wind nudges it (suppressed while moored/frozen ashore)
     const push = 9.81 * 0.22 / (0.5 + this.mass * 0.5);
     const wd = weather.wind * 0.35 / (0.6 + this.mass * 0.3);

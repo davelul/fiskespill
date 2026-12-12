@@ -46,7 +46,7 @@ import { G, hasChart, hasCompass, loadGame, saveGame, wipeSave, DAY_LENGTH, lose
 import { ZONES, zoneBlend, zonePalette, zoneAir } from './data/zones.js';
 import { clamp, lerp, damp, smoothstep, rand, angDiff, fmtMoney } from './util.js';
 
-const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null };
+const _v = new THREE.Vector3(), _view = { x: 0, y: 0, z: 0, vh: 23 }, _fxAt = { x: 0, z: 0 }, _fxEnv = { glow: 0, lamps: null, camera: null };
 
 class Game {
   constructor() {
@@ -780,6 +780,7 @@ class Game {
     this.dev?.tick(dtReal);
     _fxAt.x = this.gfx.target.x; _fxAt.z = this.gfx.target.z;
     _fxEnv.glow = zoneBlend(info, 'glow'); _fxEnv.lamps = this._cands;
+    _fxEnv.camera = this.gfx.camera;
     this.surf.update(dt, _fxAt.x, _fxAt.z, weather);
     this.fx.update(dt, _fxAt, weather, _fxEnv);
 
@@ -792,6 +793,13 @@ class Game {
     sea.follow(this.gfx.target.x, this.gfx.target.z);
     sea.uniforms.uPix.value = this.gfx.texel;
     sea.uniforms.uViewDir.value.copy(this.gfx.viewDir);
+    // Keep the float and the hooked fish clear of the brightest sun glints.
+    const line = sea.uniforms.uLineEnd.value;
+    if (this.fishing.focused) {
+      line.x = this.fishing.bob.x;
+      line.y = this.fishing.bob.z;
+    }
+    line.z = damp(line.z, this.fishing.focused ? 0.96 : 0, 9, dt);
     weather.apply(this.gfx, sea, zoneBlend(info, 'glow'), zoneBlend(info, 'ice'), zoneAir(info));
     sea.setEye(this.gfx.target.x, this.gfx.target.z, this.gfx.viewH);
     const u = this.gfx.post.uniforms;

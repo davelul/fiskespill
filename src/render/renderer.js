@@ -58,7 +58,9 @@ void main() {
   vec2 tx = vUv * uSrc;
   vec2 i = floor(tx - 0.5) + 0.5;
   vec2 f = clamp((tx - i - 0.5) * uScale + 0.5, 0.0, 1.0);
-  gl_FragColor = vec4(texture2D(tColor, (i + f) / uSrc).rgb, 1.0);
+  vec4 sharp = texture2D(tColor, (i + f) / uSrc);
+  // Smooth enlargement only on the sea. Keep pixel art and UI edges crisp.
+  gl_FragColor = vec4(sharp.a < 0.1 ? texture2D(tColor, vUv).rgb : sharp.rgb, 1.0);
 }
 `;
 
@@ -85,6 +87,7 @@ uniform vec2 uVeilDir;     // the wind's direction in the same (scroll) frame
 uniform sampler2D tBloomA;
 uniform sampler2D tBloomB;
 uniform float uBloom;
+uniform bool uUpscale;
 uniform float uLevels;     // colour steps per channel (ordered dither), 0 = off
 uniform float uAoStr;      // contact ambient occlusion strength
 uniform vec3 uAoTint;      // cool tint applied inside contact creases
@@ -125,7 +128,24 @@ vec3 toneMapNeutral(vec3 color) {
 void main() {
   vec2 px = 1.0 / uRes;
   vec4 baseTex = texture2D(tColor, vUv);
+  // The HD sea reserves zero alpha in the opaque HDR target. Keep the
+  // palette, screen-door shading and outlines on solid silhouettes only.
+  bool water = baseTex.a < 0.16;
   vec3 col = baseTex.rgb;
+  if (water) {
+    // Filter isolated subpixel glints in linear light, never across a hull.
+    vec3 sum = vec3(0.0);
+    float weight = 0.0;
+    for (int j = 0; j < 4; j++) {
+      vec2 offset = j == 0 ? vec2(px.x, 0.0) : j == 1 ? vec2(-px.x, 0.0)
+                  : j == 2 ? vec2(0.0, px.y) : vec2(0.0, -px.y);
+      vec4 n = texture2D(tColor, vUv + offset);
+      float w = n.a < 0.16 ? 1.0 : 0.0;
+      sum += n.rgb * w;
+      weight += w;
+    }
+    col = (col * 4.0 + sum) / (4.0 + weight);
+  }
   float d = texture2D(tDepth, vUv).r;
 
   // Depth outlines: darken pixels that sit in front of something much farther away.
@@ -134,16 +154,16 @@ void main() {
   float du = texture2D(tDepth, vUv + vec2(0.0, px.y)).r;
   float dd = texture2D(tDepth, vUv + vec2(0.0, -px.y)).r;
   float far = max(max(dl, dr), max(du, dd));
-  float edge = step(0.55, (far - d) * uRange);
+  float edge = water ? 0.0 : step(0.55, (far - d) * uRange);
   col *= mix(1.0, 0.42, edge * uOutline);
   // Soft inner highlight on the opposite side for a hand-pixelled rim.
   float near = min(min(dl, dr), min(du, dd));
-  float rim = step(0.55, (d - near) * uRange) * (1.0 - edge);
+  float rim = water ? 0.0 : step(0.55, (d - near) * uRange) * (1.0 - edge);
   col *= 1.0 - rim * 0.12 * uOutline;
 
   // Symmetric 4-pair orthographic contact AO: cancels flat tilted planes (water,
   // cobbles, roofs) and grounds crates, walls, piers and characters in cool shade.
-  if (uAoStr > 0.005) {
+  if (!water && uAoStr > 0.005) {
     float ang = bayer4(gl_FragCoord.xy) * 1.570796;
     float ao = 0.0;
     for (int i = 0; i < 4; i++) {
@@ -164,7 +184,7 @@ void main() {
   }
 
   // Rippled screen-space reflections in calm harbour & near-quay water (tagged via alpha < 0.85)
-  if (baseTex.a < 0.82 && uReflStr > 0.005) {
+  if (!water && baseTex.a < 0.82 && uReflStr > 0.005) {
     float calm = clamp((0.84 - baseTex.a) / 0.66, 0.0, 1.0);
     float edgeY = -1.0;
     float prevY = vUv.y;
@@ -251,8 +271,8 @@ void main() {
   col = toneMapNeutral(max(col, vec3(0.0)));
   col = clamp(col, 0.0, 1.0);
   col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
-  if (uLevels > 0.5) col = floor(col * uLevels + bayer4(gl_FragCoord.xy)) / uLevels;
-  gl_FragColor = vec4(col, 1.0);
+  if (!water && uLevels > 0.5) col = floor(col * uLevels + bayer4(gl_FragCoord.xy)) / uLevels;
+  gl_FragColor = vec4(col, water && uUpscale ? 0.0 : 1.0);
 }
 `;
 
@@ -316,7 +336,7 @@ export class Gfx {
         uVig: { value: 0.35 }, uHurt: { value: 0 }, uOutline: { value: 1 },
         uScroll: { value: new THREE.Vector2() },
         uVeil: { value: new THREE.Vector4() }, uVeilDir: { value: new THREE.Vector2(1, 0) },
-        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uLevels: { value: 0 },
+        tBloomA: { value: null }, tBloomB: { value: null }, uBloom: { value: 0.5 }, uUpscale: { value: false }, uLevels: { value: 0 },
         uAoStr: { value: 0.52 }, uAoTint: { value: new THREE.Color(0x3a4d78) },
         uReflStr: { value: 0.28 },
       },
@@ -376,6 +396,7 @@ export class Gfx {
     this.rtBloom = [lin(w2, h2, THREE.HalfFloatType), lin(w2, h2, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType), lin(w4, h4, THREE.HalfFloatType)];
     const u = this.post.uniforms;
     u.tColor.value = this.rt.texture;
+    u.uUpscale.value = !this.directOut;
     u.tDepth.value = this.rt.depthTexture;
     u.uRes.value.set(this.w, this.h);
     u.tBloomA.value = this.rtBloom[0].texture;

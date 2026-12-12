@@ -7,6 +7,7 @@ import { rand, clamp, TAU } from '../util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
 const _col = new THREE.Color();
+const _up = new THREE.Vector3(0, 1, 0), _normal = new THREE.Vector3();
 const _BOLT_OFF = [0, 0.18, -0.18];
 const _poolGeo = new THREE.PlaneGeometry(1, 1); _poolGeo.rotateX(-Math.PI / 2);
 // A soft round glow, white in the middle fading to nothing at the edge (lightning glow and its flash on the water).
@@ -107,7 +108,35 @@ export class Fx {
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     this.rings = new Pool(scene, ring, ringMat, 40);
     this.rings.mesh.renderOrder = 2; this.rings.mesh.layers.set(2);
-    this.spray = new Pool(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 900, true);
+    // A bright upturned lip, a darker inner arc and a brief central
+    // bead at the point where a visible streak meets the moving surface.
+    const dropMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      vertexShader: `varying vec2 q;
+        varying float age;
+        void main() {
+          q = uv * 2.0 - 1.0;
+          age = length(instanceMatrix[1].xyz);
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `varying vec2 q;
+        varying float age;
+        void main() {
+          float d = length(q), w = max(0.038, fwidth(d) * 0.65);
+          float r = d - 0.84 * sqrt(age);
+          float lip = 1.0 - smoothstep(0.0, w, abs(r));
+          float bowl = 1.0 - smoothstep(0.0, w, abs(r + w));
+          float bead = (1.0 - smoothstep(0.0, 0.16, d)) * (1.0 - smoothstep(0.0, 0.3, age));
+          float side = 0.62 + 0.38 * q.y;
+          float light = lip * side + bead;
+          float alpha = (light * 0.63 + bowl * 0.3) * (1.0 - age) / max(1.0, w * 6.0);
+          gl_FragColor = vec4(mix(vec3(0.008, 0.035, 0.055), vec3(0.72, 0.91, 1.0), min(1.0, light * 1.6)), alpha);
+        }`,
+    });
+    this.impacts = new Pool(scene, new THREE.PlaneGeometry().rotateX(-Math.PI / 2), dropMat, 360);
+    this.impacts.mesh.layers.set(2);
+    this.impacts.mesh.renderOrder = 3;
+    this.spray = new Pool(scene, new THREE.IcosahedronGeometry(0.62, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 900, true);
     this.spray.mesh.layers.set(2);
     this.smoke = new Pool(scene, new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }), 120, true);
     const streak = new THREE.PlaneGeometry(1, 1); streak.rotateX(-Math.PI / 2);
@@ -323,26 +352,61 @@ export class Fx {
     // rain: heavier in a squall (rainNow), driven aslant by the wind as it gusts
     const rain = weather.rainNow ?? weather.p.rain;
     this.rain.visible = rain > 0.03;
-    if (this.rain.visible) {
+    if (this.rain.visible && dt > 0) {
       const n = Math.floor(this.rainN * clamp(rain, 0, 1));
       const pos = this.rain.geometry.attributes.position.array;
-      const R = 55, H = 34, fall = 34 + w * 10, sl = 0.12 + w * 0.5;
+      // Project the footprint onto the orthographic camera axes. Leave a
+      // margin for waves, a moving camera and rings drifting into view.
+      const camera = env.camera, axes = camera?.matrixWorld.elements;
+      const margin = 5 + 3 * sea.amp;
+      const R = 48, H = 27, fall = 30 + w * 10, sl = 0.14 + w * 0.38;
       for (let i = 0; i < n; i++) {
         const d = this.drops[i];
-        d.y -= (fall * d.v * dt) / H;
-        if (d.y < 0) { d.y += 1; d.x = rand(-1, 1); d.z = rand(-1, 1); }
-        const x = cam.x + d.x * R + wx * sl * d.y * H, y = d.y * H, z = cam.z + d.z * R + wz * sl * d.y * H;
-        const L = 1.5 * d.v;
-        pos[i * 6] = x; pos[i * 6 + 1] = y; pos[i * 6 + 2] = z;
-        pos[i * 6 + 3] = x + wx * sl * L; pos[i * 6 + 4] = y + L; pos[i * 6 + 5] = z + wz * sl * L;
+        if (d.wx == null || d.y === -1 || Math.abs(d.wx - cam.x) > 2 * R || Math.abs(d.wz - cam.z) > 2 * R) {
+          if (d.y === -1) { d.y = 1; d.x = rand(-1, 1); d.z = rand(-1, 1); }
+          d.wx = cam.x + d.x * R - wx * sl * d.y * H;
+          d.wz = cam.z + d.z * R - wz * sl * d.y * H;
+        }
+        const step = fall * d.v * dt;
+        d.wx += wx * sl * step; d.wz += wz * sl * step;
+        d.y -= step / H;
+        let y = d.y * H;
+        if (y < 2 + 3 * sea.amp) {
+          const dx = d.wx - cam.x, dz = d.wz - cam.z;
+          const near = !axes || (Math.abs(dx * axes[0] + dz * axes[2]) < camera.right + margin
+            && Math.abs(dx * axes[4] + dz * axes[6]) < camera.top + margin);
+          const h = near ? sea.height(d.wx, d.wz) : 0;
+          if (y <= h) {
+            const overshoot = Math.min(step, h - y);
+            d.wx -= wx * sl * overshoot; d.wz -= wz * sl * overshoot;
+            if (near) {
+              const hit = this.impacts.spawn();
+              hit.x = d.wx; hit.z = d.wz; hit.life = 0.38 + d.v * 0.16;
+              hit.size = 0.54 * d.v; hit.sx = null;
+            }
+            y = h; d.y = -1;
+          }
+        }
+        const L = (0.62 + w * 0.42) * d.v;
+        pos[i * 6] = d.wx; pos[i * 6 + 1] = y; pos[i * 6 + 2] = d.wz;
+        pos[i * 6 + 3] = d.wx - wx * sl * L; pos[i * 6 + 4] = y + L; pos[i * 6 + 5] = d.wz - wz * sl * L;
       }
       this.rain.geometry.setDrawRange(0, n * 2);
       this.rain.geometry.attributes.position.needsUpdate = true;
-      this.rain.material.opacity = clamp(0.3 + rain * 0.35, 0, 0.75);
+      this.rain.material.opacity = clamp(0.20 + rain * 0.25, 0, 0.55);
       this.rain.material.color.setHex(0xbfd8ee).lerp(_col.setHex(0x52607a), (weather.night ?? 0) * 0.7);
     }
-    // snow
     this.clock = (this.clock ?? 0) + dt;
+    this.impacts.update(dt, () => true, (p) => {
+      // The plane has no local Y extent. Use that column to pass age.
+      // Keep the initial impact angle for this short-lived ripple.
+      if (p.sx == null) sea.sample(p.x, p.z, p);
+      else p.h = sea.height(p.x, p.z);
+      _p.set(p.x, p.h + 0.026, p.z);
+      _q.setFromUnitVectors(_up, _normal.set(-p.sx, 1, -p.sz).normalize());
+      _s.set(p.size, Math.max(0.001, p.age / p.life), p.size);
+    });
+    // snow
     const snow = weather.p.snow;
     const sn = Math.floor(this.snowN * clamp(snow, 0, 1));
     this.snow.count = sn;

@@ -382,3 +382,20 @@ The sea's second pass (12 Dec 2026 evening; Petter asked for a big, visible chan
 - **Walls and rocks** (redone the same night: Petter found the first spray, big white lumps, ugly, and asked for water that climbs the walls and then throws a little spray, never on the timber piers). The stone draws it itself: the world material (render/materials.js, "the surge on a wall") paints a sheet of water with a white lip up STONE, MASON and ROCK faces, draining back in threads, and a thin wash over the tops of rocks. Its height is the sea's own at the spot (`wallSea`, the wave model handed over by render/water.js through `SEA_HOOK`, with `uWaveA`/`uWaveB` shared in `WORLD_U`; `uWaveB.z` is the phase a moment ago, for the draining) plus a run-up (`Sea.runUp` = `uSwash.z`, more in a blow) scaled by how big the crest is against `uHrms` (`uSwash.w`), so it keeps time with the waves and runs along a wall with them. Only stone with open water in front (the coast map, shared as `uCoast`/`uCoastC`). world/surf.js watches `Sea.rest` at the walls and calls `fx.wallSpray` (a fringe of fine drops off the lip, a little froth at the foot) when a crest above the ordinary tops out, by the same measure the shader uses: change the two together. Timber on piles and hulls are marked `noSurf` (boxes and colliders) and get no spray; the shader leaves wood alone by its surface id. The sea shader still whitens the water at the foot of a wall (`slam`). Beach islands (`isle >= 0.5`) are left to the swash.
 - **The dot grid is gone.** The post pass no longer quantises fog, light shafts and rain veils with a Bayer dither (that was the "noise filter" over the whole sea) and the final ordered dither is off (`uLevels` 0).
 - Draw time in swiftshader is 7-12 % up on the first havløft (960x560: calm 543 -> 610 ms, storm 726 -> 774 ms). Not measured on a real GPU.
+
+### Combined sea and harbour, 13 December 2026
+
+The owner asked to keep the climbing sheet, falling spray and draining stone from 9c090dc and bring back
+the deeper water, reflections and light through the crests from the earlier local version. This supersedes
+the shading and wave counts above. The default remains style 6.
+
+- Keep `NWAVE` in materials.js in sync with `WAVE_DEFS`. The eleven waves drive the boat, the surface
+  and the climbing water. `WAVE_COORDS` supplies the same bends and groups to both shaders. Keep the JS
+  equivalents in sync with it. The wall lip and `Surf` still use the same relative crest height.
+- A negative half-depth in `uQuay.w` marks timber on piles. It casts a shadow and lets ripples through.
+  A solid wall also stops ripples and gets a foam band. The beach mesh rises with the sand's swash.
+- The short waves use filtered slopes in a wind frame anchored at the view. Keep transmitted light
+  local to steep sunlit facets. Broad white highlights moving with the swell read as floating mist to the owner.
+  HD water reserves zero alpha until the last display pass. Keep that mask intact when changing post effects.
+- Run `node tools/watercheck.js` against a local server on port 3000, or pass its URL. It checks wind,
+  highlights, filtering, hull tracking, wall spray and rain. Also check the three in-game clips in section 2.
